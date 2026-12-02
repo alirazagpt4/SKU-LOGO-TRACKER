@@ -25,7 +25,7 @@ export async function authenticate(req, res, next) {
             });
         }
 
-        const payload = jwt.verify(token, env.JWT_SECRET);
+        const payload = jwt.verify(token, env.jwtSecret);
 
         const user = await prisma.user.findUnique({
             where: { id: payload.sub },
