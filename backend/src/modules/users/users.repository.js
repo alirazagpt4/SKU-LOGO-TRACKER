@@ -1,0 +1,32 @@
+import { prisma } from '../../config/db.js';
+
+const publicUserSelect = {
+    id: true,
+    email: true,
+    name: true,
+    role: true,
+    active: true,
+    agencyId: true,
+    createdAt: true,
+};
+
+export function findByEmail(email) {
+    return prisma.user.findUnique({
+        where: { email },
+        select: { id: true, email: true },
+    });
+}
+
+export function createUser(data) {
+    return prisma.user.create({
+        data,
+        select: publicUserSelect,
+    });
+}
+
+export function listUsers() {
+    return prisma.user.findMany({
+        orderBy: { createdAt: 'desc' },
+        select: publicUserSelect,
+    });
+}
