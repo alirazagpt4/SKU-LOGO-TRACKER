@@ -30,3 +30,18 @@ export function listUsers() {
         select: publicUserSelect,
     });
 }
+
+export function findUserById(id) {
+    return prisma.user.findUnique({
+        where: { id },
+        select: publicUserSelect,
+    });
+}
+
+export function updateUserStatus(id, active) {
+    return prisma.user.update({
+        where: { id },
+        data: { active },
+        select: publicUserSelect,
+    });
+}

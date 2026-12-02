@@ -7,3 +7,11 @@ export const createUserSchema = z.object({
     role: z.enum(['admin', 'editor', 'viewer']).default('viewer'),
     agencyId: z.string().uuid().nullable().optional(),
 });
+
+export const userIdParamSchema = z.object({
+    id: z.string().uuid('Invalid user ID format'),
+});
+
+export const updateUserStatusSchema = z.object({
+    active: z.boolean(),
+});
