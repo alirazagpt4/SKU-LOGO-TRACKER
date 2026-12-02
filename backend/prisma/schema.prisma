@@ -1,9 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -11,4 +5,118 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  editor
+  viewer
+}
+
+enum OverallStatus {
+  not_started
+  pending
+  delayed
+  done
+}
+
+enum WorkOrderCategory {
+  social_media
+  web_shoot
+  ai_web_shoot
+}
+
+enum QaStatus {
+  pending
+  approved
+  rejected
+}
+
+model Agency {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  users      User[]
+  workOrders WorkOrder[]
+
+  @@map("agencies")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         Role
+  agencyId     String?  @map("agency_id") @db.Uuid
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  agency             Agency?     @relation(fields: [agencyId], references: [id])
+  createdArticles    Article[]   @relation("ArticleCreatedBy")
+  updatedArticles    Article[]   @relation("ArticleUpdatedBy")
+  createdWorkOrders  WorkOrder[] @relation("WorkOrderCreatedBy")
+  approvedWorkOrders WorkOrder[] @relation("WorkOrderQaApprovedBy")
+
+  @@index([agencyId])
+  @@map("users")
+}
+
+model Article {
+  id        String   @id @default(uuid()) @db.Uuid
+  skuCode   String   @unique @map("sku_code")
+  name      String?
+  vendor    String?
+  dateAdded DateTime @default(now()) @map("date_added") @db.Date
+
+  step1SampleReceived      Boolean   @default(false) @map("step_1_sample_received")
+  step1SampleReceivedAt    DateTime? @map("step_1_sample_received_at") @db.Timestamptz(6)
+  step2WebShootReceived    Boolean   @default(false) @map("step_2_web_shoot_received")
+  step2WebShootReceivedAt  DateTime? @map("step_2_web_shoot_received_at") @db.Timestamptz(6)
+  step3AiShootReceived     Boolean   @default(false) @map("step_3_ai_shoot_received")
+  step3AiShootReceivedAt   DateTime? @map("step_3_ai_shoot_received_at") @db.Timestamptz(6)
+  step4SampleReturned      Boolean   @default(false) @map("step_4_sample_returned")
+  step4SampleReturnedAt    DateTime? @map("step_4_sample_returned_at") @db.Timestamptz(6)
+  step5ProductionReceived  Boolean   @default(false) @map("step_5_production_received")
+  step5ProductionReceivedAt DateTime? @map("step_5_production_received_at") @db.Timestamptz(6)
+  step6LiveOnShopify       Boolean   @default(false) @map("step_6_live_on_shopify")
+  step6LiveOnShopifyAt     DateTime? @map("step_6_live_on_shopify_at") @db.Timestamptz(6)
+
+  overallStatus OverallStatus @default(not_started) @map("overall_status")
+  createdById   String?       @map("created_by") @db.Uuid
+  updatedById   String?       @map("updated_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy  User?       @relation("ArticleCreatedBy", fields: [createdById], references: [id])
+  updatedBy  User?       @relation("ArticleUpdatedBy", fields: [updatedById], references: [id])
+  workOrders WorkOrder[]
+
+  @@map("articles")
+}
+
+model WorkOrder {
+  id             String            @id @default(uuid()) @db.Uuid
+  workOrderCode  String            @unique @map("work_order_code")
+  category       WorkOrderCategory
+  articleId      String            @map("article_id") @db.Uuid
+  agencyId       String            @map("agency_id") @db.Uuid
+  qaStatus       QaStatus          @default(pending) @map("qa_status")
+  qaApprovedAt   DateTime?         @map("qa_approved_at") @db.Timestamptz(6)
+  qaApprovedById String?           @map("qa_approved_by") @db.Uuid
+  createdById    String?           @map("created_by") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  article      Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  agency       Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  qaApprovedBy User?   @relation("WorkOrderQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
+  createdBy    User?   @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([articleId])
+  @@index([agencyId])
+  @@map("work_orders")
 }
