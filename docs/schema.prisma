@@ -1,0 +1,201 @@
+// SKU Tracker Phase 1: Prisma schema (Prisma 6, PostgreSQL)
+// Replace backend/prisma/schema.prisma with this file, then add the raw SQL
+// from Database.md section 6 to the first migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+
+enum Role {
+  admin
+  qa
+  agency
+}
+
+enum StageKey {
+  sample_received
+  web_shoot_received
+  ai_shoot_received
+  sample_returned
+  production_received
+  live_on_shopify
+}
+
+enum StageStatus {
+  not_started
+  done
+}
+
+enum StageSource {
+  manual
+  work_order
+}
+
+enum ItemType {
+  web_shoot
+  ai_shoot
+}
+
+enum ItemStatus {
+  pending
+  submitted
+  approved
+  rejected
+}
+
+// ---------- Models ----------
+
+model Agency {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  users      User[]
+  workOrders WorkOrder[]
+
+  @@map("agencies")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  name         String
+  role         Role
+  agencyId     String?  @map("agency_id") @db.Uuid
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  agency Agency? @relation(fields: [agencyId], references: [id])
+
+  createdArticles  Article[]       @relation("ArticleCreatedBy")
+  completedStages  ArticleStage[]  @relation("StageCompletedBy")
+  createdWorkOrders WorkOrder[]    @relation("WorkOrderCreatedBy")
+  deliveredItems   WorkOrderItem[] @relation("ItemDeliveredBy")
+  decidedItems     WorkOrderItem[] @relation("ItemDecidedBy")
+  auditLogs        AuditLog[]
+
+  @@index([agencyId])
+  @@map("users")
+}
+
+model Article {
+  id          String   @id @default(uuid()) @db.Uuid
+  skuCode     String   @unique @map("sku_code")
+  name        String?
+  vendor      String?
+  dateAdded   DateTime @default(now()) @map("date_added") @db.Date
+  createdById String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy User?           @relation("ArticleCreatedBy", fields: [createdById], references: [id])
+  stages    ArticleStage[]
+  items     WorkOrderItem[]
+
+  @@map("articles")
+}
+
+// One row per article per stage (6 rows per article, created with the article).
+// "Overall status" is NOT stored; it is derived from these rows.
+model ArticleStage {
+  id           String      @id @default(uuid()) @db.Uuid
+  articleId    String      @map("article_id") @db.Uuid
+  stage        StageKey
+  status       StageStatus @default(not_started)
+  completedAt  DateTime?   @map("completed_at") @db.Timestamptz(6)
+  completedById String?    @map("completed_by") @db.Uuid
+  source       StageSource @default(manual)
+  sourceItemId String?     @map("source_item_id") @db.Uuid
+
+  article     Article        @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  completedBy User?          @relation("StageCompletedBy", fields: [completedById], references: [id])
+  sourceItem  WorkOrderItem? @relation("StageSourceItem", fields: [sourceItemId], references: [id])
+
+  @@unique([articleId, stage])
+  @@index([stage, status])
+  @@map("article_stages")
+}
+
+// Web Shoot Work Order (WSW). Code like WSW-0001.
+model WorkOrder {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  agencyId    String   @map("agency_id") @db.Uuid
+  createdById String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  agency    Agency          @relation(fields: [agencyId], references: [id])
+  createdBy User?           @relation("WorkOrderCreatedBy", fields: [createdById], references: [id])
+  items     WorkOrderItem[]
+
+  @@index([agencyId])
+  @@map("work_orders")
+}
+
+// One Web Shoot item and one AI Shoot item per article in a work order.
+model WorkOrderItem {
+  id           String     @id @default(uuid()) @db.Uuid
+  workOrderId  String     @map("work_order_id") @db.Uuid
+  articleId    String     @map("article_id") @db.Uuid
+  type         ItemType
+  shoeSize     String     @map("shoe_size")
+  colour       String
+  price        Decimal    @db.Decimal(12, 2)
+  status       ItemStatus @default(pending)
+
+  assignedAt   DateTime   @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  deliveryLink String?    @map("delivery_link")
+  deliveredAt  DateTime?  @map("delivered_at") @db.Timestamptz(6)
+  deliveredById String?   @map("delivered_by") @db.Uuid
+  qaDecidedAt  DateTime?  @map("qa_decided_at") @db.Timestamptz(6)
+  qaDecidedById String?   @map("qa_decided_by") @db.Uuid
+  rejectReason String?    @map("reject_reason")
+
+  workOrder   WorkOrder      @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  article     Article        @relation(fields: [articleId], references: [id])
+  deliveredBy User?          @relation("ItemDeliveredBy", fields: [deliveredById], references: [id])
+  qaDecidedBy User?          @relation("ItemDecidedBy", fields: [qaDecidedById], references: [id])
+  stagesSet   ArticleStage[] @relation("StageSourceItem")
+
+  @@unique([workOrderId, articleId, type])
+  @@index([workOrderId])
+  @@index([articleId])
+  @@index([status])
+  @@map("work_order_items")
+}
+
+// Counter for human-readable codes (WSW). Incremented inside a transaction.
+model Counter {
+  key   String @id
+  value Int    @default(0)
+
+  @@map("counters")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_log")
+}
