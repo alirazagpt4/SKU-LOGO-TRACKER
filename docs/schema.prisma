@@ -1,6 +1,12 @@
-// SKU Tracker Phase 1: Prisma schema (Prisma 6, PostgreSQL)
-// Replace backend/prisma/schema.prisma with this file, then add the raw SQL
-// from Database.md section 6 to the first migration.
+// SKU Tracker Phase 1: Prisma schema (Prisma 6, PostgreSQL 16)
+//
+// THIS FILE IS A READ-ONLY MIRROR of backend/prisma/schema.prisma as it exists
+// after migration 20261202090429_init_sku_tracker_sdd. It is kept in docs/ so the
+// documents can be read without opening the backend. The backend copy is the
+// source of truth; if the two differ, the backend wins and this file is stale.
+//
+// Raw SQL that Prisma cannot express (the QA-approval trigger) lives in the
+// migration and is documented in Database.md section 7.
 
 generator client {
   provider = "prisma-client-js"
@@ -15,37 +21,26 @@ datasource db {
 
 enum Role {
   admin
-  qa
-  agency
+  editor
+  viewer
 }
 
-enum StageKey {
-  sample_received
-  web_shoot_received
-  ai_shoot_received
-  sample_returned
-  production_received
-  live_on_shopify
-}
-
-enum StageStatus {
+// Stored on articles (not derived). See Database.md section 5.
+enum OverallStatus {
   not_started
+  pending
+  delayed
   done
 }
 
-enum StageSource {
-  manual
-  work_order
-}
-
-enum ItemType {
+enum WorkOrderCategory {
+  social_media
   web_shoot
-  ai_shoot
+  ai_web_shoot
 }
 
-enum ItemStatus {
+enum QaStatus {
   pending
-  submitted
   approved
   rejected
 }
@@ -75,127 +70,74 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  agency Agency? @relation(fields: [agencyId], references: [id])
-
-  createdArticles  Article[]       @relation("ArticleCreatedBy")
-  completedStages  ArticleStage[]  @relation("StageCompletedBy")
-  createdWorkOrders WorkOrder[]    @relation("WorkOrderCreatedBy")
-  deliveredItems   WorkOrderItem[] @relation("ItemDeliveredBy")
-  decidedItems     WorkOrderItem[] @relation("ItemDecidedBy")
-  auditLogs        AuditLog[]
+  agency             Agency?     @relation(fields: [agencyId], references: [id])
+  createdArticles    Article[]   @relation("ArticleCreatedBy")
+  updatedArticles    Article[]   @relation("ArticleUpdatedBy")
+  createdWorkOrders  WorkOrder[] @relation("WorkOrderCreatedBy")
+  approvedWorkOrders WorkOrder[] @relation("WorkOrderQaApprovedBy")
 
   @@index([agencyId])
   @@map("users")
 }
 
+// The six pipeline steps are columns on the article (one boolean + one
+// timestamp each), not rows in a separate table.
+// Steps 2 and 3 are written by the database trigger on QA approval only.
 model Article {
-  id          String   @id @default(uuid()) @db.Uuid
-  skuCode     String   @unique @map("sku_code")
-  name        String?
-  vendor      String?
-  dateAdded   DateTime @default(now()) @map("date_added") @db.Date
-  createdById String?  @map("created_by") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id        String   @id @default(uuid()) @db.Uuid
+  skuCode   String   @unique @map("sku_code")
+  name      String?
+  vendor    String?
+  dateAdded DateTime @default(now()) @map("date_added") @db.Date
 
-  createdBy User?           @relation("ArticleCreatedBy", fields: [createdById], references: [id])
-  stages    ArticleStage[]
-  items     WorkOrderItem[]
+  step1SampleReceived      Boolean   @default(false) @map("step_1_sample_received")
+  step1SampleReceivedAt    DateTime? @map("step_1_sample_received_at") @db.Timestamptz(6)
+  step2WebShootReceived    Boolean   @default(false) @map("step_2_web_shoot_received")
+  step2WebShootReceivedAt  DateTime? @map("step_2_web_shoot_received_at") @db.Timestamptz(6)
+  step3AiShootReceived     Boolean   @default(false) @map("step_3_ai_shoot_received")
+  step3AiShootReceivedAt   DateTime? @map("step_3_ai_shoot_received_at") @db.Timestamptz(6)
+  step4SampleReturned      Boolean   @default(false) @map("step_4_sample_returned")
+  step4SampleReturnedAt    DateTime? @map("step_4_sample_returned_at") @db.Timestamptz(6)
+  step5ProductionReceived  Boolean   @default(false) @map("step_5_production_received")
+  step5ProductionReceivedAt DateTime? @map("step_5_production_received_at") @db.Timestamptz(6)
+  step6LiveOnShopify       Boolean   @default(false) @map("step_6_live_on_shopify")
+  step6LiveOnShopifyAt     DateTime? @map("step_6_live_on_shopify_at") @db.Timestamptz(6)
+
+  overallStatus OverallStatus @default(not_started) @map("overall_status")
+  createdById   String?       @map("created_by") @db.Uuid
+  updatedById   String?       @map("updated_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy  User?       @relation("ArticleCreatedBy", fields: [createdById], references: [id])
+  updatedBy  User?       @relation("ArticleUpdatedBy", fields: [updatedById], references: [id])
+  workOrders WorkOrder[]
 
   @@map("articles")
 }
 
-// One row per article per stage (6 rows per article, created with the article).
-// "Overall status" is NOT stored; it is derived from these rows.
-model ArticleStage {
-  id           String      @id @default(uuid()) @db.Uuid
-  articleId    String      @map("article_id") @db.Uuid
-  stage        StageKey
-  status       StageStatus @default(not_started)
-  completedAt  DateTime?   @map("completed_at") @db.Timestamptz(6)
-  completedById String?    @map("completed_by") @db.Uuid
-  source       StageSource @default(manual)
-  sourceItemId String?     @map("source_item_id") @db.Uuid
-
-  article     Article        @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  completedBy User?          @relation("StageCompletedBy", fields: [completedById], references: [id])
-  sourceItem  WorkOrderItem? @relation("StageSourceItem", fields: [sourceItemId], references: [id])
-
-  @@unique([articleId, stage])
-  @@index([stage, status])
-  @@map("article_stages")
-}
-
-// Web Shoot Work Order (WSW). Code like WSW-0001.
+// One work order = ONE article + ONE category, assigned to ONE agency.
+// There is no work_order_items table: the item fields (size, colour, price,
+// delivery link) are not in the migrated schema.
 model WorkOrder {
-  id          String   @id @default(uuid()) @db.Uuid
-  code        String   @unique
-  agencyId    String   @map("agency_id") @db.Uuid
-  createdById String?  @map("created_by") @db.Uuid
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String            @id @default(uuid()) @db.Uuid
+  workOrderCode  String            @unique @map("work_order_code")
+  category       WorkOrderCategory
+  articleId      String            @map("article_id") @db.Uuid
+  agencyId       String            @map("agency_id") @db.Uuid
+  qaStatus       QaStatus          @default(pending) @map("qa_status")
+  qaApprovedAt   DateTime?         @map("qa_approved_at") @db.Timestamptz(6)
+  qaApprovedById String?           @map("qa_approved_by") @db.Uuid
+  createdById    String?           @map("created_by") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  agency    Agency          @relation(fields: [agencyId], references: [id])
-  createdBy User?           @relation("WorkOrderCreatedBy", fields: [createdById], references: [id])
-  items     WorkOrderItem[]
+  article      Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  agency       Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  qaApprovedBy User?   @relation("WorkOrderQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
+  createdBy    User?   @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
+  @@index([articleId])
   @@index([agencyId])
   @@map("work_orders")
-}
-
-// One Web Shoot item and one AI Shoot item per article in a work order.
-model WorkOrderItem {
-  id           String     @id @default(uuid()) @db.Uuid
-  workOrderId  String     @map("work_order_id") @db.Uuid
-  articleId    String     @map("article_id") @db.Uuid
-  type         ItemType
-  shoeSize     String     @map("shoe_size")
-  colour       String
-  price        Decimal    @db.Decimal(12, 2)
-  status       ItemStatus @default(pending)
-
-  assignedAt   DateTime   @default(now()) @map("assigned_at") @db.Timestamptz(6)
-  deliveryLink String?    @map("delivery_link")
-  deliveredAt  DateTime?  @map("delivered_at") @db.Timestamptz(6)
-  deliveredById String?   @map("delivered_by") @db.Uuid
-  qaDecidedAt  DateTime?  @map("qa_decided_at") @db.Timestamptz(6)
-  qaDecidedById String?   @map("qa_decided_by") @db.Uuid
-  rejectReason String?    @map("reject_reason")
-
-  workOrder   WorkOrder      @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  article     Article        @relation(fields: [articleId], references: [id])
-  deliveredBy User?          @relation("ItemDeliveredBy", fields: [deliveredById], references: [id])
-  qaDecidedBy User?          @relation("ItemDecidedBy", fields: [qaDecidedById], references: [id])
-  stagesSet   ArticleStage[] @relation("StageSourceItem")
-
-  @@unique([workOrderId, articleId, type])
-  @@index([workOrderId])
-  @@index([articleId])
-  @@index([status])
-  @@map("work_order_items")
-}
-
-// Counter for human-readable codes (WSW). Incremented inside a transaction.
-model Counter {
-  key   String @id
-  value Int    @default(0)
-
-  @@map("counters")
-}
-
-model AuditLog {
-  id         String   @id @default(uuid()) @db.Uuid
-  actorId    String?  @map("actor_id") @db.Uuid
-  action     String
-  entityType String   @map("entity_type")
-  entityId   String   @map("entity_id")
-  before     Json?
-  after      Json?
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  actor User? @relation(fields: [actorId], references: [id])
-
-  @@index([entityType, entityId])
-  @@index([createdAt])
-  @@map("audit_log")
 }

@@ -1,8 +1,8 @@
 # Backend Flow: how the boilerplate actually works
 
-Plain-language walkthrough of the backend that exists **today** (the health-check boilerplate), built up from first principles. No new features are described here. Scope and rules live in `PRD.md` and `rules.md`; the contract lives in `ApiDesign.md`; this file explains the machinery those documents sit on top of.
+Plain-language walkthrough of the backend that exists **today**: the health-check boilerplate, plus the applied first migration. Built up from first principles. No unbuilt features are described here. Scope and rules live in `PRD.md` and `rules.md`; the contract lives in `ApiDesign.md`; this file explains the machinery those documents sit on top of.
 
-Read this before adding your first module.
+Read this before adding your first module. Section 8 is the one part that is not obvious from the code, because migration `20261202090429_init_sku_tracker_sdd` put one business rule inside the database.
 
 ---
 
@@ -198,7 +198,7 @@ Three design choices in it:
 
 Schemas use `.strict()`, so unknown fields are rejected instead of silently ignored. That is the `ApiDesign.md` convention "unknown fields → 400 VALIDATION", and it catches a frontend typo like `skuCode` vs `sku_code` immediately instead of dropping the value.
 
-Where validation stops and rules begin: validation answers *is this well-formed?* (a uuid, a non-empty string, a number in range). Business rules answer *is this allowed right now?* (stage 4 needs stages 2 and 3 done). The first is zod in a schema file; the second is code in a service. Keeping them apart is why `rules.md` can be read as a checklist against the service layer.
+Where validation stops and rules begin: validation answers *is this well-formed?* (a uuid, a non-empty string, a value in the enum). Business rules answer *is this allowed right now?* (step 4 needs steps 2 and 3 done). The first is zod in a schema file; the second is code in a service. Keeping them apart is why `rules.md` can be read as a checklist against the service layer.
 
 ---
 
@@ -209,7 +209,7 @@ Any layer can fail. Without a convention, each failure invents its own status co
 The convention is two pieces. First, a tiny error class that carries the HTTP meaning with the error:
 
 ```js
-new AppError('Stage 4 requires stages 2 and 3', 409, 'STAGE_PREVIOUS_NOT_DONE');
+new AppError('Step 4 requires steps 2 and 3', 409, 'STEP_PREVIOUS_NOT_DONE');
 ```
 
 Second, one handler that is the **only** place a response body is written for a failure. The flow:
@@ -251,7 +251,33 @@ Only repositories import `prisma`. That single constraint is what makes the laye
 
 Transactions belong to the service, because only the service knows which steps must succeed or fail together. The service opens `prisma.$transaction(async (tx) => ...)` and passes `tx` down to repository functions, so the repository stays a dumb query runner either way.
 
-`prisma/schema.prisma` currently declares only the generator and the datasource — the real models are designed in `docs/schema.prisma` and `Database.md` and get copied in with the first migration.
+`prisma/schema.prisma` now declares the real models. Migration `20261202090429_init_sku_tracker_sdd` is applied and created four tables — `agencies`, `users`, `articles`, `work_orders` — four enums, and one thing Prisma knows nothing about.
+
+### The part of the backend that is not in the backend
+
+The migration ends with raw SQL that installs a trigger:
+
+```
+UPDATE work_orders SET qa_status = 'approved' ...
+   │
+   ▼  Postgres fires trg_work_orders_qa_approval_sync (AFTER UPDATE OF qa_status)
+   │
+   ▼  UPDATE articles SET step_2_web_shoot_received = TRUE, ... (same transaction)
+```
+
+This is worth stopping on, because it breaks the pattern the rest of this document describes. Every other rule is a JavaScript function you can read, test and step through. This one is a database object. Nothing in `schema.prisma`, in any service, or in any import list hints that it exists — a developer who reads only the code will conclude that nothing sets steps 2 and 3, because nothing in the code does.
+
+Why it was done this way: the write then cannot be bypassed. Not by a second client, not by a script, not by someone running `psql`. The old design put this rule in a service and guarded it with a convention; a trigger makes it structural.
+
+What it costs: three things you have to know rather than discover.
+
+1. **The approve service must not write steps 2 or 3.** It updates `qa_status` and lets the trigger do the rest. If it also wrote the step, the two writes would race over the timestamp.
+2. **It must re-read the article after its own update** to see the new step, because the trigger's write happened inside the same transaction but not inside the same Prisma call.
+3. **It must recompute `articles.overall_status` itself**, because the trigger does not. The column is stored, so forgetting this leaves the tracker showing a stale status with no error anywhere.
+
+`Database.md` section 7 is the full description, including the five things the trigger does not do. Read it before writing the work order module, not after.
+
+The general principle: when a rule lives in the database, the documentation is the only place a reader can find out. That is why the rule is written down in three places (`Database.md`, `rules.md` QA-3 to QA-5, and `Agents.md` H1) rather than one.
 
 ---
 
@@ -298,6 +324,11 @@ The boilerplate exists so that this list is short and never involves touching `a
 7. Add one line to `src/routes/index.js`.
 8. Add unit tests per `rules.md` ID, plus an integration test for each endpoint.
 
+If the module touches an article step or a QA decision, two more:
+
+9. Import step order, column names and `overallStatusFor` from `src/rules/steps.js`. Do not spell `step_2_web_shoot_received` anywhere else.
+10. Add the trigger tests from `TRD.md` section 10. They need a real PostgreSQL; a mocked Prisma client passes while production fails.
+
 Checks before you push: `npm run lint`, `npm test`, `npm run format`.
 
 ---
@@ -315,6 +346,9 @@ Each one exists because its absence causes a specific, familiar class of bug:
 | Input only through `validate` + `req.validated` | unvalidated input reaching the database |
 | New env key → schema **and** `.env.example` together | a teammate's checkout that will not start |
 | `routes/index.js` changes stay one line | constant merge conflicts between two developers |
+| Only `src/rules/steps.js` names a step column or computes the overall status | the stored `overall_status` drifting from the step booleans, one write path at a time |
+| Nothing but the trigger writes steps 2 and 3 | an approval that sets a step twice, with two different timestamps |
+| Every write that changes a step recomputes `overall_status` in the same transaction | a tracker that shows "In progress" for a finished article, with no error to notice |
 
 ---
 
@@ -326,5 +360,7 @@ Each one exists because its absence causes a specific, familiar class of bug:
 | `TRD.md` | stack, versions, folder structure, security, deployment |
 | `ApiDesign.md` | every endpoint, request and response shape |
 | `rules.md` | business rules and error codes, by ID |
-| `Database.md`, `schema.prisma` | tables and relations |
+| `Database.md` | tables, relations, and the QA-approval trigger (section 7) |
+| `schema.prisma` | a read-only mirror of the backend's Prisma schema |
 | `Implementation Plan.md` | build order and module ownership |
+| `UI-UX Design.md` | screens, components and copy |
