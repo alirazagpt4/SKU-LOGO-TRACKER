@@ -86,16 +86,28 @@ export function updateWorkOrder(id, data) {
     });
 }
 
+export function updateWorkOrderAndArticleStep(id, data, articleId, stepData) {
+    return prisma.$transaction(async (tx) => {
+        const updatedWorkOrder = await tx.workOrder.update({
+            where: { id },
+            data,
+            include: workOrderInclude,
+        });
+
+        if (stepData) {
+            await tx.article.update({
+                where: { id: articleId },
+                data: stepData,
+            });
+        }
+
+        return updatedWorkOrder;
+    });
+}
+
 export function deleteWorkOrder(id) {
     return prisma.workOrder.delete({
         where: { id },
         select: { id: true, workOrderCode: true },
-    });
-}
-
-export function markArticleStepApproved(articleId, stepData) {
-    return prisma.article.update({
-        where: { id: articleId },
-        data: stepData,
     });
 }

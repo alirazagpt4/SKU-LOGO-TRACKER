@@ -6,8 +6,7 @@ import {
     findWorkOrderByCode,
     findWorkOrderById,
     listWorkOrders,
-    markArticleStepApproved,
-    updateWorkOrder,
+    updateWorkOrderAndArticleStep,
 } from './work-orders.repository.js';
 
 function createHttpError(statusCode, code, message) {
@@ -191,19 +190,14 @@ export async function updateWorkOrderById(id, input, actor) {
         Object.assign(data, buildQaAuditFields(input.qaStatus, actor.id));
     }
 
-    const updated = await updateWorkOrder(id, data);
-
+    let stepUpdate = null;
     if (input.qaStatus === 'approved') {
         const effectiveCategory = data.category ?? existing.category;
         const approvedAt = data.qaApprovedAt ?? new Date();
-        const stepUpdate = getArticleApprovalStepUpdate(effectiveCategory, actor.id, approvedAt);
-
-        if (stepUpdate) {
-            await markArticleStepApproved(existing.articleId, stepUpdate);
-        }
+        stepUpdate = getArticleApprovalStepUpdate(effectiveCategory, actor.id, approvedAt);
     }
 
-    return updated;
+    return updateWorkOrderAndArticleStep(id, data, existing.articleId, stepUpdate);
 }
 
 export async function removeWorkOrderById(id, actor) {
@@ -215,3 +209,4 @@ export async function removeWorkOrderById(id, actor) {
     assertAgencyAccess(actor, existing.agencyId);
     return deleteWorkOrder(id);
 }
+
