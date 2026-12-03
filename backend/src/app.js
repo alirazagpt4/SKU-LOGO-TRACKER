@@ -1,13 +1,17 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { fileURLToPath } from 'url';
 import path from 'path';
+
 import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import routes from './routes/index.js';
 import { notFound } from './middlewares/notFound.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 
@@ -38,10 +42,10 @@ app.use('/api/v1', routes);
 app.use(notFound);
 app.use(errorHandler);
 
-const distPath = path.join(__dirname, '../frontend/dist'); // apna exact dist path set karein
+const distPath = path.resolve(__dirname, '../../frontend/dist');
 app.use(express.static(distPath));
 
-app.get('*', (req, res, next) => {
+app.use((req, res, next) => {
   if (req.path.startsWith('/api')) {
     return next();
   }
