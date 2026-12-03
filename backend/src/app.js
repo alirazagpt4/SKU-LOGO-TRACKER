@@ -33,7 +33,17 @@ app.use(
     customErrorMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode} failed`,
   }),
 );
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginOpenerPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+        'upgrade-insecure-requests': null,
+      },
+    },
+  })
+);
 app.use(cors({ origin: env.corsOrigins.length ? env.corsOrigins : false }));
 app.use(express.json({ limit: '100kb' }));
 
