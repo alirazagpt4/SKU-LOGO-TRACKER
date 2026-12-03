@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import path from 'path';
 import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
@@ -36,5 +37,15 @@ app.use('/api/v1', routes);
 
 app.use(notFound);
 app.use(errorHandler);
+
+const distPath = path.join(__dirname, '../frontend/dist'); // apna exact dist path set karein
+app.use(express.static(distPath));
+
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api')) {
+    return next();
+  }
+  res.sendFile(path.join(distPath, 'index.html'));
+});
 
 export default app;
