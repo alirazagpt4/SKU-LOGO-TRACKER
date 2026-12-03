@@ -92,3 +92,10 @@ export function deleteWorkOrder(id) {
         select: { id: true, workOrderCode: true },
     });
 }
+
+export function markArticleStepApproved(articleId, stepData) {
+    return prisma.article.update({
+        where: { id: articleId },
+        data: stepData,
+    });
+}

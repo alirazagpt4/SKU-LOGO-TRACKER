@@ -6,6 +6,7 @@ import {
     findWorkOrderByCode,
     findWorkOrderById,
     listWorkOrders,
+    markArticleStepApproved,
     updateWorkOrder,
 } from './work-orders.repository.js';
 
@@ -37,6 +38,26 @@ function buildQaAuditFields(qaStatus, actorId) {
         qaApprovedAt: null,
         qaApprovedById: null,
     };
+}
+
+function getArticleApprovalStepUpdate(category, actorId, approvedAt) {
+    if (category === 'web_shoot') {
+        return {
+            step2WebShootReceived: true,
+            step2WebShootReceivedAt: approvedAt,
+            updatedById: actorId,
+        };
+    }
+
+    if (category === 'ai_web_shoot') {
+        return {
+            step3AiShootReceived: true,
+            step3AiShootReceivedAt: approvedAt,
+            updatedById: actorId,
+        };
+    }
+
+    return null;
 }
 
 function buildListWhere(filters, actor) {
@@ -121,7 +142,7 @@ export async function createNewWorkOrder(input, actor) {
     const qaStatus = input.qaStatus ?? 'pending';
     const qaAudit = buildQaAuditFields(qaStatus, actor.id);
 
-    return createWorkOrder({
+    const created = await createWorkOrder({
         workOrderCode: input.workOrderCode,
         category: input.category,
         articleId: input.articleId,
@@ -130,6 +151,16 @@ export async function createNewWorkOrder(input, actor) {
         ...qaAudit,
         createdById: actor.id,
     });
+
+    if (qaStatus === 'approved') {
+        const approvedAt = qaAudit.qaApprovedAt ?? new Date();
+        const stepUpdate = getArticleApprovalStepUpdate(input.category, actor.id, approvedAt);
+        if (stepUpdate) {
+            await markArticleStepApproved(input.articleId, stepUpdate);
+        }
+    }
+
+    return created;
 }
 
 export async function updateWorkOrderById(id, input, actor) {
@@ -160,7 +191,19 @@ export async function updateWorkOrderById(id, input, actor) {
         Object.assign(data, buildQaAuditFields(input.qaStatus, actor.id));
     }
 
-    return updateWorkOrder(id, data);
+    const updated = await updateWorkOrder(id, data);
+
+    if (input.qaStatus === 'approved') {
+        const effectiveCategory = data.category ?? existing.category;
+        const approvedAt = data.qaApprovedAt ?? new Date();
+        const stepUpdate = getArticleApprovalStepUpdate(effectiveCategory, actor.id, approvedAt);
+
+        if (stepUpdate) {
+            await markArticleStepApproved(existing.articleId, stepUpdate);
+        }
+    }
+
+    return updated;
 }
 
 export async function removeWorkOrderById(id, actor) {
