@@ -39,8 +39,7 @@ app.use(express.json({ limit: '100kb' }));
 
 app.use('/api/v1', routes);
 
-app.use(notFound);
-app.use(errorHandler);
+
 
 const distPath = path.resolve(__dirname, '../../frontend/dist');
 app.use(express.static(distPath));
@@ -51,5 +50,8 @@ app.use((req, res, next) => {
   }
   res.sendFile(path.join(distPath, 'index.html'));
 });
+
+app.use(notFound);
+app.use(errorHandler);
 
 export default app;
