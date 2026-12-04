@@ -190,13 +190,13 @@ export default function WorkOrdersPage() {
             articleId: form.articleId,
             agencyId: isAgencyScoped ? agencyId : form.agencyId,
             category: form.category,
-            notes: form.notes.trim() || undefined,
+
         });
         setForm({
             articleId: '',
             agencyId: isAgencyScoped ? agencyId : '',
             category: 'web_shoot',
-            notes: '',
+
         });
         setOpenCreate(false);
     };
