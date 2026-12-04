@@ -7,6 +7,7 @@ import {
 import {
     createNewWorkOrder,
     getAllWorkOrders,
+    getSocialEligibleArticles,
     getWorkOrderById,
     removeWorkOrderById,
     updateWorkOrderById,
@@ -50,8 +51,17 @@ function handleControllerError(err, res, next) {
         });
     }
 
-    console.log('=== REAL ERROR ===', err); // <-- Sirf yeh line add karein
     return next(err);
+}
+
+export async function listSocialEligibleArticlesHandler(req, res, next) {
+    try {
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        const articles = await getSocialEligibleArticles(q);
+        return res.status(200).json({ articles });
+    } catch (err) {
+        return handleControllerError(err, res, next);
+    }
 }
 
 export async function listWorkOrdersHandler(req, res, next) {

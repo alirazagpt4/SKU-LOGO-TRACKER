@@ -2,9 +2,16 @@ import { Router } from 'express';
 import { authenticate } from '../../middlewares/authenticate.js';
 import { authorize } from '../../middlewares/authorize.js';
 import {
+    createSocialItemHandler,
+    deleteSocialItemHandler,
+    listSocialItemsHandler,
+    updateSocialItemHandler,
+} from '../social-items/social-items.controller.js';
+import {
     createWorkOrderHandler,
     deleteWorkOrderByIdHandler,
     getWorkOrderByIdHandler,
+    listSocialEligibleArticlesHandler,
     listWorkOrdersHandler,
     updateWorkOrderByIdHandler,
 } from './work-orders.controller.js';
@@ -12,6 +19,13 @@ import {
 const router = Router();
 
 router.use(authenticate);
+
+router.get('/social/eligible-articles', authorize('admin', 'editor', 'viewer'), listSocialEligibleArticlesHandler);
+router.patch('/social-items/:itemId', authorize('admin', 'editor'), updateSocialItemHandler);
+router.delete('/social-items/:itemId', authorize('admin', 'editor'), deleteSocialItemHandler);
+
+router.get('/:id/social-items', authorize('admin', 'editor', 'viewer'), listSocialItemsHandler);
+router.post('/:id/social-items', authorize('admin', 'editor'), createSocialItemHandler);
 
 router.get('/', authorize('admin', 'editor', 'viewer'), listWorkOrdersHandler);
 router.get('/:id', authorize('admin', 'editor', 'viewer'), getWorkOrderByIdHandler);

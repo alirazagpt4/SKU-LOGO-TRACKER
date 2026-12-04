@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
     createWorkOrder,
     deleteWorkOrder,
@@ -5,11 +6,10 @@ import {
     findArticleSummaryById,
     findWorkOrderByCode,
     findWorkOrderById,
+    listStep6EligibleArticles,
     listWorkOrders,
     updateWorkOrderAndArticleStep,
 } from './work-orders.repository.js';
-
-import crypto from 'node:crypto';
 
 function generateWorkOrderCode() {
     const code = BigInt('0x' + crypto.randomBytes(4).toString('hex'))
@@ -51,6 +51,16 @@ function isAgencyScopedUser(actor) {
 function assertAgencyAccess(actor, targetAgencyId, message = 'Forbidden: outside your agency scope') {
     if (isAgencyScopedUser(actor) && targetAgencyId !== actor.agencyId) {
         throw createHttpError(403, 'FORBIDDEN', message);
+    }
+}
+
+function assertStep6ForSocial(category, article) {
+    if (category === 'social_media' && !article.step6LiveOnShopify) {
+        throw createHttpError(
+            400,
+            'STEP_6_REQUIRED',
+            `Article ${article.skuCode} must be live on Shopify (Step 6) for social_media work orders`,
+        );
     }
 }
 
@@ -119,6 +129,10 @@ function buildListWhere(filters, actor) {
     return where;
 }
 
+export async function getSocialEligibleArticles(q) {
+    return listStep6EligibleArticles(q?.trim() || '');
+}
+
 export async function getAllWorkOrders(filters, actor) {
     const where = buildListWhere(filters, actor);
     return listWorkOrders(where);
@@ -150,6 +164,8 @@ export async function createNewWorkOrder(input, actor) {
     if (!article) {
         throw createHttpError(404, 'NOT_FOUND', 'Referenced article not found');
     }
+
+    assertStep6ForSocial(input.category, article);
 
     const resolvedAgencyId = isAgencyScopedUser(actor)
         ? actor.agencyId
@@ -185,7 +201,7 @@ export async function createNewWorkOrder(input, actor) {
         const approvedAt = qaAudit.qaApprovedAt ?? new Date();
         const stepUpdate = getArticleApprovalStepUpdate(input.category, actor.id, approvedAt);
         if (stepUpdate) {
-            await markArticleStepApproved(input.articleId, stepUpdate);
+            await updateWorkOrderAndArticleStep(created.id, {}, input.articleId, stepUpdate);
         }
     }
 
@@ -199,6 +215,14 @@ export async function updateWorkOrderById(id, input, actor) {
     }
 
     assertAgencyAccess(actor, existing.agencyId);
+
+    const effectiveCategory = input.category ?? existing.category;
+    if (effectiveCategory === 'social_media') {
+        const article = await findArticleSummaryById(existing.articleId);
+        if (article) {
+            assertStep6ForSocial(effectiveCategory, article);
+        }
+    }
 
     const data = {};
 
@@ -222,7 +246,6 @@ export async function updateWorkOrderById(id, input, actor) {
 
     let stepUpdate = null;
     if (input.qaStatus === 'approved') {
-        const effectiveCategory = data.category ?? existing.category;
         const approvedAt = data.qaApprovedAt ?? new Date();
         stepUpdate = getArticleApprovalStepUpdate(effectiveCategory, actor.id, approvedAt);
     }
@@ -239,4 +262,3 @@ export async function removeWorkOrderById(id, actor) {
     assertAgencyAccess(actor, existing.agencyId);
     return deleteWorkOrder(id);
 }
-

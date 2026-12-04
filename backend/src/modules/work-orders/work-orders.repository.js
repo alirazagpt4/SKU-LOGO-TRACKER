@@ -8,6 +8,9 @@ const workOrderInclude = {
             name: true,
             vendor: true,
             overallStatus: true,
+            step6LiveOnShopify: true,
+            articleQaDone: true,
+            articleQaDoneAt: true,
         },
     },
     agency: {
@@ -32,6 +35,14 @@ const workOrderInclude = {
             email: true,
             role: true,
         },
+    },
+    socialItems: {
+        include: {
+            contentType: {
+                select: { id: true, key: true, label: true, active: true, sortOrder: true },
+            },
+        },
+        orderBy: { createdAt: 'asc' },
     },
 };
 
@@ -60,7 +71,43 @@ export function findWorkOrderByCode(workOrderCode) {
 export function findArticleSummaryById(articleId) {
     return prisma.article.findUnique({
         where: { id: articleId },
-        select: { id: true, skuCode: true, name: true },
+        select: {
+            id: true,
+            skuCode: true,
+            name: true,
+            step6LiveOnShopify: true,
+            articleQaDone: true,
+        },
+    });
+}
+
+export function listStep6EligibleArticles(q = '') {
+    const where = {
+        step6LiveOnShopify: true,
+        ...(q
+            ? {
+                OR: [
+                    { skuCode: { contains: q, mode: 'insensitive' } },
+                    { name: { contains: q, mode: 'insensitive' } },
+                    { vendor: { contains: q, mode: 'insensitive' } },
+                ],
+            }
+            : {}),
+    };
+
+    return prisma.article.findMany({
+        where,
+        select: {
+            id: true,
+            skuCode: true,
+            name: true,
+            vendor: true,
+            step6LiveOnShopify: true,
+            step6LiveOnShopifyAt: true,
+            articleQaDone: true,
+            articleQaDoneAt: true,
+        },
+        orderBy: [{ skuCode: 'asc' }],
     });
 }
 
