@@ -24,9 +24,11 @@ const INITIAL_FILTERS = {
 
 const INITIAL_FORM = {
     name: '',
-    contactEmail: '',
-    phone: '',
 };
+
+function getAgencyActiveState(row) {
+    return Boolean(row.active ?? row.isActive ?? row.status !== 'inactive');
+}
 
 export default function AgenciesPage() {
     const { isAdmin } = useAuth();
@@ -37,16 +39,27 @@ export default function AgenciesPage() {
     const [openCreate, setOpenCreate] = useState(false);
     const [form, setForm] = useState(INITIAL_FORM);
 
-    const queryParams = useMemo(() => {
-        const p = {};
-        if (search.trim()) p.q = search.trim();
-        if (filters.status !== 'all') p.status = filters.status;
-        return p;
-    }, [search, filters]);
-
-    const { agencies, isLoading, isError, error } = useAgencies(queryParams);
+    const { agencies, isLoading, isError, error } = useAgencies();
     const createMutation = useCreateAgency();
     const updateMutation = useUpdateAgency();
+
+    const filteredAgencies = useMemo(() => {
+        const term = search.trim().toLowerCase();
+
+        return agencies.filter((row) => {
+            const isActive = getAgencyActiveState(row);
+
+            if (filters.status === 'active' && !isActive) return false;
+            if (filters.status === 'inactive' && isActive) return false;
+
+            if (term) {
+                const nameMatch = (row.name || '').toLowerCase().includes(term);
+                if (!nameMatch) return false;
+            }
+
+            return true;
+        });
+    }, [agencies, search, filters.status]);
 
     const filterConfig = [
         {
@@ -62,7 +75,7 @@ export default function AgenciesPage() {
     ];
 
     const handleToggleActive = (row) => {
-        const currentActive = row.active ?? row.isActive ?? row.status !== 'inactive';
+        const currentActive = getAgencyActiveState(row);
         updateMutation.mutate({
             id: row.id,
             payload: { active: !currentActive },
@@ -80,16 +93,6 @@ export default function AgenciesPage() {
             ),
         },
         {
-            id: 'contactEmail',
-            label: 'Contact Email',
-            render: (row) => row.contactEmail || row.email || '-',
-        },
-        {
-            id: 'phone',
-            label: 'Phone',
-            render: (row) => row.phone || '-',
-        },
-        {
             id: 'workOrders',
             label: 'Work Orders',
             align: 'center',
@@ -99,7 +102,7 @@ export default function AgenciesPage() {
             id: 'status',
             label: 'Status',
             render: (row) => {
-                const isActive = row.isActive ?? row.status !== 'inactive';
+                const isActive = getAgencyActiveState(row);
                 return (
                     <Chip
                         size="small"
@@ -115,12 +118,12 @@ export default function AgenciesPage() {
             label: 'Enabled',
             align: 'right',
             render: (row) => {
-                const isActive = row.isActive ?? row.status !== 'inactive';
+                const isActive = getAgencyActiveState(row);
                 return (
                     <Switch
                         size="small"
                         color="secondary"
-                        checked={Boolean(isActive)}
+                        checked={isActive}
                         disabled={!isAdmin || updateMutation.isPending}
                         onChange={() => handleToggleActive(row)}
                     />
@@ -133,8 +136,6 @@ export default function AgenciesPage() {
         e.preventDefault();
         await createMutation.mutateAsync({
             name: form.name.trim(),
-            contactEmail: form.contactEmail.trim() || undefined,
-            phone: form.phone.trim() || undefined,
         });
         setForm(INITIAL_FORM);
         setOpenCreate(false);
@@ -171,7 +172,7 @@ export default function AgenciesPage() {
 
             <FilterBar
                 searchValue={search}
-                searchPlaceholder="Search agency name or email..."
+                searchPlaceholder="Search agency name..."
                 onSearchChange={(val) => {
                     setSearch(val);
                     setPage(0);
@@ -190,7 +191,7 @@ export default function AgenciesPage() {
 
             <DataTable
                 columns={columns}
-                rows={agencies}
+                rows={filteredAgencies}
                 loading={isLoading}
                 emptyMessage="No agencies match the current filters."
                 page={page}
@@ -217,19 +218,6 @@ export default function AgenciesPage() {
                             required
                             value={form.name}
                             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                        />
-                        <TextField
-                            label="Contact Email"
-                            type="email"
-                            size="small"
-                            value={form.contactEmail}
-                            onChange={(e) => setForm((f) => ({ ...f, contactEmail: e.target.value }))}
-                        />
-                        <TextField
-                            label="Phone"
-                            size="small"
-                            value={form.phone}
-                            onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
                         />
                     </DialogContent>
                     <DialogActions sx={{ px: 3, pb: 2 }}>
