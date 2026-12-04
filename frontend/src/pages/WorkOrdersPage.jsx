@@ -55,7 +55,6 @@ export default function WorkOrdersPage() {
         articleId: '',
         agencyId: isAgencyScoped ? agencyId : '',
         category: 'web_shoot',
-        notes: '',
     });
 
     const queryParams = useMemo(() => {
@@ -80,7 +79,7 @@ export default function WorkOrdersPage() {
             options: [
                 { label: 'All Categories', value: 'all' },
                 { label: 'Web Shoot', value: 'web_shoot' },
-                { label: 'AI Shoot', value: 'ai_shoot' },
+                { label: 'AI Shoot', value: 'ai_web_shoot' },
             ],
         },
         {
@@ -124,8 +123,8 @@ export default function WorkOrdersPage() {
                 <Chip
                     size="small"
                     variant="outlined"
-                    color={row.category === 'ai_shoot' ? 'secondary' : 'primary'}
-                    label={row.category === 'ai_shoot' ? 'AI Shoot' : 'Web Shoot'}
+                    color={row.category === 'ai_web_shoot' ? 'secondary' : 'primary'}
+                    label={row.category === 'ai_web_shoot' ? 'AI Shoot' : 'Web Shoot'}
                 />
             ),
         },
@@ -310,18 +309,11 @@ export default function WorkOrdersPage() {
                                 onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
                             >
                                 <MenuItem value="web_shoot">Web Shoot</MenuItem>
-                                <MenuItem value="ai_shoot">AI Shoot</MenuItem>
+                                <MenuItem value="ai_web_shoot">AI Shoot</MenuItem>
                             </Select>
                         </FormControl>
 
-                        <TextField
-                            label="Notes (Optional)"
-                            size="small"
-                            multiline
-                            rows={2}
-                            value={form.notes}
-                            onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                        />
+
                     </DialogContent>
                     <DialogActions sx={{ px: 3, pb: 2 }}>
                         <Button onClick={() => setOpenCreate(false)} disabled={createMutation.isPending}>
