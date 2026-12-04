@@ -12,7 +12,11 @@ import {
 import crypto from 'node:crypto';
 
 function generateWorkOrderCode() {
-    const code = crypto.randomBytes(4).toString('base36').toUpperCase().slice(0, 6);
+    const code = BigInt('0x' + crypto.randomBytes(4).toString('hex'))
+        .toString(36)
+        .toUpperCase()
+        .padStart(6, '0')
+        .slice(-6);
     return `WO-${code}`;
 }
 
