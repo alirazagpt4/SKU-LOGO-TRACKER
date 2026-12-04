@@ -25,7 +25,7 @@ export const listWorkOrdersQuerySchema = z.object({
 });
 
 export const createWorkOrderSchema = z.object({
-    workOrderCode: z.string().trim().min(1, 'workOrderCode is required').max(100),
+    workOrderCode: z.string().trim().min(1).max(100).optional().nullable(),
     category: workOrderCategoryEnum,
     articleId: z.string().trim().min(1, 'articleId is required'),
     agencyId: z.string().trim().min(1).optional(),

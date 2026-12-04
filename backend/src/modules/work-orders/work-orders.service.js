@@ -9,6 +9,30 @@ import {
     updateWorkOrderAndArticleStep,
 } from './work-orders.repository.js';
 
+import crypto from 'node:crypto';
+
+function generateWorkOrderCode() {
+    const code = crypto.randomBytes(4).toString('base36').toUpperCase().slice(0, 6);
+    return `WO-${code}`;
+}
+
+async function resolveUniqueWorkOrderCode(providedCode) {
+    const trimmed = providedCode?.trim();
+    if (trimmed) {
+        return trimmed;
+    }
+
+    for (let i = 0; i < 5; i++) {
+        const candidate = generateWorkOrderCode();
+        const existing = await findWorkOrderByCode(candidate);
+        if (!existing) {
+            return candidate;
+        }
+    }
+
+    throw new Error('Failed to generate a unique workOrderCode');
+}
+
 function createHttpError(statusCode, code, message) {
     const err = new Error(message);
     err.statusCode = statusCode;
@@ -107,12 +131,14 @@ export async function getWorkOrderById(id, actor) {
 }
 
 export async function createNewWorkOrder(input, actor) {
-    const existingCode = await findWorkOrderByCode(input.workOrderCode);
+    const workOrderCode = await resolveUniqueWorkOrderCode(input.workOrderCode);
+
+    const existingCode = await findWorkOrderByCode(workOrderCode);
     if (existingCode) {
         throw createHttpError(
             409,
             'CONFLICT',
-            `Work order with code "${input.workOrderCode}" already exists`,
+            `Work order with code "${workOrderCode}" already exists`,
         );
     }
 
@@ -142,7 +168,7 @@ export async function createNewWorkOrder(input, actor) {
     const qaAudit = buildQaAuditFields(qaStatus, actor.id);
 
     const created = await createWorkOrder({
-        workOrderCode: input.workOrderCode,
+        workOrderCode,
         category: input.category,
         articleId: input.articleId,
         agencyId: resolvedAgencyId,
