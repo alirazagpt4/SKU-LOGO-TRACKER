@@ -62,10 +62,10 @@ export default function AgenciesPage() {
     ];
 
     const handleToggleActive = (row) => {
-        const currentActive = row.isActive ?? row.status !== 'inactive';
+        const currentActive = row.active ?? row.isActive ?? row.status !== 'inactive';
         updateMutation.mutate({
             id: row.id,
-            payload: { isActive: !currentActive },
+            payload: { active: !currentActive },
         });
     };
 
