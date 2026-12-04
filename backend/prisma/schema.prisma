@@ -32,6 +32,12 @@ enum QaStatus {
   rejected
 }
 
+enum SocialQaStatus {
+  pending
+  approved
+  rejected
+}
+
 model Agency {
   id        String   @id @default(uuid()) @db.Uuid
   name      String   @unique
@@ -55,11 +61,14 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  agency             Agency?     @relation(fields: [agencyId], references: [id])
-  createdArticles    Article[]   @relation("ArticleCreatedBy")
-  updatedArticles    Article[]   @relation("ArticleUpdatedBy")
-  createdWorkOrders  WorkOrder[] @relation("WorkOrderCreatedBy")
-  approvedWorkOrders WorkOrder[] @relation("WorkOrderQaApprovedBy")
+  agency              Agency?               @relation(fields: [agencyId], references: [id])
+  createdArticles     Article[]             @relation("ArticleCreatedBy")
+  updatedArticles     Article[]             @relation("ArticleUpdatedBy")
+  createdWorkOrders   WorkOrder[]           @relation("WorkOrderCreatedBy")
+  approvedWorkOrders  WorkOrder[]           @relation("WorkOrderQaApprovedBy")
+  contentTypesCreated ContentType[]         @relation("ContentTypeCreatedBy")
+  socialItemsApproved SocialWorkOrderItem[] @relation("SocialItemQaApprovedBy")
+  socialItemsRejected SocialWorkOrderItem[] @relation("SocialItemQaRejectedBy")
 
   @@index([agencyId])
   @@map("users")
@@ -72,18 +81,21 @@ model Article {
   vendor    String?
   dateAdded DateTime @default(now()) @map("date_added") @db.Date
 
-  step1SampleReceived      Boolean   @default(false) @map("step_1_sample_received")
-  step1SampleReceivedAt    DateTime? @map("step_1_sample_received_at") @db.Timestamptz(6)
-  step2WebShootReceived    Boolean   @default(false) @map("step_2_web_shoot_received")
-  step2WebShootReceivedAt  DateTime? @map("step_2_web_shoot_received_at") @db.Timestamptz(6)
-  step3AiShootReceived     Boolean   @default(false) @map("step_3_ai_shoot_received")
-  step3AiShootReceivedAt   DateTime? @map("step_3_ai_shoot_received_at") @db.Timestamptz(6)
-  step4SampleReturned      Boolean   @default(false) @map("step_4_sample_returned")
-  step4SampleReturnedAt    DateTime? @map("step_4_sample_returned_at") @db.Timestamptz(6)
-  step5ProductionReceived  Boolean   @default(false) @map("step_5_production_received")
+  step1SampleReceived       Boolean   @default(false) @map("step_1_sample_received")
+  step1SampleReceivedAt     DateTime? @map("step_1_sample_received_at") @db.Timestamptz(6)
+  step2WebShootReceived     Boolean   @default(false) @map("step_2_web_shoot_received")
+  step2WebShootReceivedAt   DateTime? @map("step_2_web_shoot_received_at") @db.Timestamptz(6)
+  step3AiShootReceived      Boolean   @default(false) @map("step_3_ai_shoot_received")
+  step3AiShootReceivedAt    DateTime? @map("step_3_ai_shoot_received_at") @db.Timestamptz(6)
+  step4SampleReturned       Boolean   @default(false) @map("step_4_sample_returned")
+  step4SampleReturnedAt     DateTime? @map("step_4_sample_returned_at") @db.Timestamptz(6)
+  step5ProductionReceived   Boolean   @default(false) @map("step_5_production_received")
   step5ProductionReceivedAt DateTime? @map("step_5_production_received_at") @db.Timestamptz(6)
-  step6LiveOnShopify       Boolean   @default(false) @map("step_6_live_on_shopify")
-  step6LiveOnShopifyAt     DateTime? @map("step_6_live_on_shopify_at") @db.Timestamptz(6)
+  step6LiveOnShopify        Boolean   @default(false) @map("step_6_live_on_shopify")
+  step6LiveOnShopifyAt      DateTime? @map("step_6_live_on_shopify_at") @db.Timestamptz(6)
+
+  articleQaDone   Boolean   @default(false) @map("article_qa_done")
+  articleQaDoneAt DateTime? @map("article_qa_done_at") @db.Timestamptz(6)
 
   overallStatus OverallStatus @default(not_started) @map("overall_status")
   createdById   String?       @map("created_by") @db.Uuid
@@ -91,9 +103,10 @@ model Article {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  createdBy  User?       @relation("ArticleCreatedBy", fields: [createdById], references: [id])
-  updatedBy  User?       @relation("ArticleUpdatedBy", fields: [updatedById], references: [id])
-  workOrders WorkOrder[]
+  createdBy            User?                 @relation("ArticleCreatedBy", fields: [createdById], references: [id])
+  updatedBy            User?                 @relation("ArticleUpdatedBy", fields: [updatedById], references: [id])
+  workOrders           WorkOrder[]
+  socialWorkOrderItems SocialWorkOrderItem[]
 
   @@map("articles")
 }
@@ -111,12 +124,58 @@ model WorkOrder {
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  article      Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
-  agency       Agency  @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  qaApprovedBy User?   @relation("WorkOrderQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
-  createdBy    User?   @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  article      Article               @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  agency       Agency                @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  qaApprovedBy User?                 @relation("WorkOrderQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
+  createdBy    User?                 @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  socialItems  SocialWorkOrderItem[]
 
   @@index([articleId])
   @@index([agencyId])
   @@map("work_orders")
+}
+
+model ContentType {
+  id          String   @id @default(uuid()) @db.Uuid
+  key         String   @unique
+  label       String
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdById String?  @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  createdBy User?                 @relation("ContentTypeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items     SocialWorkOrderItem[]
+
+  @@index([active, sortOrder])
+  @@map("content_types")
+}
+
+model SocialWorkOrderItem {
+  id             String         @id @default(uuid()) @db.Uuid
+  workOrderId    String         @map("work_order_id") @db.Uuid
+  articleId      String         @map("article_id") @db.Uuid
+  contentTypeId  String         @map("content_type_id") @db.Uuid
+  qaStatus       SocialQaStatus @default(pending) @map("qa_status")
+  qaApprovedAt   DateTime?      @map("qa_approved_at") @db.Timestamptz(6)
+  qaApprovedById String?        @map("qa_approved_by") @db.Uuid
+  qaRejectedAt   DateTime?      @map("qa_rejected_at") @db.Timestamptz(6)
+  qaRejectedById String?        @map("qa_rejected_by") @db.Uuid
+  qaNote         String?        @map("qa_note")
+  postLink       String?        @map("post_link")
+  liveAt         DateTime?      @map("live_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workOrder    WorkOrder   @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  article      Article     @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  contentType  ContentType @relation(fields: [contentTypeId], references: [id], onDelete: Restrict)
+  qaApprovedBy User?       @relation("SocialItemQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
+  qaRejectedBy User?       @relation("SocialItemQaRejectedBy", fields: [qaRejectedById], references: [id], onDelete: SetNull)
+
+  @@unique([workOrderId, articleId, contentTypeId])
+  @@index([articleId])
+  @@index([workOrderId])
+  @@index([contentTypeId])
+  @@map("social_work_order_items")
 }
