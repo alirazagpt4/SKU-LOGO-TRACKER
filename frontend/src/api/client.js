@@ -1,5 +1,5 @@
 // src/api/client.js
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://217.216.77.66:5000/api/v1';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 let getAccessToken = () => localStorage.getItem('sku_tracker_token');
 let onUnauthorized = null;
@@ -10,6 +10,10 @@ export function configureApiClient({ tokenGetter, unauthorizedHandler }) {
 }
 
 export async function apiRequest(endpoint, options = {}) {
+    if (!API_BASE_URL) {
+        throw new Error('VITE_API_BASE_URL is not configured.');
+    }
+
     const token = getAccessToken?.();
     const headers = {
         'Content-Type': 'application/json',
@@ -33,9 +37,13 @@ export async function apiRequest(endpoint, options = {}) {
     const payload = isJson ? await response.json() : null;
 
     if (!response.ok) {
-        const error = new Error(payload?.message || `Request failed with status ${response.status}`);
+        const message =
+            payload?.error?.message ??
+            payload?.message ??
+            `Request failed with status ${response.status}`;
+        const error = new Error(message);
         error.statusCode = response.status;
-        error.code = payload?.code || 'API_ERROR';
+        error.code = payload?.error?.code ?? payload?.code ?? 'API_ERROR';
         error.payload = payload;
         throw error;
     }

@@ -56,3 +56,40 @@ export function useUpdateWorkOrder() {
         },
     });
 }
+
+
+export function useContentTypes() {
+    const query = useQuery({
+        queryKey: ['content-types'],
+        queryFn: () => workOrdersApi.getContentTypes(),
+    });
+
+    return {
+        ...query,
+        contentTypes: extractList(query.data, 'contentTypes'),
+    };
+}
+
+export function useEligibleSocialArticles() {
+    const query = useQuery({
+        queryKey: ['work-orders', 'social', 'eligible-articles'],
+        queryFn: () => workOrdersApi.getEligibleSocialArticles(),
+    });
+
+    return {
+        ...query,
+        eligibleArticles: extractList(query.data, 'articles'),
+    };
+}
+
+export function useAddSocialItem() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ workOrderId, payload }) =>
+            workOrdersApi.addSocialItem(workOrderId, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+        },
+    });
+}

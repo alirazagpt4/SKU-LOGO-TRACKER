@@ -15,7 +15,7 @@ import { TableSkeletonRows } from './PageLoader';
 
 /**
  * columns example:
- * [{ id: 'skuCode', label: 'SKU Code', render: (row) => row.skuCode, align: 'left' }]
+ * [{ id: 'skuCode', label: 'SKU Code', render: (row) => row.skuCode, align: 'left', minWidth: 120 }]
  */
 export default function DataTable({
     columns = [],
@@ -54,7 +54,15 @@ export default function DataTable({
                                 <TableCell
                                     key={col.id}
                                     align={col.align || 'left'}
-                                    sx={{ fontWeight: 600, py: 1.5 }}
+                                    sx={{
+                                        fontWeight: 600,
+                                        py: 1.5,
+                                        px: 2,
+                                        verticalAlign: 'middle',
+                                        whiteSpace: 'nowrap',
+                                        minWidth: col.minWidth,
+                                        width: col.width,
+                                    }}
                                 >
                                     {col.label}
                                 </TableCell>
@@ -80,7 +88,17 @@ export default function DataTable({
                             paginatedRows.map((row) => (
                                 <TableRow key={rowKey(row)} hover>
                                     {columns.map((col) => (
-                                        <TableCell key={col.id} align={col.align || 'left'} sx={{ py: 1.4 }}>
+                                        <TableCell
+                                            key={col.id}
+                                            align={col.align || 'left'}
+                                            sx={{
+                                                py: 1.35,
+                                                px: 2,
+                                                verticalAlign: 'middle',
+                                                minWidth: col.minWidth,
+                                                width: col.width,
+                                            }}
+                                        >
                                             {col.render ? col.render(row) : row[col.id] ?? '-'}
                                         </TableCell>
                                     ))}

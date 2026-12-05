@@ -11,6 +11,8 @@ import {
     FormControl,
     IconButton,
     InputLabel,
+    Link,
+    Menu,
     MenuItem,
     Select,
     Stack,
@@ -19,15 +21,22 @@ import {
     Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate';
 import CancelIcon from '@mui/icons-material/Cancel';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import VisibilityIcon from '@mui/icons-material/Visibility';
 import FilterBar from '../components/FilterBar';
 import DataTable from '../components/DataTable';
 import { useAuth } from '../context/AuthContext';
 import { useArticles } from '../hooks/useArticles';
 import {
+    useAddSocialItem,
     useAgenciesList,
+    useContentTypes,
     useCreateWorkOrder,
+    useEligibleSocialArticles,
     useUpdateWorkOrder,
     useWorkOrders,
 } from '../hooks/useWorkOrders';
@@ -37,11 +46,46 @@ const INITIAL_FILTERS = {
     qaStatus: 'all',
 };
 
+const INITIAL_FORM = {
+    articleId: '',
+    agencyId: '',
+    category: 'web_shoot',
+};
+
+const INITIAL_SOCIAL_ITEM_FORM = {
+    articleId: '',
+    contentTypeId: '',
+    postLink: '',
+    qaNote: '',
+};
+
 const QA_COLOR = {
     pending: 'default',
     approved: 'primary',
     rejected: 'error',
 };
+
+const CATEGORY_META = {
+    web_shoot: { label: 'Web Shoot', color: 'primary' },
+    ai_web_shoot: { label: 'AI Shoot', color: 'secondary' },
+    social_media: { label: 'Social Media', color: 'info' },
+};
+
+function getSocialItems(row) {
+    if (Array.isArray(row?.socialItems)) return row.socialItems;
+    if (Array.isArray(row?.social_items)) return row.social_items;
+    if (Array.isArray(row?.items)) return row.items;
+    return [];
+}
+
+function getContentTypeLabel(item, contentTypesById) {
+    if (typeof item?.contentType === 'string') return item.contentType;
+    if (item?.contentType?.label || item?.contentType?.name || item?.contentType?.key) {
+        return item.contentType.label || item.contentType.name || item.contentType.key;
+    }
+    const matched = contentTypesById.get(item?.contentTypeId);
+    return matched?.label || matched?.name || matched?.key || item?.contentTypeId || 'Social Item';
+}
 
 export default function WorkOrdersPage() {
     const { isAdmin, isAgencyScoped, agencyId } = useAuth();
@@ -52,10 +96,15 @@ export default function WorkOrdersPage() {
     const [openCreate, setOpenCreate] = useState(false);
 
     const [form, setForm] = useState({
-        articleId: '',
+        ...INITIAL_FORM,
         agencyId: isAgencyScoped ? agencyId : '',
-        category: 'web_shoot',
     });
+
+    const [socialTargetWo, setSocialTargetWo] = useState(null);
+    const [socialForm, setSocialForm] = useState(INITIAL_SOCIAL_ITEM_FORM);
+    const [viewItemsWo, setViewItemsWo] = useState(null);
+
+    const [menuState, setMenuState] = useState({ anchorEl: null, row: null });
 
     const queryParams = useMemo(() => {
         const p = {};
@@ -65,11 +114,27 @@ export default function WorkOrdersPage() {
         return p;
     }, [search, filters]);
 
+    const isSocialCreate = form.category === 'social_media';
+
     const { workOrders, isLoading, isError, error } = useWorkOrders(queryParams);
+    const { contentTypes, isLoading: isLoadingContentTypes } = useContentTypes();
+    const { eligibleArticles, isLoading: isLoadingEligible } = useEligibleSocialArticles();
     const { articles } = useArticles();
     const { agencies } = useAgenciesList();
     const createMutation = useCreateWorkOrder();
     const updateMutation = useUpdateWorkOrder();
+    const addSocialItemMutation = useAddSocialItem();
+
+    const contentTypesById = useMemo(() => {
+        const map = new Map();
+        for (const ct of contentTypes) {
+            if (ct?.id != null) map.set(ct.id, ct);
+            if (ct?.key != null) map.set(ct.key, ct);
+        }
+        return map;
+    }, [contentTypes]);
+
+    const selectableArticles = isSocialCreate ? eligibleArticles : articles;
 
     const filterConfig = [
         {
@@ -80,6 +145,7 @@ export default function WorkOrdersPage() {
                 { label: 'All Categories', value: 'all' },
                 { label: 'Web Shoot', value: 'web_shoot' },
                 { label: 'AI Shoot', value: 'ai_web_shoot' },
+                { label: 'Social Media', value: 'social_media' },
             ],
         },
         {
@@ -99,88 +165,209 @@ export default function WorkOrdersPage() {
         updateMutation.mutate({ id, payload: { qaStatus } });
     };
 
+    const handleOpenRowMenu = (event, row) => {
+        event.stopPropagation();
+        setMenuState({ anchorEl: event.currentTarget, row });
+    };
+
+    const handleCloseRowMenu = () => {
+        setMenuState({ anchorEl: null, row: null });
+    };
+
+    const handleOpenSocialModal = (row) => {
+        addSocialItemMutation.reset();
+        setSocialTargetWo(row);
+        setSocialForm({
+            articleId: row.articleId || row.article?.id || '',
+            contentTypeId: '',
+            postLink: '',
+            qaNote: '',
+        });
+    };
+
+    const handleCloseSocialModal = () => {
+        if (addSocialItemMutation.isPending) return;
+        setSocialTargetWo(null);
+        setSocialForm(INITIAL_SOCIAL_ITEM_FORM);
+    };
+
+    const handleSocialItemSubmit = async (e) => {
+        e.preventDefault();
+        if (!socialTargetWo?.id) return;
+
+        await addSocialItemMutation.mutateAsync({
+            workOrderId: socialTargetWo.id,
+            payload: {
+                articleId: socialForm.articleId,
+                contentTypeId: socialForm.contentTypeId,
+                postLink: socialForm.postLink.trim(),
+                qaNote: socialForm.qaNote.trim(),
+            },
+        });
+
+        setSocialTargetWo(null);
+        setSocialForm(INITIAL_SOCIAL_ITEM_FORM);
+    };
+
+    const getRowActions = (row) => {
+        const list = [];
+        const items = getSocialItems(row);
+
+        if (row.category === 'social_media') {
+            list.push({
+                key: 'view',
+                label: `View Items (${items.length})`,
+                icon: <VisibilityIcon fontSize="small" />,
+                color: 'default',
+                disabled: false,
+                onClick: () => setViewItemsWo(row),
+            });
+            list.push({
+                key: 'add-social',
+                label: 'Add Social Item',
+                icon: <AddPhotoAlternateIcon fontSize="small" color="info" />,
+                color: 'info',
+                disabled: addSocialItemMutation.isPending,
+                onClick: () => handleOpenSocialModal(row),
+            });
+        }
+
+        if (isAdmin) {
+            list.push({
+                key: 'approve',
+                label: 'Approve QA',
+                icon: <CheckCircleIcon fontSize="small" color="primary" />,
+                color: 'primary',
+                disabled: row.qaStatus === 'approved' || updateMutation.isPending,
+                onClick: () => handleQaAction(row.id, 'approved'),
+            });
+            list.push({
+                key: 'reject',
+                label: 'Reject QA',
+                icon: <CancelIcon fontSize="small" color="error" />,
+                color: 'error',
+                disabled: row.qaStatus === 'rejected' || updateMutation.isPending,
+                onClick: () => handleQaAction(row.id, 'rejected'),
+            });
+        }
+
+        return list;
+    };
+
     const columns = [
         {
             id: 'article',
             label: 'Article / SKU',
+            minWidth: 190,
             render: (row) => (
-                <Box>
-                    <Typography variant="body2" fontWeight={600} color="primary.main">
+                <Box
+                    sx={{
+                        minHeight: 38,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'center',
+                    }}
+                >
+                    <Typography variant="body2" fontWeight={600} color="primary.main" noWrap>
                         {row.article?.skuCode || row.articleId}
                     </Typography>
-                    {row.article?.name && (
-                        <Typography variant="caption" color="text.secondary">
-                            {row.article.name}
-                        </Typography>
-                    )}
+                    <Typography variant="caption" color="text.secondary" noWrap>
+                        {row.article?.name || '—'}
+                    </Typography>
                 </Box>
             ),
         },
         {
             id: 'category',
             label: 'Category',
-            render: (row) => (
-                <Chip
-                    size="small"
-                    variant="outlined"
-                    color={row.category === 'ai_web_shoot' ? 'secondary' : 'primary'}
-                    label={row.category === 'ai_web_shoot' ? 'AI Shoot' : 'Web Shoot'}
-                />
-            ),
+            minWidth: 150,
+            render: (row) => {
+                const meta = CATEGORY_META[row.category] || {
+                    label: row.category || '-',
+                    color: 'default',
+                };
+                return (
+                    <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+                        <Chip size="small" variant="outlined" color={meta.color} label={meta.label} />
+                    </Box>
+                );
+            },
         },
         {
             id: 'agency',
             label: 'Agency',
-            render: (row) => row.agency?.name || row.agencyId || '-',
+            minWidth: 170,
+            render: (row) => (
+                <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+                    <Typography variant="body2" noWrap>
+                        {row.agency?.name || row.agencyId || '-'}
+                    </Typography>
+                </Box>
+            ),
         },
         {
             id: 'qaStatus',
             label: 'QA Status',
+            minWidth: 130,
             render: (row) => (
-                <Chip
-                    size="small"
-                    color={QA_COLOR[row.qaStatus] || 'default'}
-                    label={row.qaStatus || 'pending'}
-                />
+                <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+                    <Chip
+                        size="small"
+                        color={QA_COLOR[row.qaStatus] || 'default'}
+                        label={row.qaStatus || 'pending'}
+                    />
+                </Box>
             ),
         },
         {
             id: 'actions',
-            label: 'QA Actions',
+            label: 'Actions',
             align: 'right',
-            render: (row) =>
-                isAdmin ? (
-                    <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                        <Tooltip title="Approve QA">
-                            <span>
-                                <IconButton
-                                    size="small"
-                                    color="primary"
-                                    disabled={row.qaStatus === 'approved' || updateMutation.isPending}
-                                    onClick={() => handleQaAction(row.id, 'approved')}
-                                >
-                                    <CheckCircleIcon fontSize="small" />
+            minWidth: 130,
+            render: (row) => {
+                const actions = getRowActions(row);
+
+                return (
+                    <Box
+                        sx={{
+                            minHeight: 38,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            pr: 0.5,
+                        }}
+                    >
+                        {actions.length === 0 ? (
+                            <Typography variant="caption" color="text.secondary" noWrap>
+                                Admin only
+                            </Typography>
+                        ) : actions.length > 3 ? (
+                            <Tooltip title="More actions">
+                                <IconButton size="small" onClick={(e) => handleOpenRowMenu(e, row)}>
+                                    <MoreVertIcon fontSize="small" />
                                 </IconButton>
-                            </span>
-                        </Tooltip>
-                        <Tooltip title="Reject QA">
-                            <span>
-                                <IconButton
-                                    size="small"
-                                    color="error"
-                                    disabled={row.qaStatus === 'rejected' || updateMutation.isPending}
-                                    onClick={() => handleQaAction(row.id, 'rejected')}
-                                >
-                                    <CancelIcon fontSize="small" />
-                                </IconButton>
-                            </span>
-                        </Tooltip>
-                    </Stack>
-                ) : (
-                    <Typography variant="caption" color="text.secondary">
-                        Admin only
-                    </Typography>
-                ),
+                            </Tooltip>
+                        ) : (
+                            <Stack direction="row" spacing={0.5} alignItems="center">
+                                {actions.map((act) => (
+                                    <Tooltip key={act.key} title={act.label}>
+                                        <span>
+                                            <IconButton
+                                                size="small"
+                                                color={act.color}
+                                                disabled={act.disabled}
+                                                onClick={act.onClick}
+                                            >
+                                                {act.icon}
+                                            </IconButton>
+                                        </span>
+                                    </Tooltip>
+                                ))}
+                            </Stack>
+                        )}
+                    </Box>
+                );
+            },
         },
     ];
 
@@ -190,16 +377,16 @@ export default function WorkOrdersPage() {
             articleId: form.articleId,
             agencyId: isAgencyScoped ? agencyId : form.agencyId,
             category: form.category,
-
         });
         setForm({
-            articleId: '',
+            ...INITIAL_FORM,
             agencyId: isAgencyScoped ? agencyId : '',
-            category: 'web_shoot',
-
         });
         setOpenCreate(false);
     };
+
+    const menuRowActions = menuState.row ? getRowActions(menuState.row) : [];
+    const viewedItems = viewItemsWo ? getSocialItems(viewItemsWo) : [];
 
     return (
         <Box>
@@ -209,14 +396,17 @@ export default function WorkOrdersPage() {
                         Work Orders
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                        Manage shoot assignments and QA approvals.
+                        Manage shoot assignments, social posts, and QA approvals.
                     </Typography>
                 </Box>
                 <Button
                     variant="contained"
                     color="primary"
                     startIcon={<AddIcon />}
-                    onClick={() => setOpenCreate(true)}
+                    onClick={() => {
+                        createMutation.reset();
+                        setOpenCreate(true);
+                    }}
                 >
                     New Work Order
                 </Button>
@@ -247,19 +437,54 @@ export default function WorkOrdersPage() {
                 }}
             />
 
-            <DataTable
-                columns={columns}
-                rows={workOrders}
-                loading={isLoading}
-                emptyMessage="No work orders match the current filters."
-                page={page}
-                rowsPerPage={rowsPerPage}
-                onPageChange={setPage}
-                onRowsPerPageChange={(nextSize) => {
-                    setRowsPerPage(nextSize);
-                    setPage(0);
+            <Box
+                sx={{
+                    '& .MuiTableCell-root': {
+                        verticalAlign: 'middle',
+                    },
+                    '& .MuiTableCell-head': {
+                        fontWeight: 600,
+                    },
                 }}
-            />
+            >
+                <DataTable
+                    columns={columns}
+                    rows={workOrders}
+                    loading={isLoading}
+                    emptyMessage="No work orders match the current filters."
+                    page={page}
+                    rowsPerPage={rowsPerPage}
+                    onPageChange={setPage}
+                    onRowsPerPageChange={(nextSize) => {
+                        setRowsPerPage(nextSize);
+                        setPage(0);
+                    }}
+                />
+            </Box>
+
+            <Menu
+                anchorEl={menuState.anchorEl}
+                open={Boolean(menuState.anchorEl)}
+                onClose={handleCloseRowMenu}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+            >
+                {menuRowActions.map((act) => (
+                    <MenuItem
+                        key={act.key}
+                        disabled={act.disabled}
+                        onClick={() => {
+                            handleCloseRowMenu();
+                            act.onClick();
+                        }}
+                    >
+                        <Stack direction="row" spacing={1.25} alignItems="center">
+                            {act.icon}
+                            <Typography variant="body2">{act.label}</Typography>
+                        </Stack>
+                    </MenuItem>
+                ))}
+            </Menu>
 
             <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="xs">
                 <Box component="form" onSubmit={handleCreateSubmit}>
@@ -272,13 +497,34 @@ export default function WorkOrdersPage() {
                         )}
 
                         <FormControl size="small" required>
+                            <InputLabel>Category</InputLabel>
+                            <Select
+                                label="Category"
+                                value={form.category}
+                                onChange={(e) => {
+                                    const nextCat = e.target.value;
+                                    setForm((f) => ({
+                                        ...f,
+                                        category: nextCat,
+                                        articleId: '',
+                                    }));
+                                }}
+                            >
+                                <MenuItem value="web_shoot">Web Shoot</MenuItem>
+                                <MenuItem value="ai_web_shoot">AI Shoot</MenuItem>
+                                <MenuItem value="social_media">Social Media</MenuItem>
+                            </Select>
+                        </FormControl>
+
+                        <FormControl size="small" required>
                             <InputLabel>Article (SKU)</InputLabel>
                             <Select
                                 label="Article (SKU)"
                                 value={form.articleId}
+                                disabled={isSocialCreate && isLoadingEligible}
                                 onChange={(e) => setForm((f) => ({ ...f, articleId: e.target.value }))}
                             >
-                                {articles.map((a) => (
+                                {selectableArticles.map((a) => (
                                     <MenuItem key={a.id} value={a.id}>
                                         {a.skuCode} — {a.name}
                                     </MenuItem>
@@ -300,20 +546,6 @@ export default function WorkOrdersPage() {
                                 ))}
                             </Select>
                         </FormControl>
-
-                        <FormControl size="small" required>
-                            <InputLabel>Category</InputLabel>
-                            <Select
-                                label="Category"
-                                value={form.category}
-                                onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-                            >
-                                <MenuItem value="web_shoot">Web Shoot</MenuItem>
-                                <MenuItem value="ai_web_shoot">AI Shoot</MenuItem>
-                            </Select>
-                        </FormControl>
-
-
                     </DialogContent>
                     <DialogActions sx={{ px: 3, pb: 2 }}>
                         <Button onClick={() => setOpenCreate(false)} disabled={createMutation.isPending}>
@@ -324,6 +556,209 @@ export default function WorkOrdersPage() {
                         </Button>
                     </DialogActions>
                 </Box>
+            </Dialog>
+
+            <Dialog open={Boolean(socialTargetWo)} onClose={handleCloseSocialModal} fullWidth maxWidth="xs">
+                <Box component="form" onSubmit={handleSocialItemSubmit}>
+                    <DialogTitle fontWeight={600}>Add Social Item</DialogTitle>
+                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+                        {addSocialItemMutation.isError && (
+                            <Alert severity="error">
+                                {addSocialItemMutation.error?.message || 'Could not add social item.'}
+                            </Alert>
+                        )}
+
+                        <FormControl size="small" required>
+                            <InputLabel>Article (SKU)</InputLabel>
+                            <Select
+                                label="Article (SKU)"
+                                value={socialForm.articleId}
+                                disabled={isLoadingEligible}
+                                onChange={(e) => setSocialForm((f) => ({ ...f, articleId: e.target.value }))}
+                            >
+                                {(eligibleArticles.length ? eligibleArticles : articles).map((a) => (
+                                    <MenuItem key={a.id} value={a.id}>
+                                        {a.skuCode} — {a.name}
+                                    </MenuItem>
+                                ))}
+                            </Select>
+                        </FormControl>
+
+                        <FormControl size="small" required>
+                            <InputLabel>Content Type</InputLabel>
+                            <Select
+                                label="Content Type"
+                                value={socialForm.contentTypeId}
+                                disabled={isLoadingContentTypes}
+                                onChange={(e) => setSocialForm((f) => ({ ...f, contentTypeId: e.target.value }))}
+                            >
+                                {contentTypes.map((ct) => (
+                                    <MenuItem key={ct.id} value={ct.id}>
+                                        {ct.label || ct.name || ct.key}
+                                    </MenuItem>
+                                ))}
+                            </Select>
+                        </FormControl>
+
+                        <TextField
+                            size="small"
+                            label="Post Link"
+                            type="url"
+                            required
+                            placeholder="https://www.instagram.com/reel/..."
+                            value={socialForm.postLink}
+                            onChange={(e) => setSocialForm((f) => ({ ...f, postLink: e.target.value }))}
+                        />
+
+                        <TextField
+                            size="small"
+                            label="QA Note"
+                            multiline
+                            minRows={2}
+                            value={socialForm.qaNote}
+                            onChange={(e) => setSocialForm((f) => ({ ...f, qaNote: e.target.value }))}
+                        />
+                    </DialogContent>
+                    <DialogActions sx={{ px: 3, pb: 2 }}>
+                        <Button onClick={handleCloseSocialModal} disabled={addSocialItemMutation.isPending}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" variant="contained" disabled={addSocialItemMutation.isPending}>
+                            {addSocialItemMutation.isPending ? 'Saving...' : 'Add Item'}
+                        </Button>
+                    </DialogActions>
+                </Box>
+            </Dialog>
+
+            <Dialog open={Boolean(viewItemsWo)} onClose={() => setViewItemsWo(null)} fullWidth maxWidth="sm">
+                <DialogTitle sx={{ px: 3, py: 2 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
+                        <Box>
+                            <Typography variant="h6" fontWeight={600} lineHeight={1.25}>
+                                Social Items — {viewItemsWo?.article?.skuCode || viewItemsWo?.id}
+                            </Typography>
+                            {viewItemsWo?.article?.name && (
+                                <Typography variant="caption" color="text.secondary">
+                                    {viewItemsWo.article.name}
+                                </Typography>
+                            )}
+                        </Box>
+                        <Chip
+                            size="small"
+                            color="info"
+                            variant="outlined"
+                            label={`${viewedItems.length} ${viewedItems.length === 1 ? 'Item' : 'Items'}`}
+                        />
+                    </Stack>
+                </DialogTitle>
+                <DialogContent dividers sx={{ px: 3, py: 2.5, bgcolor: 'grey.50' }}>
+                    {viewedItems.length === 0 ? (
+                        <Box sx={{ py: 3, textAlign: 'center' }}>
+                            <Typography variant="body2" color="text.secondary">
+                                No social items attached to this work order yet.
+                            </Typography>
+                        </Box>
+                    ) : (
+                        <Stack spacing={1.75}>
+                            {viewedItems.map((item, idx) => (
+                                <Box
+                                    key={item.id || `${viewItemsWo?.id}-${idx}`}
+                                    sx={{
+                                        p: 2,
+                                        borderRadius: 1.5,
+                                        border: '1px solid',
+                                        borderColor: 'divider',
+                                        bgcolor: 'background.paper',
+                                    }}
+                                >
+                                    <Stack
+                                        direction="row"
+                                        justifyContent="space-between"
+                                        alignItems="center"
+                                        spacing={1.5}
+                                    >
+                                        <Stack direction="row" spacing={1.25} alignItems="center">
+                                            <Chip
+                                                size="small"
+                                                label={`#${idx + 1}`}
+                                                variant="outlined"
+                                            />
+                                            <Chip
+                                                size="small"
+                                                color="info"
+                                                variant="outlined"
+                                                label={getContentTypeLabel(item, contentTypesById)}
+                                            />
+                                        </Stack>
+                                        {item.postLink && (
+                                            <Link
+                                                href={item.postLink}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                underline="hover"
+                                                sx={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: 0.5,
+                                                    fontSize: '0.8125rem',
+                                                    fontWeight: 600,
+                                                    flexShrink: 0,
+                                                }}
+                                            >
+                                                Open Post <OpenInNewIcon fontSize="inherit" />
+                                            </Link>
+                                        )}
+                                    </Stack>
+
+                                    {item.postLink && (
+                                        <Box
+                                            sx={{
+                                                mt: 1.25,
+                                                px: 1.25,
+                                                py: 0.75,
+                                                borderRadius: 1,
+                                                bgcolor: 'grey.50',
+                                                border: '1px solid',
+                                                borderColor: 'divider',
+                                            }}
+                                        >
+                                            <Typography
+                                                variant="caption"
+                                                color="text.secondary"
+                                                sx={{ wordBreak: 'break-all' }}
+                                            >
+                                                {item.postLink}
+                                            </Typography>
+                                        </Box>
+                                    )}
+
+                                    {item.qaNote && (
+                                        <Box
+                                            sx={{
+                                                mt: 1.25,
+                                                pt: 1.25,
+                                                borderTop: '1px solid',
+                                                borderColor: 'divider',
+                                            }}
+                                        >
+                                            <Typography variant="caption" color="text.secondary" display="block">
+                                                QA Note
+                                            </Typography>
+                                            <Typography variant="body2" sx={{ mt: 0.25 }}>
+                                                {item.qaNote}
+                                            </Typography>
+                                        </Box>
+                                    )}
+                                </Box>
+                            ))}
+                        </Stack>
+                    )}
+                </DialogContent>
+                <DialogActions sx={{ px: 3, py: 1.5 }}>
+                    <Button onClick={() => setViewItemsWo(null)} variant="outlined" size="small">
+                        Close
+                    </Button>
+                </DialogActions>
             </Dialog>
         </Box>
     );
