@@ -23,7 +23,11 @@ enum OverallStatus {
 enum WorkOrderCategory {
   social_media
   web_shoot
-  ai_web_shoot
+}
+
+enum ShootContentType {
+  web_shoot
+  ai_shoot
 }
 
 enum QaStatus {
@@ -44,8 +48,10 @@ model Agency {
   active    Boolean  @default(true)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  users      User[]
-  workOrders WorkOrder[]
+  users                User[]
+  workOrders           WorkOrder[]
+  socialWorkOrderItems SocialWorkOrderItem[]
+  shootWorkOrderItems  ShootWorkOrderItem[]
 
   @@map("agencies")
 }
@@ -69,6 +75,8 @@ model User {
   contentTypesCreated ContentType[]         @relation("ContentTypeCreatedBy")
   socialItemsApproved SocialWorkOrderItem[] @relation("SocialItemQaApprovedBy")
   socialItemsRejected SocialWorkOrderItem[] @relation("SocialItemQaRejectedBy")
+  shootItemsApproved  ShootWorkOrderItem[]  @relation("ShootItemQaApprovedBy")
+  shootItemsRejected  ShootWorkOrderItem[]  @relation("ShootItemQaRejectedBy")
 
   @@index([agencyId])
   @@map("users")
@@ -107,6 +115,7 @@ model Article {
   updatedBy            User?                 @relation("ArticleUpdatedBy", fields: [updatedById], references: [id])
   workOrders           WorkOrder[]
   socialWorkOrderItems SocialWorkOrderItem[]
+  shootWorkOrderItems  ShootWorkOrderItem[]
 
   @@map("articles")
 }
@@ -129,6 +138,7 @@ model WorkOrder {
   qaApprovedBy User?                 @relation("WorkOrderQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
   createdBy    User?                 @relation("WorkOrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   socialItems  SocialWorkOrderItem[]
+  shootItems   ShootWorkOrderItem[]
 
   @@index([articleId])
   @@index([agencyId])
@@ -136,12 +146,14 @@ model WorkOrder {
 }
 
 model ContentType {
-  id          String   @id @default(uuid()) @db.Uuid
-  key         String   @unique
-  label       String
-  active      Boolean  @default(true)
-  sortOrder   Int      @default(0) @map("sort_order")
-  createdById String?  @map("created_by") @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
+  key           String   @unique
+  label         String
+  description   String?
+  allowLiveLink Boolean  @default(true) @map("allow_live_link")
+  active        Boolean  @default(true)
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdById   String?  @map("created_by") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   createdBy User?                 @relation("ContentTypeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -156,6 +168,10 @@ model SocialWorkOrderItem {
   workOrderId    String         @map("work_order_id") @db.Uuid
   articleId      String         @map("article_id") @db.Uuid
   contentTypeId  String         @map("content_type_id") @db.Uuid
+  agencyId       String         @map("agency_id") @db.Uuid
+  size           String?
+  color          String?
+  price          Float?
   qaStatus       SocialQaStatus @default(pending) @map("qa_status")
   qaApprovedAt   DateTime?      @map("qa_approved_at") @db.Timestamptz(6)
   qaApprovedById String?        @map("qa_approved_by") @db.Uuid
@@ -170,6 +186,7 @@ model SocialWorkOrderItem {
   workOrder    WorkOrder   @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   article      Article     @relation(fields: [articleId], references: [id], onDelete: Cascade)
   contentType  ContentType @relation(fields: [contentTypeId], references: [id], onDelete: Restrict)
+  agency       Agency      @relation(fields: [agencyId], references: [id], onDelete: Restrict)
   qaApprovedBy User?       @relation("SocialItemQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
   qaRejectedBy User?       @relation("SocialItemQaRejectedBy", fields: [qaRejectedById], references: [id], onDelete: SetNull)
 
@@ -177,5 +194,37 @@ model SocialWorkOrderItem {
   @@index([articleId])
   @@index([workOrderId])
   @@index([contentTypeId])
+  @@index([agencyId])
   @@map("social_work_order_items")
+}
+
+model ShootWorkOrderItem {
+  id             String         @id @default(uuid()) @db.Uuid
+  workOrderId    String         @map("work_order_id") @db.Uuid
+  articleId      String         @map("article_id") @db.Uuid
+  agencyId       String         @map("agency_id") @db.Uuid
+  shootType      ShootContentType @map("shoot_type")
+  size           String?
+  color          String?
+  price          Float?
+  qaStatus       SocialQaStatus @default(pending) @map("qa_status")
+  qaApprovedAt   DateTime?      @map("qa_approved_at") @db.Timestamptz(6)
+  qaApprovedById String?        @map("qa_approved_by") @db.Uuid
+  qaRejectedAt   DateTime?      @map("qa_rejected_at") @db.Timestamptz(6)
+  qaRejectedById String?        @map("qa_rejected_by") @db.Uuid
+  qaNote         String?        @map("qa_note")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workOrder    WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  article      Article   @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  agency       Agency    @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  qaApprovedBy User?     @relation("ShootItemQaApprovedBy", fields: [qaApprovedById], references: [id], onDelete: SetNull)
+  qaRejectedBy User?     @relation("ShootItemQaRejectedBy", fields: [qaRejectedById], references: [id], onDelete: SetNull)
+
+  @@unique([workOrderId, articleId, shootType])
+  @@index([articleId])
+  @@index([workOrderId])
+  @@index([agencyId])
+  @@map("shoot_work_order_items")
 }

@@ -7,8 +7,19 @@ export const workOrdersApi = {
     create: (payload) => apiClient.post('/work-orders', payload),
     update: (id, payload) => apiClient.patch(`/work-orders/${id}`, payload),
     remove: (id) => apiClient.delete(`/work-orders/${id}`),
-    getContentTypes: () => apiClient.get('/content-types'),
+    getContentTypes: (params) => apiClient.get('/content-types', params),
+    createContentType: (payload) => apiClient.post('/content-types', payload),
+    updateContentType: (id, payload) => apiClient.patch(`/content-types/${id}`, payload),
     getEligibleSocialArticles: () => apiClient.get('/work-orders/social/eligible-articles'),
     addSocialItem: (workOrderId, payload) =>
         apiClient.post(`/work-orders/${workOrderId}/social-items`, payload),
+    updateSocialItem: (itemId, payload) =>
+        apiClient.patch(`/work-orders/social-items/${itemId}`, payload),
+    removeSocialItem: (itemId) => apiClient.delete(`/work-orders/social-items/${itemId}`),
+    getEligibleShootArticles: () => apiClient.get('/work-orders/webshoot/eligible-articles'),
+    addShootItem: (workOrderId, payload) =>
+        apiClient.post(`/work-orders/${workOrderId}/shoot-items`, payload),
+    updateShootItem: (itemId, payload) =>
+        apiClient.patch(`/work-orders/shoot-items/${itemId}`, payload),
+    removeShootItem: (itemId) => apiClient.delete(`/work-orders/shoot-items/${itemId}`),
 };

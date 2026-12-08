@@ -143,9 +143,27 @@ export default function AgenciesPage() {
 
     return (
         <Box>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5 }}>
+            <Box
+                sx={{
+                    display: 'flex',
+                    flexDirection: { xs: 'column', sm: 'row' },
+                    justifyContent: 'space-between',
+                    alignItems: { xs: 'flex-start', sm: 'center' },
+                    gap: 2,
+                    mb: 3,
+                }}
+            >
                 <Box>
-                    <Typography variant="h5" fontWeight={600}>
+                    <Typography
+                        sx={{
+                            fontFamily: 'Georgia, "Times New Roman", serif',
+                            textTransform: 'uppercase',
+                            color: 'text.primary',
+                            fontSize: { xs: 28, md: 44 },
+                            fontWeight: 500,
+                            letterSpacing: 1,
+                        }}
+                    >
                         Agencies
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
@@ -155,9 +173,16 @@ export default function AgenciesPage() {
                 {isAdmin && (
                     <Button
                         variant="contained"
-                        color="primary"
                         startIcon={<AddIcon />}
                         onClick={() => setOpenCreate(true)}
+                        sx={{
+                            borderRadius: '12px',
+                            height: 55,
+                            minWidth: 220,
+                            fontWeight: 500,
+                            boxShadow: '0 2px 6px rgba(82,124,153,0.35)',
+                            flexShrink: 0,
+                        }}
                     >
                         New Agency
                     </Button>

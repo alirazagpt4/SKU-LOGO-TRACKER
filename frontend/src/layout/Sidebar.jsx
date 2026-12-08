@@ -13,27 +13,34 @@ import {
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import BusinessIcon from '@mui/icons-material/Business';
+import ShareIcon from '@mui/icons-material/Share';
+import TuneIcon from '@mui/icons-material/Tune';
 import { NavLink } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const DRAWER_WIDTH = 240;
 const RAIL_WIDTH = 72;
 
 const NAV_ITEMS = [
     { label: 'Articles', path: '/articles', icon: <Inventory2Icon /> },
+    { label: 'Social Media Tracker', path: '/social-media-tracker', icon: <ShareIcon /> },
     { label: 'Work Orders', path: '/work-orders', icon: <AssignmentIcon /> },
     { label: 'Agencies', path: '/agencies', icon: <BusinessIcon /> },
+    { label: 'Content Types', path: '/content-types', icon: <TuneIcon />, adminOnly: true },
 ];
 
 export default function Sidebar({ open, onClose }) {
     const theme = useTheme();
+    const { isAdmin } = useAuth();
     const isMobile = useMediaQuery(theme.breakpoints.down('md'));
     const width = open ? DRAWER_WIDTH : RAIL_WIDTH;
+    const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
     const content = (
         <>
             <Toolbar />
             <List sx={{ px: 1, pt: 1.5 }}>
-                {NAV_ITEMS.map((item) => (
+                {visibleItems.map((item) => (
                     <Tooltip key={item.path} title={!open && !isMobile ? item.label : ''} placement="right">
                         <ListItemButton
                             component={NavLink}

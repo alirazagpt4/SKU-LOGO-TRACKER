@@ -3,7 +3,6 @@ import { z } from 'zod';
 export const workOrderCategoryEnum = z.enum([
     'social_media',
     'web_shoot',
-    'ai_web_shoot',
 ]);
 
 export const workOrderQaStatusEnum = z.enum([

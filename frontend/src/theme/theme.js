@@ -5,18 +5,29 @@ export const theme = createTheme({
     palette: {
         mode: 'light',
         primary: {
-            main: '#1976d2',
+            main: '#527C99',
+            dark: '#466b86',
+            contrastText: '#ffffff',
         },
         secondary: {
-            main: '#9c27b0',
+            main: '#176B48',
         },
+        text: {
+            primary: '#292522',
+            secondary: '#8C8170',
+        },
+        divider: '#EAE3D8',
         background: {
-            default: '#ffffff',
+            default: '#FAF8F4',
             paper: '#ffffff',
         },
     },
     typography: {
         fontFamily: '"Poppins", "Roboto", "Helvetica", "Arial", sans-serif',
+        headingFontFamily: 'Georgia, "Times New Roman", serif',
+    },
+    shape: {
+        borderRadius: 12,
     },
     components: {
         MuiDrawer: {
@@ -30,7 +41,14 @@ export const theme = createTheme({
             styleOverrides: {
                 root: {
                     backgroundColor: '#ffffff',
-                    color: '#111827',
+                    color: '#292522',
+                },
+            },
+        },
+        MuiPaper: {
+            styleOverrides: {
+                root: {
+                    backgroundImage: 'none',
                 },
             },
         },

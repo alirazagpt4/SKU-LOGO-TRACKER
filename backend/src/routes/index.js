@@ -6,6 +6,7 @@ import articlesRoutes from '../modules/articles/articles.routes.js';
 import agenciesRoutes from '../modules/agencies/agencies.routes.js';
 import contentTypesRoutes from '../modules/content-types/content-types.routes.js';
 import workOrdersRoutes from '../modules/work-orders/work-orders.routes.js';
+import socialMediaTrackerRoutes from '../modules/social-media-tracker/social-media-tracker.routes.js';
 
 const router = Router();
 
@@ -16,5 +17,6 @@ router.use('/articles', articlesRoutes);
 router.use('/agencies', agenciesRoutes);
 router.use('/content-types', contentTypesRoutes);
 router.use('/work-orders', workOrdersRoutes);
+router.use('/social-media-tracker', socialMediaTrackerRoutes);
 
 export default router;

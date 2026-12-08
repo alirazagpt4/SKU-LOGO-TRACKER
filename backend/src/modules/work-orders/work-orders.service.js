@@ -6,7 +6,8 @@ import {
     findArticleSummaryById,
     findWorkOrderByCode,
     findWorkOrderById,
-    listStep6EligibleArticles,
+    listShootEligibleArticles,
+    listSocialEligibleArticles,
     listWorkOrders,
     updateWorkOrderAndArticleStep,
 } from './work-orders.repository.js';
@@ -54,7 +55,7 @@ function assertAgencyAccess(actor, targetAgencyId, message = 'Forbidden: outside
     }
 }
 
-function assertStep6ForSocial(category, article) {
+function assertStepsReadyForSocial(category, article) {
     if (category === 'social_media' && !article.step6LiveOnShopify) {
         throw createHttpError(
             400,
@@ -62,6 +63,21 @@ function assertStep6ForSocial(category, article) {
             `Article ${article.skuCode} must be live on Shopify (Step 6) for social_media work orders`,
         );
     }
+}
+
+function assertStepsReadyForShoot(category, article) {
+    if (category === 'web_shoot' && !article.step1SampleReceived) {
+        throw createHttpError(
+            400,
+            'STEP_1_REQUIRED',
+            `Article ${article.skuCode} needs Sample Received (Step 1) done before a web_shoot work order`,
+        );
+    }
+}
+
+function assertEligibility(category, article) {
+    assertStepsReadyForSocial(category, article);
+    assertStepsReadyForShoot(category, article);
 }
 
 function buildQaAuditFields(qaStatus, actorId) {
@@ -75,26 +91,6 @@ function buildQaAuditFields(qaStatus, actorId) {
         qaApprovedAt: null,
         qaApprovedById: null,
     };
-}
-
-function getArticleApprovalStepUpdate(category, actorId, approvedAt) {
-    if (category === 'web_shoot') {
-        return {
-            step2WebShootReceived: true,
-            step2WebShootReceivedAt: approvedAt,
-            updatedById: actorId,
-        };
-    }
-
-    if (category === 'ai_web_shoot') {
-        return {
-            step3AiShootReceived: true,
-            step3AiShootReceivedAt: approvedAt,
-            updatedById: actorId,
-        };
-    }
-
-    return null;
 }
 
 function buildListWhere(filters, actor) {
@@ -130,7 +126,11 @@ function buildListWhere(filters, actor) {
 }
 
 export async function getSocialEligibleArticles(q) {
-    return listStep6EligibleArticles(q?.trim() || '');
+    return listSocialEligibleArticles(q?.trim() || '');
+}
+
+export async function getShootEligibleArticles(q) {
+    return listShootEligibleArticles(q?.trim() || '');
 }
 
 export async function getAllWorkOrders(filters, actor) {
@@ -165,7 +165,7 @@ export async function createNewWorkOrder(input, actor) {
         throw createHttpError(404, 'NOT_FOUND', 'Referenced article not found');
     }
 
-    assertStep6ForSocial(input.category, article);
+    assertEligibility(input.category, article);
 
     const resolvedAgencyId = isAgencyScopedUser(actor)
         ? actor.agencyId
@@ -187,7 +187,7 @@ export async function createNewWorkOrder(input, actor) {
     const qaStatus = input.qaStatus ?? 'pending';
     const qaAudit = buildQaAuditFields(qaStatus, actor.id);
 
-    const created = await createWorkOrder({
+    return createWorkOrder({
         workOrderCode,
         category: input.category,
         articleId: input.articleId,
@@ -196,16 +196,6 @@ export async function createNewWorkOrder(input, actor) {
         ...qaAudit,
         createdById: actor.id,
     });
-
-    if (qaStatus === 'approved') {
-        const approvedAt = qaAudit.qaApprovedAt ?? new Date();
-        const stepUpdate = getArticleApprovalStepUpdate(input.category, actor.id, approvedAt);
-        if (stepUpdate) {
-            await updateWorkOrderAndArticleStep(created.id, {}, input.articleId, stepUpdate);
-        }
-    }
-
-    return created;
 }
 
 export async function updateWorkOrderById(id, input, actor) {
@@ -217,11 +207,9 @@ export async function updateWorkOrderById(id, input, actor) {
     assertAgencyAccess(actor, existing.agencyId);
 
     const effectiveCategory = input.category ?? existing.category;
-    if (effectiveCategory === 'social_media') {
-        const article = await findArticleSummaryById(existing.articleId);
-        if (article) {
-            assertStep6ForSocial(effectiveCategory, article);
-        }
+    const article = await findArticleSummaryById(existing.articleId);
+    if (article) {
+        assertEligibility(effectiveCategory, article);
     }
 
     const data = {};
@@ -244,13 +232,7 @@ export async function updateWorkOrderById(id, input, actor) {
         Object.assign(data, buildQaAuditFields(input.qaStatus, actor.id));
     }
 
-    let stepUpdate = null;
-    if (input.qaStatus === 'approved') {
-        const approvedAt = data.qaApprovedAt ?? new Date();
-        stepUpdate = getArticleApprovalStepUpdate(effectiveCategory, actor.id, approvedAt);
-    }
-
-    return updateWorkOrderAndArticleStep(id, data, existing.articleId, stepUpdate);
+    return updateWorkOrderAndArticleStep(id, data, existing.articleId, null);
 }
 
 export async function removeWorkOrderById(id, actor) {

@@ -4,11 +4,20 @@ const contentTypeSelect = {
     id: true,
     key: true,
     label: true,
+    description: true,
+    allowLiveLink: true,
     active: true,
     sortOrder: true,
     createdById: true,
     createdAt: true,
 };
+
+export function findContentTypeByLabel(label) {
+    return prisma.contentType.findFirst({
+        where: { label: { equals: label, mode: 'insensitive' } },
+        select: contentTypeSelect,
+    });
+}
 
 export function listContentTypes({ includeInactive = false } = {}) {
     return prisma.contentType.findMany({

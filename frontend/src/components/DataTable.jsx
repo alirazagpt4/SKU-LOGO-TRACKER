@@ -42,24 +42,30 @@ export default function DataTable({
                 bgcolor: 'background.paper',
                 border: '1px solid',
                 borderColor: 'divider',
-                borderRadius: 2,
+                borderRadius: '12px',
+                boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
                 overflow: 'hidden',
             }}
         >
-            <TableContainer>
+            <TableContainer sx={{ overflowX: 'auto' }}>
                 <Table size="small">
                     <TableHead>
-                        <TableRow sx={{ bgcolor: 'action.hover' }}>
+                        <TableRow sx={{ bgcolor: '#EDF3F6', height: 55 }}>
                             {columns.map((col) => (
                                 <TableCell
                                     key={col.id}
                                     align={col.align || 'left'}
                                     sx={{
+                                        textTransform: 'uppercase',
+                                        color: '#3E607D',
                                         fontWeight: 600,
+                                        fontSize: 13,
+                                        letterSpacing: 0.5,
                                         py: 1.5,
                                         px: 2,
                                         verticalAlign: 'middle',
                                         whiteSpace: 'nowrap',
+                                        border: 'none',
                                         minWidth: col.minWidth,
                                         width: col.width,
                                     }}
@@ -75,7 +81,7 @@ export default function DataTable({
                             <TableSkeletonRows columns={columns.length || 4} rows={5} />
                         ) : paginatedRows.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={columns.length || 1} align="center" sx={{ py: 6 }}>
+                                <TableCell colSpan={columns.length || 1} align="center" sx={{ py: 6, border: 'none' }}>
                                     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
                                         <InboxIcon color="disabled" fontSize="large" />
                                         <Typography variant="body2" color="text.secondary">
@@ -86,7 +92,15 @@ export default function DataTable({
                             </TableRow>
                         ) : (
                             paginatedRows.map((row) => (
-                                <TableRow key={rowKey(row)} hover>
+                                <TableRow
+                                    key={rowKey(row)}
+                                    hover
+                                    sx={{
+                                        height: 64,
+                                        '& td': { borderBottom: '1px solid #EAE3D8' },
+                                        '&:last-of-type td': { borderBottom: 'none' },
+                                    }}
+                                >
                                     {columns.map((col) => (
                                         <TableCell
                                             key={col.id}

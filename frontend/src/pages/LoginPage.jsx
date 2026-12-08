@@ -58,18 +58,28 @@ export default function LoginPage() {
                 elevation={0}
                 sx={{
                     width: '100%',
-                    maxWidth: 380,
-                    p: 3.5,
+                    maxWidth: 400,
+                    p: 4,
                     border: '1px solid',
                     borderColor: 'divider',
-                    borderRadius: 2,
+                    borderRadius: '12px',
+                    boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
                     bgcolor: 'background.paper',
                 }}
             >
-                <Typography variant="h6" fontWeight={600} gutterBottom>
+                <Typography
+                    sx={{
+                        fontFamily: 'Georgia, "Times New Roman", serif',
+                        textTransform: 'uppercase',
+                        color: 'text.primary',
+                        fontSize: 32,
+                        fontWeight: 500,
+                        letterSpacing: 1,
+                    }}
+                >
                     Sign In
                 </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
                     SKU Lifecycle Portal
                 </Typography>
 
@@ -87,6 +97,7 @@ export default function LoginPage() {
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
+                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '12px' } }}
                     />
                     <TextField
                         label="Password"
@@ -95,14 +106,20 @@ export default function LoginPage() {
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
+                        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '12px' } }}
                     />
                     <Button
                         type="submit"
                         variant="contained"
-                        color="primary"
                         startIcon={<LockOpenIcon />}
                         disabled={loading}
-                        sx={{ mt: 0.5 }}
+                        sx={{
+                            mt: 0.5,
+                            borderRadius: '12px',
+                            height: 50,
+                            fontWeight: 500,
+                            boxShadow: '0 2px 6px rgba(82,124,153,0.35)',
+                        }}
                     >
                         {loading ? 'Signing in...' : 'Sign In'}
                     </Button>

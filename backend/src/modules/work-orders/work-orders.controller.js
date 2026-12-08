@@ -7,6 +7,7 @@ import {
 import {
     createNewWorkOrder,
     getAllWorkOrders,
+    getShootEligibleArticles,
     getSocialEligibleArticles,
     getWorkOrderById,
     removeWorkOrderById,
@@ -58,6 +59,16 @@ export async function listSocialEligibleArticlesHandler(req, res, next) {
     try {
         const q = typeof req.query.q === 'string' ? req.query.q : '';
         const articles = await getSocialEligibleArticles(q);
+        return res.status(200).json({ articles });
+    } catch (err) {
+        return handleControllerError(err, res, next);
+    }
+}
+
+export async function listShootEligibleArticlesHandler(req, res, next) {
+    try {
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        const articles = await getShootEligibleArticles(q);
         return res.status(200).json({ articles });
     } catch (err) {
         return handleControllerError(err, res, next);

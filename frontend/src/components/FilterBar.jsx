@@ -5,7 +5,6 @@ import {
     InputAdornment,
     InputLabel,
     MenuItem,
-    Paper,
     Select,
     TextField,
 } from '@mui/material';
@@ -26,15 +25,9 @@ export default function FilterBar({
     rightSlot = null,
 }) {
     return (
-        <Paper
-            elevation={0}
+        <Box
             sx={{
-                p: 2,
                 mb: 2.5,
-                bgcolor: 'background.paper',
-                border: '1px solid',
-                borderColor: 'divider',
-                borderRadius: 2,
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',
@@ -45,17 +38,27 @@ export default function FilterBar({
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, flex: 1 }}>
                 {onSearchChange && (
                     <TextField
-                        size="small"
+                        size="medium"
                         value={searchValue}
                         onChange={(e) => onSearchChange(e.target.value)}
                         placeholder={searchPlaceholder}
-                        sx={{ minWidth: 220 }}
                         InputProps={{
                             startAdornment: (
                                 <InputAdornment position="start">
-                                    <SearchIcon fontSize="small" color="action" />
+                                    <SearchIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                                 </InputAdornment>
                             ),
+                        }}
+                        sx={{
+                            width: 345,
+                            '& .MuiOutlinedInput-root': {
+                                height: 56,
+                                borderRadius: '12px',
+                                bgcolor: 'background.paper',
+                                '& fieldset': { borderColor: 'divider' },
+                                '&:hover fieldset': { borderColor: 'divider' },
+                            },
+                            '& .MuiInputBase-input::placeholder': { color: 'text.secondary', opacity: 1 },
                         }}
                     />
                 )}
@@ -67,6 +70,7 @@ export default function FilterBar({
                             label={f.label}
                             value={f.value ?? 'all'}
                             onChange={(e) => onFilterChange?.(f.key, e.target.value)}
+                            sx={{ borderRadius: '12px', bgcolor: 'background.paper' }}
                         >
                             {(f.options || []).map((opt) => (
                                 <MenuItem key={opt.value} value={opt.value}>
@@ -84,6 +88,7 @@ export default function FilterBar({
                         variant="outlined"
                         startIcon={<RestartAltIcon />}
                         onClick={onReset}
+                        sx={{ borderRadius: '12px' }}
                     >
                         Reset
                     </Button>
@@ -91,6 +96,6 @@ export default function FilterBar({
             </Box>
 
             {rightSlot && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>{rightSlot}</Box>}
-        </Paper>
+        </Box>
     );
 }

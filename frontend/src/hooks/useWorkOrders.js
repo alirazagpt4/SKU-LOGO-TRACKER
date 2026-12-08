@@ -58,16 +58,38 @@ export function useUpdateWorkOrder() {
 }
 
 
-export function useContentTypes() {
+export function useContentTypes({ includeInactive = false } = {}) {
     const query = useQuery({
-        queryKey: ['content-types'],
-        queryFn: () => workOrdersApi.getContentTypes(),
+        queryKey: ['content-types', { includeInactive }],
+        queryFn: () => workOrdersApi.getContentTypes(includeInactive ? { includeInactive: true } : undefined),
     });
 
     return {
         ...query,
         contentTypes: extractList(query.data, 'contentTypes'),
     };
+}
+
+export function useCreateContentType() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: (payload) => workOrdersApi.createContentType(payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['content-types'] });
+        },
+    });
+}
+
+export function useUpdateContentType() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ id, payload }) => workOrdersApi.updateContentType(id, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['content-types'] });
+        },
+    });
 }
 
 export function useEligibleSocialArticles() {
@@ -90,6 +112,64 @@ export function useAddSocialItem() {
             workOrdersApi.addSocialItem(workOrderId, payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+        },
+    });
+}
+
+export function useUpdateSocialItem() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ itemId, payload }) => workOrdersApi.updateSocialItem(itemId, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+        },
+    });
+}
+
+export function useRemoveSocialItem() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ itemId }) => workOrdersApi.removeSocialItem(itemId),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+        },
+    });
+}
+
+export function useEligibleShootArticles() {
+    const query = useQuery({
+        queryKey: ['work-orders', 'webshoot', 'eligible-articles'],
+        queryFn: () => workOrdersApi.getEligibleShootArticles(),
+    });
+
+    return {
+        ...query,
+        eligibleShootArticles: extractList(query.data, 'articles'),
+    };
+}
+
+export function useAddShootItem() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ workOrderId, payload }) => workOrdersApi.addShootItem(workOrderId, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['articles'] });
+        },
+    });
+}
+
+export function useUpdateShootItem() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ itemId, payload }) => workOrdersApi.updateShootItem(itemId, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['articles'] });
         },
     });
 }

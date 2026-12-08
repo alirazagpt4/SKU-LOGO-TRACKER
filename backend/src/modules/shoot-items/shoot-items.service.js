@@ -1,0 +1,194 @@
+import { updateArticleById } from '../articles/articles.service.js';
+import {
+    createShootItem,
+    deleteShootItem,
+    findAgencySummaryById,
+    findArticleGateInfo,
+    findShootItemById,
+    findWorkOrderForShoot,
+    listShootItemsByWorkOrder,
+    updateShootItem,
+} from './shoot-items.repository.js';
+
+function createHttpError(statusCode, code, message) {
+    const err = new Error(message);
+    err.statusCode = statusCode;
+    err.code = code;
+    return err;
+}
+
+function assertAgencyAccess(actor, agencyId) {
+    if (actor?.role !== 'admin' && actor?.agencyId && actor.agencyId !== agencyId) {
+        throw createHttpError(403, 'FORBIDDEN', 'Forbidden: outside your agency scope');
+    }
+}
+
+function buildShootQaFields(qaStatus, actorId) {
+    const now = new Date();
+    if (qaStatus === 'approved') {
+        return {
+            qaStatus: 'approved',
+            qaApprovedAt: now,
+            qaApprovedById: actorId,
+            qaRejectedAt: null,
+            qaRejectedById: null,
+            qaNote: null,
+        };
+    }
+    if (qaStatus === 'rejected') {
+        return {
+            qaStatus: 'rejected',
+            qaRejectedAt: now,
+            qaRejectedById: actorId,
+            qaApprovedAt: null,
+            qaApprovedById: null,
+        };
+    }
+    return {
+        qaStatus: 'pending',
+        qaApprovedAt: null,
+        qaApprovedById: null,
+        qaRejectedAt: null,
+        qaRejectedById: null,
+        qaNote: null,
+    };
+}
+
+async function syncArticleStepOnApproval(articleId, shootType, actorId) {
+    const flag = shootType === 'web_shoot' ? 'step2WebShootReceived' : 'step3AiShootReceived';
+    await updateArticleById(articleId, { [flag]: true }, actorId);
+}
+
+export async function getShootItemsForWorkOrder(workOrderId, actor) {
+    const wo = await findWorkOrderForShoot(workOrderId);
+    if (!wo) {
+        throw createHttpError(404, 'NOT_FOUND', 'Work order not found');
+    }
+    assertAgencyAccess(actor, wo.agencyId);
+    return listShootItemsByWorkOrder(workOrderId);
+}
+
+export async function addShootItemToWorkOrder(workOrderId, input, actor) {
+    const wo = await findWorkOrderForShoot(workOrderId);
+    if (!wo) {
+        throw createHttpError(404, 'NOT_FOUND', 'Work order not found');
+    }
+    assertAgencyAccess(actor, wo.agencyId);
+
+    if (wo.category !== 'web_shoot') {
+        throw createHttpError(
+            400,
+            'INVALID_CATEGORY',
+            'Shoot items can only be added to web_shoot work orders',
+        );
+    }
+
+    const article = await findArticleGateInfo(input.articleId);
+    if (!article) {
+        throw createHttpError(404, 'NOT_FOUND', 'Article not found');
+    }
+    if (!article.step1SampleReceived) {
+        throw createHttpError(
+            400,
+            'STEP_1_REQUIRED',
+            `Article ${article.skuCode} needs Sample Received (Step 1) done before Web Shoot / AI Shoot can be requested`,
+        );
+    }
+
+    const resolvedAgencyId = input.agencyId ?? wo.agencyId;
+    if (input.agencyId) {
+        assertAgencyAccess(actor, input.agencyId);
+        const agency = await findAgencySummaryById(input.agencyId);
+        if (!agency) {
+            throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
+        }
+    }
+
+    return createShootItem({
+        workOrderId,
+        articleId: input.articleId,
+        agencyId: resolvedAgencyId,
+        shootType: input.shootType,
+        size: input.size,
+        color: input.color ?? null,
+        price: input.price ?? null,
+        qaNote: input.qaNote ?? null,
+    });
+}
+
+export async function updateShootItemById(itemId, input, actor) {
+    const existing = await findShootItemById(itemId);
+    if (!existing) {
+        throw createHttpError(404, 'NOT_FOUND', 'Shoot work order item not found');
+    }
+    assertAgencyAccess(actor, existing.workOrder.agencyId);
+
+    const data = {};
+
+    if (input.articleId !== undefined) {
+        const article = await findArticleGateInfo(input.articleId);
+        if (!article) {
+            throw createHttpError(404, 'NOT_FOUND', 'Article not found');
+        }
+        if (!article.step1SampleReceived) {
+            throw createHttpError(
+                400,
+                'STEP_1_REQUIRED',
+                `Article ${article.skuCode} needs Sample Received (Step 1) done before Web Shoot / AI Shoot can be requested`,
+            );
+        }
+        data.articleId = input.articleId;
+    }
+
+    if (input.agencyId !== undefined) {
+        assertAgencyAccess(actor, input.agencyId);
+        const agency = await findAgencySummaryById(input.agencyId);
+        if (!agency) {
+            throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
+        }
+        data.agencyId = input.agencyId;
+    }
+
+    if (input.shootType !== undefined) {
+        data.shootType = input.shootType;
+    }
+
+    if (input.size !== undefined) {
+        data.size = input.size;
+    }
+
+    if (input.color !== undefined) {
+        data.color = input.color;
+    }
+
+    if (input.price !== undefined) {
+        data.price = input.price;
+    }
+
+    if (input.qaNote !== undefined) {
+        data.qaNote = input.qaNote;
+    }
+
+    if (input.qaStatus !== undefined) {
+        Object.assign(data, buildShootQaFields(input.qaStatus, actor.id));
+    }
+
+    const updated = await updateShootItem(itemId, data);
+
+    if (input.qaStatus === 'approved') {
+        const effectiveArticleId = data.articleId ?? existing.articleId;
+        const effectiveShootType = data.shootType ?? existing.shootType;
+        await syncArticleStepOnApproval(effectiveArticleId, effectiveShootType, actor.id);
+    }
+
+    return updated;
+}
+
+export async function removeShootItemById(itemId, actor) {
+    const existing = await findShootItemById(itemId);
+    if (!existing) {
+        throw createHttpError(404, 'NOT_FOUND', 'Shoot work order item not found');
+    }
+    assertAgencyAccess(actor, existing.workOrder.agencyId);
+    return deleteShootItem(itemId);
+}

@@ -39,8 +39,15 @@ const workOrderInclude = {
     socialItems: {
         include: {
             contentType: {
-                select: { id: true, key: true, label: true, active: true, sortOrder: true },
+                select: { id: true, key: true, label: true, active: true, allowLiveLink: true, sortOrder: true },
             },
+            agency: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+    },
+    shootItems: {
+        include: {
+            agency: { select: { id: true, name: true } },
         },
         orderBy: { createdAt: 'asc' },
     },
@@ -75,13 +82,14 @@ export function findArticleSummaryById(articleId) {
             id: true,
             skuCode: true,
             name: true,
+            step1SampleReceived: true,
             step6LiveOnShopify: true,
             articleQaDone: true,
         },
     });
 }
 
-export function listStep6EligibleArticles(q = '') {
+export function listSocialEligibleArticles(q = '') {
     const where = {
         step6LiveOnShopify: true,
         ...(q
@@ -102,10 +110,42 @@ export function listStep6EligibleArticles(q = '') {
             skuCode: true,
             name: true,
             vendor: true,
+            step2WebShootReceived: true,
+            step3AiShootReceived: true,
             step6LiveOnShopify: true,
             step6LiveOnShopifyAt: true,
             articleQaDone: true,
             articleQaDoneAt: true,
+        },
+        orderBy: [{ skuCode: 'asc' }],
+    });
+}
+
+export function listShootEligibleArticles(q = '') {
+    const where = {
+        step1SampleReceived: true,
+        ...(q
+            ? {
+                OR: [
+                    { skuCode: { contains: q, mode: 'insensitive' } },
+                    { name: { contains: q, mode: 'insensitive' } },
+                    { vendor: { contains: q, mode: 'insensitive' } },
+                ],
+            }
+            : {}),
+    };
+
+    return prisma.article.findMany({
+        where,
+        select: {
+            id: true,
+            skuCode: true,
+            name: true,
+            vendor: true,
+            step1SampleReceived: true,
+            step1SampleReceivedAt: true,
+            step2WebShootReceived: true,
+            step3AiShootReceived: true,
         },
         orderBy: [{ skuCode: 'asc' }],
     });

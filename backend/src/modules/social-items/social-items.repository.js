@@ -17,8 +17,12 @@ const socialItemInclude = {
             key: true,
             label: true,
             active: true,
+            allowLiveLink: true,
             sortOrder: true,
         },
+    },
+    agency: {
+        select: { id: true, name: true, active: true },
     },
     qaApprovedBy: {
         select: { id: true, name: true, email: true },
@@ -57,6 +61,13 @@ export function findActiveContentTypeById(contentTypeId) {
     return prisma.contentType.findUnique({
         where: { id: contentTypeId },
         select: { id: true, key: true, label: true, active: true },
+    });
+}
+
+export function findAgencySummaryById(agencyId) {
+    return prisma.agency.findUnique({
+        where: { id: agencyId },
+        select: { id: true, name: true, active: true },
     });
 }
 

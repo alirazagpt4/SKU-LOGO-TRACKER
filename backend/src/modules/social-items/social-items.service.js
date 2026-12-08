@@ -2,6 +2,7 @@ import {
     createSocialItem,
     deleteSocialItem,
     findActiveContentTypeById,
+    findAgencySummaryById,
     findArticleGateInfo,
     findSocialItemById,
     findWorkOrderForSocial,
@@ -22,15 +23,17 @@ function assertAgencyAccess(actor, agencyId) {
     }
 }
 
-function buildSocialQaFields(qaStatus, actorId, existing) {
+function buildSocialQaFields(qaStatus, actorId) {
     const now = new Date();
     if (qaStatus === 'approved') {
         return {
             qaStatus: 'approved',
-            qaApprovedAt: existing?.qaApprovedAt ?? now,
-            qaApprovedById: existing?.qaApprovedById ?? actorId,
+            qaApprovedAt: now,
+            qaApprovedById: actorId,
             qaRejectedAt: null,
             qaRejectedById: null,
+            // Approving clears any previous rejection reason/date (spec §7).
+            qaNote: null,
         };
     }
     if (qaStatus === 'rejected') {
@@ -42,12 +45,15 @@ function buildSocialQaFields(qaStatus, actorId, existing) {
             qaApprovedById: null,
         };
     }
+    // Sending back to pending clears the prior decision, reason, and date (spec §7)
+    // but leaves size/colour/price untouched.
     return {
         qaStatus: 'pending',
         qaApprovedAt: null,
         qaApprovedById: null,
         qaRejectedAt: null,
         qaRejectedById: null,
+        qaNote: null,
     };
 }
 
@@ -95,13 +101,32 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
         throw createHttpError(400, 'INACTIVE_CONTENT_TYPE', 'Selected content type is inactive');
     }
 
+    // Each item starts out on the work order's own agency, but — matching the prototype —
+    // can be reassigned to a different agency afterward, independent of the other items.
+    const resolvedAgencyId = input.agencyId ?? wo.agencyId;
+    if (input.agencyId) {
+        assertAgencyAccess(actor, input.agencyId);
+        const agency = await findAgencySummaryById(input.agencyId);
+        if (!agency) {
+            throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
+        }
+    }
+
     const parsedLiveAt = input.liveAt ? new Date(input.liveAt) : null;
     const effectiveLiveAt = parsedLiveAt ?? (input.postLink ? new Date() : null);
+
+    if (effectiveLiveAt && !input.postLink) {
+        throw createHttpError(400, 'LIVE_LINK_REQUIRED', 'A post link is required to mark a content type live');
+    }
 
     return createSocialItem({
         workOrderId,
         articleId: input.articleId,
         contentTypeId: input.contentTypeId,
+        agencyId: resolvedAgencyId,
+        size: input.size,
+        color: input.color ?? null,
+        price: input.price ?? null,
         postLink: input.postLink ?? null,
         liveAt: effectiveLiveAt,
         qaNote: input.qaNote ?? null,
@@ -117,6 +142,30 @@ export async function updateSocialItemById(itemId, input, actor) {
 
     const data = {};
 
+    if (input.articleId !== undefined) {
+        const article = await findArticleGateInfo(input.articleId);
+        if (!article) {
+            throw createHttpError(404, 'NOT_FOUND', 'Article not found');
+        }
+        if (!article.step6LiveOnShopify) {
+            throw createHttpError(
+                400,
+                'STEP_6_REQUIRED',
+                `Article ${article.skuCode} is not live on Shopify (Step 6 incomplete)`,
+            );
+        }
+        data.articleId = input.articleId;
+    }
+
+    if (input.agencyId !== undefined) {
+        assertAgencyAccess(actor, input.agencyId);
+        const agency = await findAgencySummaryById(input.agencyId);
+        if (!agency) {
+            throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
+        }
+        data.agencyId = input.agencyId;
+    }
+
     if (input.contentTypeId !== undefined) {
         const ct = await findActiveContentTypeById(input.contentTypeId);
         if (!ct) {
@@ -126,6 +175,18 @@ export async function updateSocialItemById(itemId, input, actor) {
             throw createHttpError(400, 'INACTIVE_CONTENT_TYPE', 'Selected content type is inactive');
         }
         data.contentTypeId = input.contentTypeId;
+    }
+
+    if (input.size !== undefined) {
+        data.size = input.size;
+    }
+
+    if (input.color !== undefined) {
+        data.color = input.color;
+    }
+
+    if (input.price !== undefined) {
+        data.price = input.price;
     }
 
     if (input.qaNote !== undefined) {
@@ -146,7 +207,13 @@ export async function updateSocialItemById(itemId, input, actor) {
     }
 
     if (input.qaStatus !== undefined) {
-        Object.assign(data, buildSocialQaFields(input.qaStatus, actor.id, existing));
+        Object.assign(data, buildSocialQaFields(input.qaStatus, actor.id));
+    }
+
+    const effectiveLiveAt = data.liveAt !== undefined ? data.liveAt : existing.liveAt;
+    const effectivePostLink = data.postLink !== undefined ? data.postLink : existing.postLink;
+    if (effectiveLiveAt && !effectivePostLink) {
+        throw createHttpError(400, 'LIVE_LINK_REQUIRED', 'A post link is required to mark a content type live');
     }
 
     return updateSocialItem(itemId, data);

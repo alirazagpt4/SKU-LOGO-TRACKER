@@ -25,6 +25,8 @@ export const createContentTypeSchema = z.object({
         )
         .refine((v) => v.length > 0, 'key must contain alphanumeric characters'),
     label: z.string().trim().min(1, 'label is required').max(100),
+    description: z.string().trim().max(500).optional().nullable(),
+    allowLiveLink: z.boolean().optional().default(true),
     sortOrder: z.coerce.number().int().min(0).optional().default(0),
     active: z.boolean().optional().default(true),
 });
@@ -32,6 +34,8 @@ export const createContentTypeSchema = z.object({
 export const updateContentTypeSchema = z
     .object({
         label: z.string().trim().min(1).max(100).optional(),
+        description: z.string().trim().max(500).optional().nullable(),
+        allowLiveLink: z.boolean().optional(),
         sortOrder: z.coerce.number().int().min(0).optional(),
         active: z.boolean().optional(),
     })
