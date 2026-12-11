@@ -50,17 +50,17 @@ export default function DataTable({
             <TableContainer sx={{ overflowX: 'auto' }}>
                 <Table size="small">
                     <TableHead>
-                        <TableRow sx={{ bgcolor: '#EDF3F6', height: 55 }}>
+                        <TableRow sx={{ bgcolor: 'background.default', height: 55 }}>
                             {columns.map((col) => (
                                 <TableCell
                                     key={col.id}
                                     align={col.align || 'left'}
                                     sx={{
                                         textTransform: 'uppercase',
-                                        color: '#3E607D',
-                                        fontWeight: 600,
-                                        fontSize: 13,
-                                        letterSpacing: 0.5,
+                                        color: 'text.secondary',
+                                        fontWeight: 700,
+                                        fontSize: 11,
+                                        letterSpacing: '.07em',
                                         py: 1.5,
                                         px: 2,
                                         verticalAlign: 'middle',
@@ -97,7 +97,7 @@ export default function DataTable({
                                     hover
                                     sx={{
                                         height: 64,
-                                        '& td': { borderBottom: '1px solid #EAE3D8' },
+                                        '& td': { borderBottom: '1px solid', borderColor: 'divider' },
                                         '&:last-of-type td': { borderBottom: 'none' },
                                     }}
                                 >

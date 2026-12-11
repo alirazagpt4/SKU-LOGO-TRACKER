@@ -24,13 +24,15 @@ import SearchIcon from '@mui/icons-material/Search';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { useSocialMediaTracker } from '../hooks/useSocialMediaTracker';
 import { useUpdateSocialItem } from '../hooks/useWorkOrders';
+import { tokens, qaAttentionSx } from '../theme/theme';
+import PageHeaderBanner from '../components/PageHeaderBanner';
 
 const STATUS_META = {
-    pending: { label: 'Pending', bg: '#ECECEC', color: '#5F5F5F' },
-    needs_qa: { label: 'Needs QA', bg: '#E3F2FD', color: '#1565C0' },
-    approved: { label: 'Approved', bg: '#E8F5EE', color: '#176B48' },
-    rejected: { label: 'Rejected', bg: '#FDECEA', color: '#B3261E' },
-    live: { label: 'Live', bg: '#176B48', color: '#fff' },
+    pending: { label: 'Pending', bg: tokens.line, color: tokens.inkFaint },
+    needs_qa: { label: 'Needs QA', bg: tokens.blueTint, color: tokens.blue },
+    approved: { label: 'Approved', bg: tokens.mintTint, color: tokens.mintText },
+    rejected: { label: 'Rejected', bg: tokens.coralTint, color: tokens.coralText },
+    live: { label: 'Live', bg: tokens.mint, color: '#fff' },
 };
 
 function StatusBadge({ status }) {
@@ -39,7 +41,12 @@ function StatusBadge({ status }) {
         <Chip
             size="small"
             label={meta.label}
-            sx={{ bgcolor: meta.bg, color: meta.color, fontWeight: 500, borderRadius: '999px' }}
+            sx={{
+                bgcolor: meta.bg,
+                color: meta.color,
+                fontWeight: 700,
+                ...(status === 'needs_qa' ? qaAttentionSx : {}),
+            }}
         />
     );
 }
@@ -108,24 +115,12 @@ export default function SocialMediaTrackerPage() {
     };
 
     return (
-        <Box sx={{ bgcolor: '#FAF8F4', px: { xs: 2, md: 4 }, py: 4, minHeight: '100%' }}>
-            <Typography
-                sx={{
-                    fontFamily: 'Georgia, "Times New Roman", serif',
-                    textTransform: 'uppercase',
-                    color: '#292522',
-                    fontSize: { xs: 28, md: 44 },
-                    fontWeight: 500,
-                    letterSpacing: 1,
-                    mb: 1,
-                }}
-            >
-                Social Media Tracker
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                Every article&apos;s Reel and Story social media status, pulled live from Work Order Tracker&apos;s
-                QA + link approvals.
-            </Typography>
+        <Box sx={{ bgcolor: 'background.default', px: { xs: 2, md: 4 }, py: 4, minHeight: '100%' }}>
+            <PageHeaderBanner
+                eyebrow="SKU Tracker / Social Media Tracker"
+                title="Social Media Tracker"
+                subtitle="Every article's Reel and Story social media status, pulled live from Work Order Tracker's QA + link approvals."
+            />
 
             {isError && (
                 <Alert severity="error" sx={{ mb: 2 }}>
@@ -138,40 +133,36 @@ export default function SocialMediaTrackerPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search article, work order or agency"
-                InputProps={{
-                    startAdornment: (
-                        <InputAdornment position="start">
-                            <SearchIcon fontSize="small" sx={{ color: '#8C8170' }} />
-                        </InputAdornment>
-                    ),
+                slotProps={{
+                    input: {
+                        startAdornment: (
+                            <InputAdornment position="start">
+                                <SearchIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+                            </InputAdornment>
+                        ),
+                    },
                 }}
                 sx={{
                     width: 345,
                     mb: 3,
-                    '& .MuiOutlinedInput-root': {
-                        height: 56,
-                        borderRadius: '12px',
-                        bgcolor: '#fff',
-                        '& fieldset': { borderColor: '#EAE3D8' },
-                        '&:hover fieldset': { borderColor: '#EAE3D8' },
-                    },
-                    '& .MuiInputBase-input::placeholder': { color: '#8C8170', opacity: 1 },
+                    '& .MuiOutlinedInput-root': { height: 56, bgcolor: 'background.paper' },
+                    '& .MuiInputBase-input::placeholder': { color: 'text.secondary', opacity: 1 },
                 }}
             />
 
             <Box
                 sx={{
-                    bgcolor: '#fff',
+                    bgcolor: 'background.paper',
                     borderRadius: '12px',
-                    border: '1px solid #EAE3D8',
-                    boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+                    border: '1px solid',
+                    borderColor: 'divider',
                     overflow: 'hidden',
                 }}
             >
                 <TableContainer sx={{ overflowX: 'auto' }}>
                     <Table sx={{ minWidth: 480 + columns.length * 140 }}>
                         <TableHead>
-                            <TableRow sx={{ bgcolor: '#EDF3F6', height: 55 }}>
+                            <TableRow sx={{ bgcolor: 'background.default', height: 55 }}>
                                 {['#', 'Article', 'Work Order', 'Agency', ...columns.map((c) => c.label), 'Actions'].map(
                                     (label, i) => (
                                         <TableCell
@@ -179,10 +170,10 @@ export default function SocialMediaTrackerPage() {
                                             align={i === 0 ? 'center' : 'left'}
                                             sx={{
                                                 textTransform: 'uppercase',
-                                                color: '#3E607D',
-                                                fontWeight: 600,
-                                                fontSize: 13,
-                                                letterSpacing: 0.5,
+                                                color: 'text.secondary',
+                                                fontWeight: 700,
+                                                fontSize: 11,
+                                                letterSpacing: '.07em',
                                                 border: 'none',
                                             }}
                                         >
@@ -215,15 +206,15 @@ export default function SocialMediaTrackerPage() {
                                         key={`${row.article?.id}-${row.workOrderId}`}
                                         sx={{
                                             height: 72,
-                                            '& td': { borderBottom: '1px solid #EAE3D8' },
+                                            '& td': { borderBottom: '1px solid', borderColor: 'divider' },
                                             '&:last-of-type td': { borderBottom: 'none' },
                                         }}
                                     >
-                                        <TableCell align="center" sx={{ color: '#292522' }}>
+                                        <TableCell align="center" sx={{ color: 'text.primary' }}>
                                             {idx + 1}
                                         </TableCell>
                                         <TableCell>
-                                            <Typography variant="body2" fontWeight={600} color="#292522">
+                                            <Typography variant="body2" color="text.primary" sx={{ fontWeight: 700 }}>
                                                 {row.article?.skuCode}
                                             </Typography>
                                             <Typography variant="caption" color="text.secondary">
@@ -236,12 +227,12 @@ export default function SocialMediaTrackerPage() {
                                                 type="button"
                                                 underline="hover"
                                                 onClick={() => openDetails(row)}
-                                                sx={{ color: '#527DA1', fontWeight: 500 }}
+                                                sx={{ color: 'primary.main', fontWeight: 700 }}
                                             >
                                                 {row.workOrderCode}
                                             </Link>
                                         </TableCell>
-                                        <TableCell sx={{ color: '#8C8170' }}>{row.agency?.name || '-'}</TableCell>
+                                        <TableCell sx={{ color: 'text.secondary' }}>{row.agency?.name || '-'}</TableCell>
                                         {columns.map((col) => (
                                             <TableCell key={col.key}>
                                                 <StatusBadge status={row.columns?.[col.key]?.status} />
@@ -253,7 +244,7 @@ export default function SocialMediaTrackerPage() {
                                                 type="button"
                                                 underline="none"
                                                 onClick={() => openDetails(row)}
-                                                sx={{ color: '#527DA1', fontWeight: 500, fontSize: 16 }}
+                                                sx={{ color: 'primary.main', fontWeight: 700, fontSize: 13.5 }}
                                             >
                                                 View details
                                             </Link>
@@ -268,7 +259,7 @@ export default function SocialMediaTrackerPage() {
 
             <Dialog open={Boolean(detailsRow)} onClose={closeDetails} fullWidth maxWidth="sm">
                 <DialogTitle sx={{ px: 3, py: 2 }}>
-                    <Typography variant="h6" fontWeight={600} lineHeight={1.25}>
+                    <Typography variant="h6" component="div" sx={{ fontWeight: 600, lineHeight: 1.25 }}>
                         {detailsRow?.article?.skuCode} — {detailsRow?.article?.name}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
@@ -293,8 +284,8 @@ export default function SocialMediaTrackerPage() {
                                         bgcolor: 'background.paper',
                                     }}
                                 >
-                                    <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 1, flexWrap: 'wrap' }}>
-                                        <Typography variant="subtitle2" fontWeight={600}>
+                                    <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
+                                        <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                                             {label}
                                         </Typography>
                                         <StatusBadge status={col.status} />
@@ -313,7 +304,7 @@ export default function SocialMediaTrackerPage() {
                                         <>
                                             <Box sx={{ mb: liveEligible ? 1.25 : 0 }}>
                                                 {isRejecting ? (
-                                                    <Stack direction="row" spacing={1} alignItems="center">
+                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                         <TextField
                                                             size="small"
                                                             label="Reason for rejection"
@@ -335,10 +326,10 @@ export default function SocialMediaTrackerPage() {
                                                         </Button>
                                                     </Stack>
                                                 ) : col.status === 'approved' || col.status === 'live' ? (
-                                                    <Chip size="small" color="primary" label="Approved" />
+                                                    <Chip size="small" color="success" label="Approved" />
                                                 ) : col.status === 'rejected' ? (
                                                     <Stack spacing={0.5}>
-                                                        <Stack direction="row" spacing={1} alignItems="center">
+                                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                             <Button size="small" onClick={() => handleSendBack(col.itemId)}>
                                                                 Send back
                                                             </Button>
@@ -350,10 +341,10 @@ export default function SocialMediaTrackerPage() {
                                                         )}
                                                     </Stack>
                                                 ) : (
-                                                    <Stack direction="row" spacing={1} alignItems="center">
+                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                         <Button
                                                             size="small"
-                                                            color="primary"
+                                                            color="success"
                                                             disabled={updateSocialItemMutation.isPending}
                                                             onClick={() => handleApprove(col.itemId)}
                                                         >
@@ -374,7 +365,7 @@ export default function SocialMediaTrackerPage() {
                                             {liveEligible && (col.status === 'approved' || col.status === 'live') && (
                                                 <Box sx={{ pt: 1.25, borderTop: '1px solid', borderColor: 'divider' }}>
                                                     {col.status === 'live' ? (
-                                                        <Stack direction="row" spacing={1} alignItems="center">
+                                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                             <Chip size="small" sx={{ bgcolor: STATUS_META.live.bg, color: STATUS_META.live.color }} label="Live on social media" />
                                                             <Link
                                                                 href={col.postLink}
@@ -387,7 +378,7 @@ export default function SocialMediaTrackerPage() {
                                                             </Link>
                                                         </Stack>
                                                     ) : (
-                                                        <Stack direction="row" spacing={1} alignItems="center">
+                                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                             <TextField
                                                                 size="small"
                                                                 label="Paste the post link"

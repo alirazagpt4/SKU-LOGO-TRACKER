@@ -1,5 +1,6 @@
 // src/layout/Sidebar.jsx
 import {
+    Box,
     Drawer,
     List,
     ListItemButton,
@@ -17,6 +18,7 @@ import ShareIcon from '@mui/icons-material/Share';
 import TuneIcon from '@mui/icons-material/Tune';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { tokens } from '../theme/theme';
 
 const DRAWER_WIDTH = 240;
 const RAIL_WIDTH = 72;
@@ -37,7 +39,7 @@ export default function Sidebar({ open, onClose }) {
     const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
     const content = (
-        <>
+        <Box sx={{ height: '100%' }}>
             <Toolbar />
             <List sx={{ px: 1, pt: 1.5 }}>
                 {visibleItems.map((item) => (
@@ -52,24 +54,37 @@ export default function Sidebar({ open, onClose }) {
                                 minHeight: 46,
                                 justifyContent: open || isMobile ? 'initial' : 'center',
                                 px: 2,
+                                color: 'rgba(255,255,255,.8)',
+                                transition: 'background-color 150ms ease-out, color 150ms ease-out',
+                                '& .MuiListItemIcon-root': { color: 'rgba(255,255,255,.8)' },
+                                '&:hover': { bgcolor: 'rgba(255,255,255,.14)', color: '#fff' },
+                                '&:hover .MuiListItemIcon-root': { color: '#fff' },
                                 '&.active': {
-                                    bgcolor: 'primary.main',
-                                    color: 'primary.contrastText',
-                                    '& .MuiListItemIcon-root': { color: 'primary.contrastText' },
+                                    bgcolor: '#fff',
+                                    color: tokens.violet,
+                                    boxShadow: '0 8px 20px rgba(16,18,30,.2)',
+                                    '& .MuiListItemIcon-root': { color: tokens.violet },
+                                    '&:hover': { bgcolor: '#fff' },
                                 },
                             }}
                         >
-                            <ListItemIcon sx={{ minWidth: 0, mr: open || isMobile ? 2 : 'auto', justifyContent: 'center' }}>
+                            <ListItemIcon
+                                sx={{
+                                    minWidth: 0,
+                                    mr: open || isMobile ? 2 : 'auto',
+                                    justifyContent: 'center',
+                                }}
+                            >
                                 {item.icon}
                             </ListItemIcon>
                             {(open || isMobile) && (
-                                <ListItemText primary={item.label} primaryTypographyProps={{ fontWeight: 500, fontSize: 14 }} />
+                                <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontWeight: 600, fontSize: 14 } } }} />
                             )}
                         </ListItemButton>
                     </Tooltip>
                 ))}
             </List>
-        </>
+        </Box>
     );
 
     if (isMobile) {
@@ -79,7 +94,7 @@ export default function Sidebar({ open, onClose }) {
                 open={open}
                 onClose={onClose}
                 ModalProps={{ keepMounted: true }}
-                sx={{ '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box' } }}
+                sx={{ '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box', backgroundImage: tokens.gradient } }}
             >
                 {content}
             </Drawer>
@@ -100,8 +115,9 @@ export default function Sidebar({ open, onClose }) {
                 '& .MuiDrawer-paper': {
                     width,
                     overflowX: 'hidden',
-                    borderRight: '1px solid',
-                    borderColor: 'divider',
+                    border: 'none',
+                    backgroundImage: tokens.gradient,
+                    boxShadow: '4px 0 24px rgba(32,35,56,.1)',
                     transition: theme.transitions.create('width', {
                         easing: theme.transitions.easing.sharp,
                         duration: theme.transitions.duration.enteringScreen,

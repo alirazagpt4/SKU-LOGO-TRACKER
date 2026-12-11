@@ -1,0 +1,59 @@
+/* SKU Tracker — Design tokens, locked Round 4 from designs/final/articles.html. See design-system.md for usage rules. */
+:root{
+  /* Color */
+  --violet:#7357F6;
+  --blue:#3985F7;
+  --coral:#FF806B;        /* decorative fills only — never text, see --coral-text */
+  --coral-text:#C2491F;   /* WCAG AA-safe coral for text */
+  --mint:#32BFA1;
+
+  --ink:#202338;
+  --ink-soft:#5B5F7A;
+  --ink-faint:#9699B3;
+
+  --bg:#F7F8FC;
+  --paper:#FFFFFF;
+  --line:#E8EAF1;
+  --line-strong:#D6D9EA;
+
+  --violet-tint:#EFEAFE;
+  --coral-tint:#FFEBE7;
+  --mint-tint:#E4F8F1;
+
+  --grad:linear-gradient(135deg,var(--violet),var(--blue));
+
+  /* Typography */
+  --font-family:'Inter', system-ui, sans-serif;
+
+  /* Spacing scale — use these only, no arbitrary values */
+  --sp-1:4px;
+  --sp-2:8px;
+  --sp-3:12px;
+  --sp-4:16px;
+  --sp-5:24px;
+  --sp-6:32px;
+  --sp-7:48px;
+
+  /* Radii */
+  --radius-seg:4px;
+  --radius-chip:8px;
+  --radius-control:10px;
+  --radius-card:11px;
+  --radius-modal:18px;
+
+  /* Elevation */
+  --shadow-resting:0 1px 2px rgba(32,35,56,.05);
+  --shadow-hover:0 14px 32px rgba(32,35,56,.12);
+  --shadow-primary:0 8px 20px rgba(115,87,246,.3);
+  --shadow-modal:0 30px 80px rgba(32,35,56,.32);
+
+  /* Motion */
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --dur-fast:150ms;
+  --dur-base:200ms;
+  --dur-modal:250ms;
+}
+
+@media (prefers-reduced-motion: reduce){
+  *{ animation-duration:.001s !important; transition-duration:.001s !important; }
+}

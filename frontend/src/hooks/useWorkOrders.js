@@ -112,6 +112,7 @@ export function useAddSocialItem() {
             workOrdersApi.addSocialItem(workOrderId, payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
         },
     });
 }
@@ -123,6 +124,10 @@ export function useUpdateSocialItem() {
         mutationFn: ({ itemId, payload }) => workOrdersApi.updateSocialItem(itemId, payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+            // Social Media Tracker reads from its own query key, not 'work-orders' —
+            // without this, Approve/Reject/Mark Live on that page never refreshed
+            // automatically and needed a manual page reload.
+            queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
         },
     });
 }
@@ -134,6 +139,7 @@ export function useRemoveSocialItem() {
         mutationFn: ({ itemId }) => workOrdersApi.removeSocialItem(itemId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
         },
     });
 }

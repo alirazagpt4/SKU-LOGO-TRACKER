@@ -20,6 +20,8 @@ import {
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import { useAuth } from '../context/AuthContext';
+import { tokens, frostedButtonSx } from '../theme/theme';
+import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useContentTypes, useCreateContentType, useUpdateContentType } from '../hooks/useWorkOrders';
 
 const EMPTY_FORM = { label: '', description: '' };
@@ -108,48 +110,21 @@ export default function ContentTypesPage() {
     const activeError = createMutation.error || updateMutation.error;
 
     return (
-        <Box sx={{ bgcolor: '#FAF8F4', px: { xs: 2, md: 4 }, py: 4, minHeight: '100%' }}>
-            <Box
-                sx={{
-                    display: 'flex',
-                    flexDirection: { xs: 'column', sm: 'row' },
-                    justifyContent: 'space-between',
-                    alignItems: { xs: 'flex-start', sm: 'center' },
-                    gap: 2,
-                    mb: 3,
-                }}
-            >
-                <Typography
-                    sx={{
-                        fontFamily: 'Georgia, "Times New Roman", serif',
-                        textTransform: 'uppercase',
-                        color: '#292522',
-                        fontSize: { xs: 28, md: 44 },
-                        fontWeight: 500,
-                        letterSpacing: 1,
-                    }}
-                >
-                    Content Type Management
-                </Typography>
-                <Button
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={openAddDialog}
-                    sx={{
-                        bgcolor: '#527C99',
-                        color: '#fff',
-                        borderRadius: '12px',
-                        height: 55,
-                        minWidth: 220,
-                        fontWeight: 500,
-                        boxShadow: '0 2px 6px rgba(82,124,153,0.35)',
-                        '&:hover': { bgcolor: '#466b86' },
-                        flexShrink: 0,
-                    }}
-                >
-                    Add Content Type
-                </Button>
-            </Box>
+        <Box sx={{ bgcolor: 'background.default', px: { xs: 2, md: 4 }, py: 4, minHeight: '100%' }}>
+            <PageHeaderBanner
+                eyebrow="SKU Tracker / Content Types"
+                title="Content Type Management"
+                action={
+                    <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={openAddDialog}
+                        sx={{ height: 46, minWidth: 180, ...frostedButtonSx }}
+                    >
+                        Add Content Type
+                    </Button>
+                }
+            />
 
             {isError && (
                 <Alert severity="error" sx={{ mb: 2 }}>
@@ -159,27 +134,27 @@ export default function ContentTypesPage() {
 
             <Box
                 sx={{
-                    bgcolor: '#fff',
+                    bgcolor: 'background.paper',
                     borderRadius: '12px',
-                    border: '1px solid #EAE3D8',
-                    boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+                    border: '1px solid',
+                    borderColor: 'divider',
                     overflow: 'hidden',
                 }}
             >
                 <TableContainer sx={{ overflowX: 'auto' }}>
                     <Table sx={{ minWidth: 640 }}>
                         <TableHead>
-                            <TableRow sx={{ bgcolor: '#EDF3F6', height: 55 }}>
+                            <TableRow sx={{ bgcolor: 'background.default', height: 55 }}>
                                 {['#', 'Content Type', 'Status', 'Created Date', 'Actions'].map((label, i) => (
                                     <TableCell
                                         key={label}
                                         align={i === 0 ? 'center' : 'left'}
                                         sx={{
                                             textTransform: 'uppercase',
-                                            color: '#3E607D',
-                                            fontWeight: 600,
-                                            fontSize: 13,
-                                            letterSpacing: 0.5,
+                                            color: 'text.secondary',
+                                            fontWeight: 700,
+                                            fontSize: 11,
+                                            letterSpacing: '.07em',
                                             border: 'none',
                                         }}
                                     >
@@ -211,15 +186,15 @@ export default function ContentTypesPage() {
                                         key={ct.id}
                                         sx={{
                                             height: 72,
-                                            '& td': { borderBottom: '1px solid #EAE3D8' },
+                                            '& td': { borderBottom: '1px solid', borderColor: 'divider' },
                                             '&:last-of-type td': { borderBottom: 'none' },
                                         }}
                                     >
-                                        <TableCell align="center" sx={{ color: '#292522' }}>
+                                        <TableCell align="center" sx={{ color: 'text.primary' }}>
                                             {idx + 1}
                                         </TableCell>
                                         <TableCell>
-                                            <Typography variant="body2" fontWeight={600} color="#292522">
+                                            <Typography variant="body2" color="text.primary" sx={{ fontWeight: 700 }}>
                                                 {ct.label}
                                             </Typography>
                                             {ct.description && (
@@ -233,21 +208,20 @@ export default function ContentTypesPage() {
                                                 size="small"
                                                 label={ct.active ? 'Active' : 'Inactive'}
                                                 sx={{
-                                                    bgcolor: ct.active ? '#E8F5EE' : '#ECECEC',
-                                                    color: ct.active ? '#176B48' : '#5F5F5F',
-                                                    fontWeight: 500,
-                                                    borderRadius: '999px',
+                                                    bgcolor: ct.active ? tokens.mintTint : tokens.line,
+                                                    color: ct.active ? tokens.mintText : tokens.inkFaint,
+                                                    fontWeight: 700,
                                                 }}
                                             />
                                         </TableCell>
-                                        <TableCell sx={{ color: '#8C8170' }}>{formatDate(ct.createdAt)}</TableCell>
+                                        <TableCell sx={{ color: 'text.secondary' }}>{formatDate(ct.createdAt)}</TableCell>
                                         <TableCell>
                                             <Link
                                                 component="button"
                                                 type="button"
                                                 underline="hover"
                                                 onClick={() => openEditDialog(ct)}
-                                                sx={{ color: '#527DA1', fontWeight: 500, mr: 2 }}
+                                                sx={{ color: 'primary.main', fontWeight: 700, mr: 2 }}
                                             >
                                                 Edit
                                             </Link>
@@ -257,7 +231,7 @@ export default function ContentTypesPage() {
                                                     type="button"
                                                     underline="hover"
                                                     onClick={() => setDeactivatingType(ct)}
-                                                    sx={{ color: '#B3261E', fontWeight: 500 }}
+                                                    sx={{ color: 'error.main', fontWeight: 700 }}
                                                 >
                                                     Deactivate
                                                 </Link>
@@ -267,7 +241,7 @@ export default function ContentTypesPage() {
                                                     type="button"
                                                     underline="hover"
                                                     onClick={() => handleReactivate(ct)}
-                                                    sx={{ color: '#176B48', fontWeight: 500 }}
+                                                    sx={{ color: tokens.mintText, fontWeight: 700 }}
                                                 >
                                                     Activate
                                                 </Link>
@@ -283,7 +257,7 @@ export default function ContentTypesPage() {
 
             <Dialog open={dialogOpen} onClose={closeDialog} fullWidth maxWidth="xs">
                 <Box component="form" onSubmit={handleSubmit}>
-                    <DialogTitle fontWeight={600}>
+                    <DialogTitle sx={{ fontWeight: 600 }}>
                         {editingId ? 'Edit Content Type' : 'Add Content Type'}
                     </DialogTitle>
                     <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
@@ -327,7 +301,7 @@ export default function ContentTypesPage() {
             </Dialog>
 
             <Dialog open={Boolean(deactivatingType)} onClose={() => setDeactivatingType(null)} fullWidth maxWidth="xs">
-                <DialogTitle fontWeight={600}>Deactivate Content Type</DialogTitle>
+                <DialogTitle sx={{ fontWeight: 600 }}>Deactivate Content Type</DialogTitle>
                 <DialogContent>
                     <Typography variant="body2">
                         Deactivate &ldquo;{deactivatingType?.label}&rdquo;? It will be hidden from new Work Order
