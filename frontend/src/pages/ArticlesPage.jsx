@@ -15,13 +15,14 @@ import {
     Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import VisibilityIcon from '@mui/icons-material/Visibility';
+import { keyframes } from '@mui/material/styles';
 import FilterBar from '../components/FilterBar';
 import DataTable from '../components/DataTable';
 import ArticleDetailDrawer from '../components/ArticleDetailDrawer';
+import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useArticles, useCreateArticle } from '../hooks/useArticles';
+import { tokens, frostedButtonSx } from '../theme/theme';
 
 const INITIAL_FILTERS = {
     overallStatus: 'all',
@@ -32,50 +33,112 @@ const INITIAL_FORM = {
     name: '',
 };
 
-const STEP_COLUMNS_CONFIG = [
-    {
-        id: 'step1',
-        label: '1. Sample Recv',
-        doneKey: 'step1SampleReceived',
-        atKey: 'step1SampleReceivedAt',
-    },
-    {
-        id: 'step2',
-        label: '2. Web Shoot',
-        doneKey: 'step2WebShootReceived',
-        atKey: 'step2WebShootReceivedAt',
-    },
-    {
-        id: 'step3',
-        label: '3. AI Shoot',
-        doneKey: 'step3AiShootReceived',
-        atKey: 'step3AiShootReceivedAt',
-    },
-    {
-        id: 'step4',
-        label: '4. Sample Ret',
-        doneKey: 'step4SampleReturned',
-        atKey: 'step4SampleReturnedAt',
-    },
-    {
-        id: 'step5',
-        label: '5. Prod Recv',
-        doneKey: 'step5ProductionReceived',
-        atKey: 'step5ProductionReceivedAt',
-    },
-    {
-        id: 'step6',
-        label: '6. Shopify',
-        doneKey: 'step6LiveOnShopify',
-        atKey: 'step6LiveOnShopifyAt',
-    },
+// Same 6 steps as ArticleDetailDrawer's STEPS_CONFIG — kept as a flat key list
+// here since the table only needs done/not-done per step, not the full config.
+const STEP_KEYS = [
+    'step1SampleReceived',
+    'step2WebShootReceived',
+    'step3AiShootReceived',
+    'step4SampleReturned',
+    'step5ProductionReceived',
+    'step6LiveOnShopify',
 ];
 
-function formatShortTime(value) {
-    if (!value) return null;
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return null;
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const STATUS_CHIP_SX = {
+    done: { bgcolor: tokens.mint, color: '#fff' },
+    pending: { bgcolor: tokens.coral, color: '#fff' },
+    not_started: { bgcolor: tokens.line, color: tokens.inkFaint },
+};
+
+function StatusChip({ status }) {
+    const s = status || 'not_started';
+    const sx = STATUS_CHIP_SX[s] || STATUS_CHIP_SX.not_started;
+    return (
+        <Chip
+            size="small"
+            label={s === 'not_started' ? 'Not started' : s}
+            sx={{ ...sx, fontWeight: 700, textTransform: 'capitalize' }}
+        />
+    );
+}
+
+function PipelineSegments({ article }) {
+    return (
+        <Stack direction="row" spacing={0.5}>
+            {STEP_KEYS.map((key) => {
+                const done = Boolean(article[key]);
+                return (
+                    <Box
+                        key={key}
+                        sx={{
+                            width: 13,
+                            height: 13,
+                            borderRadius: '4px',
+                            flexShrink: 0,
+                            ...(done
+                                ? { backgroundImage: tokens.gradient }
+                                : { border: '1.5px solid', borderColor: tokens.lineStrong }),
+                        }}
+                    />
+                );
+            })}
+        </Stack>
+    );
+}
+
+const ping = keyframes`
+  0% { transform: scale(.6); opacity: .9; }
+  100% { transform: scale(1.8); opacity: 0; }
+`;
+
+const blink = keyframes`
+  0%, 100% { opacity: 1; }
+  50% { opacity: .15; }
+`;
+
+function hasNextActionableStep(article) {
+    // Mirrors ArticleDetailDrawer's rule: the next actionable step is the first
+    // not-yet-done *manual* step (QA-auto steps never block on a person).
+    const manualKeys = ['step1SampleReceived', 'step4SampleReturned', 'step5ProductionReceived', 'step6LiveOnShopify'];
+    return manualKeys.some((key) => !article[key]);
+}
+
+function NeedsAction({ article }) {
+    if (article.overallStatus === 'done' || !hasNextActionableStep(article)) return null;
+    return (
+        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, mb: 0.5 }}>
+            <Box
+                sx={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    bgcolor: tokens.coral,
+                    position: 'relative',
+                    flexShrink: 0,
+                    animation: `${blink} 1.1s ease-in-out infinite`,
+                    '&::after': {
+                        content: '""',
+                        position: 'absolute',
+                        inset: -4,
+                        borderRadius: '50%',
+                        border: `1.5px solid ${tokens.coral}`,
+                        animation: `${ping} 1.8s cubic-bezier(.2,.7,.2,1) infinite`,
+                    },
+                }}
+            />
+            <Typography
+                sx={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    letterSpacing: '.04em',
+                    textTransform: 'uppercase',
+                    color: tokens.coralText,
+                }}
+            >
+                Needs action
+            </Typography>
+        </Box>
+    );
 }
 
 export default function ArticlesPage() {
@@ -97,100 +160,87 @@ export default function ArticlesPage() {
     const { articles, isLoading, isError, error } = useArticles(queryParams);
     const createMutation = useCreateArticle();
 
-    const statusFilterConfig = [
-        {
-            key: 'overallStatus',
-            label: 'Status',
-            value: filters.overallStatus,
-            options: [
-                { label: 'All Statuses', value: 'all' },
-                { label: 'Not Started', value: 'not_started' },
-                { label: 'Pending', value: 'pending' },
-                { label: 'Done', value: 'done' },
-            ],
-        },
+    // Done articles sink to the bottom, unfinished ones stay on top — a
+    // stable sort (ties keep the API's original order), so this only moves
+    // a row when it actually finishes, not on every unrelated re-render.
+    const sortedArticles = useMemo(
+        () => [...articles].sort((a, b) => (a.overallStatus === 'done' ? 1 : 0) - (b.overallStatus === 'done' ? 1 : 0)),
+        [articles],
+    );
+
+    const statusCounts = useMemo(() => {
+        const counts = { done: 0, pending: 0, not_started: 0 };
+        for (const a of articles) {
+            const s = a.overallStatus || 'not_started';
+            if (counts[s] != null) counts[s] += 1;
+        }
+        return counts;
+    }, [articles]);
+
+    const statDefs = [
+        { key: 'all', label: 'All articles', value: articles.length, color: 'text.primary' },
+        { key: 'done', label: 'Done', value: statusCounts.done, color: tokens.mint },
+        { key: 'pending', label: 'Pending', value: statusCounts.pending, color: tokens.coral },
+        { key: 'not_started', label: 'Not started', value: statusCounts.not_started, color: tokens.inkFaint },
     ];
 
-    const columns = useMemo(() => {
-        const stepCols = STEP_COLUMNS_CONFIG.map((s) => ({
-            id: s.id,
-            label: s.label,
-            render: (row) => {
-                const done = Boolean(row[s.doneKey]);
-                const time = formatShortTime(row[s.atKey]);
-                return (
-                    <Stack direction="row" spacing={0.6} alignItems="center" sx={{ minWidth: 92 }}>
-                        {done ? (
-                            <CheckCircleIcon color="primary" sx={{ fontSize: 15, flexShrink: 0 }} />
-                        ) : (
-                            <RadioButtonUncheckedIcon color="disabled" sx={{ fontSize: 15, flexShrink: 0 }} />
-                        )}
-                        <Typography
-                            variant="caption"
-                            fontWeight={done ? 600 : 400}
-                            color={done ? 'primary.main' : 'text.secondary'}
-                            noWrap
-                        >
-                            {done ? time || 'Done' : 'Pending'}
-                        </Typography>
-                    </Stack>
-                );
-            },
-        }));
-
-        return [
+    const columns = useMemo(
+        () => [
             {
                 id: 'skuCode',
-                label: 'SKU Code',
+                label: 'SKU',
                 render: (row) => (
-                    <Typography variant="body2" fontWeight={700} noWrap>
-                        {row.skuCode}
-                    </Typography>
+                    <Box>
+                        <NeedsAction article={row} />
+                        <Typography variant="body2" noWrap sx={{ fontWeight: 700 }}>
+                            {row.skuCode}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
+                            {row.name}
+                        </Typography>
+                    </Box>
                 ),
             },
-            ...stepCols,
+            {
+                id: 'pipeline',
+                label: 'Pipeline',
+                render: (row) => <PipelineSegments article={row} />,
+            },
             {
                 id: 'workOrders',
-                label: 'Work Orders',
+                label: 'Orders',
                 align: 'center',
                 render: (row) => row._count?.workOrders ?? 0,
             },
             {
                 id: 'overallStatus',
-                label: 'Overall Status',
-                render: (row) => (
-                    <Chip
-                        size="small"
-                        color={
-                            row.overallStatus === 'done'
-                                ? 'primary'
-                                : row.overallStatus === 'pending'
-                                    ? 'secondary'
-                                    : 'default'
-                        }
-                        variant={row.overallStatus === 'done' ? 'filled' : 'outlined'}
-                        label={row.overallStatus || 'not_started'}
-                    />
-                ),
+                label: 'Status',
+                render: (row) => <StatusChip status={row.overallStatus} />,
             },
             {
                 id: 'viewDetails',
-                label: 'View Details',
+                label: 'View',
                 align: 'center',
                 render: (row) => (
-                    <Tooltip title="View Details">
+                    <Tooltip title="View details">
                         <IconButton
                             size="small"
-                            color="primary"
                             onClick={() => setSelectedArticleId(row.id)}
+                            sx={{
+                                bgcolor: tokens.violetTint,
+                                color: tokens.violet,
+                                borderRadius: '9px',
+                                '&:hover': { backgroundImage: tokens.gradient, color: '#fff' },
+                            }}
                         >
                             <VisibilityIcon fontSize="small" />
                         </IconButton>
                     </Tooltip>
                 ),
             },
-        ];
-    }, []);
+        ],
+        [],
+    );
 
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
@@ -204,49 +254,21 @@ export default function ArticlesPage() {
 
     return (
         <Box>
-            <Box
-                sx={{
-                    display: 'flex',
-                    flexDirection: { xs: 'column', sm: 'row' },
-                    justifyContent: 'space-between',
-                    alignItems: { xs: 'flex-start', sm: 'center' },
-                    gap: 2,
-                    mb: 3,
-                }}
-            >
-                <Box>
-                    <Typography
-                        sx={{
-                            fontFamily: 'Georgia, "Times New Roman", serif',
-                            textTransform: 'uppercase',
-                            color: 'text.primary',
-                            fontSize: { xs: 28, md: 44 },
-                            fontWeight: 500,
-                            letterSpacing: 1,
-                        }}
+            <PageHeaderBanner
+                eyebrow="SKU Tracker / Articles"
+                title="Articles"
+                subtitle="Track SKU lifecycle steps and linked shoot work orders."
+                action={
+                    <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={() => setOpenCreate(true)}
+                        sx={{ height: 46, minWidth: 180, ...frostedButtonSx }}
                     >
-                        Articles
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                        Track SKU lifecycle steps and linked shoot work orders.
-                    </Typography>
-                </Box>
-                <Button
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={() => setOpenCreate(true)}
-                    sx={{
-                        borderRadius: '12px',
-                        height: 55,
-                        minWidth: 220,
-                        fontWeight: 500,
-                        boxShadow: '0 2px 6px rgba(82,124,153,0.35)',
-                        flexShrink: 0,
-                    }}
-                >
-                    New Article
-                </Button>
-            </Box>
+                        New Article
+                    </Button>
+                }
+            />
 
             {isError && (
                 <Alert severity="error" sx={{ mb: 2 }}>
@@ -254,16 +276,52 @@ export default function ArticlesPage() {
                 </Alert>
             )}
 
+            {/* Stats double as the status filter — click one to narrow the table */}
+            <Stack direction="row" spacing={1.5} sx={{ mb: 3, flexWrap: 'wrap' }}>
+                {statDefs.map((s) => (
+                    <Box
+                        key={s.key}
+                        component="button"
+                        type="button"
+                        aria-pressed={filters.overallStatus === s.key}
+                        onClick={() => {
+                            setFilters((prev) => ({ ...prev, overallStatus: s.key }));
+                            setPage(0);
+                        }}
+                        sx={{
+                            flex: '1 1 160px',
+                            textAlign: 'left',
+                            border: '1.5px solid',
+                            borderColor: filters.overallStatus === s.key ? 'primary.main' : 'divider',
+                            bgcolor: 'background.paper',
+                            cursor: 'pointer',
+                            px: 2.5,
+                            py: 2,
+                            fontFamily: 'inherit',
+                            borderRadius: '14px',
+                            boxShadow: filters.overallStatus === s.key
+                                ? `0 10px 24px ${tokens.violet}26`
+                                : '0 1px 2px rgba(32,35,56,.05)',
+                            transition: 'box-shadow 150ms ease-out, border-color 150ms ease-out, transform 150ms ease-out',
+                            '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 10px 24px rgba(32,35,56,.1)' },
+                            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+                        }}
+                    >
+                        <Typography sx={{ fontWeight: 800, fontSize: 26, letterSpacing: '-.3px', color: s.color }}>
+                            {s.value}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                            {s.label}
+                        </Typography>
+                    </Box>
+                ))}
+            </Stack>
+
             <FilterBar
                 searchValue={search}
                 searchPlaceholder="Search SKU or name..."
                 onSearchChange={(val) => {
                     setSearch(val);
-                    setPage(0);
-                }}
-                filters={statusFilterConfig}
-                onFilterChange={(key, val) => {
-                    setFilters((prev) => ({ ...prev, [key]: val }));
                     setPage(0);
                 }}
                 onReset={() => {
@@ -275,7 +333,7 @@ export default function ArticlesPage() {
 
             <DataTable
                 columns={columns}
-                rows={articles}
+                rows={sortedArticles}
                 loading={isLoading}
                 emptyMessage="No articles match the current filters."
                 page={page}
@@ -289,7 +347,7 @@ export default function ArticlesPage() {
 
             <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="xs">
                 <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle fontWeight={600}>Create Article</DialogTitle>
+                    <DialogTitle sx={{ fontWeight: 700 }}>Create Article</DialogTitle>
                     <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
                         {createMutation.isError && (
                             <Alert severity="error">

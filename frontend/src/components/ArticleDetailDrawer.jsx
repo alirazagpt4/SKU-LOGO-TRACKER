@@ -5,14 +5,13 @@ import {
     Button,
     Chip,
     CircularProgress,
-    Divider,
-    Drawer,
+    Dialog,
     IconButton,
-    Paper,
     Stack,
     Table,
     TableBody,
     TableCell,
+    TableContainer,
     TableHead,
     TableRow,
     Typography,
@@ -23,6 +22,7 @@ import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { useQuery } from '@tanstack/react-query';
 import { articlesApi } from '../api/articles.api';
 import { useUpdateArticleStep } from '../hooks/useArticles';
+import { tokens } from '../theme/theme';
 
 const STEPS_CONFIG = [
     {
@@ -79,15 +79,83 @@ const STEPS_CONFIG = [
     },
 ];
 
+const WORK_ORDER_CATEGORY_LABEL = {
+    web_shoot: 'Web Shoot',
+    social_media: 'Social Media',
+};
+
 function extractArticleDetail(data, fallback) {
     return data?.article || data?.data || data || fallback || null;
 }
 
+// A work order can carry items for several articles at once, and QA
+// approval happens per item — the WorkOrder's own qaStatus field is never
+// updated once items exist, so it can't be trusted. This derives each work
+// order's real status (and real completion date) from this article's own
+// items within it instead.
+function deriveWorkOrders(article) {
+    const items = [
+        ...(Array.isArray(article?.shootWorkOrderItems) ? article.shootWorkOrderItems : []),
+        ...(Array.isArray(article?.socialWorkOrderItems) ? article.socialWorkOrderItems : []),
+    ];
+
+    const byWorkOrder = new Map();
+    for (const item of items) {
+        const wo = item.workOrder;
+        if (!wo) continue;
+        if (!byWorkOrder.has(wo.id)) byWorkOrder.set(wo.id, { ...wo, items: [] });
+        byWorkOrder.get(wo.id).items.push(item);
+    }
+
+    return Array.from(byWorkOrder.values())
+        .map((wo) => {
+            const statuses = wo.items.map((i) => i.qaStatus || 'pending');
+            const qaStatus = statuses.some((s) => s === 'rejected')
+                ? 'rejected'
+                : statuses.every((s) => s === 'approved')
+                    ? 'approved'
+                    : 'pending';
+            const approvedTimes = wo.items
+                .filter((i) => i.qaStatus === 'approved' && i.qaApprovedAt)
+                .map((i) => new Date(i.qaApprovedAt).getTime());
+            const qaApprovedAt = approvedTimes.length ? new Date(Math.max(...approvedTimes)).toISOString() : null;
+            return {
+                id: wo.id,
+                workOrderCode: wo.workOrderCode,
+                category: wo.category,
+                createdAt: wo.createdAt,
+                agency: wo.agency,
+                qaStatus,
+                qaApprovedAt,
+            };
+        })
+        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+}
+
+// Full date + time, never an abbreviated day/time — see design-system.md's
+// non-negotiable rule #1.
 function formatDateTime(value) {
     if (!value) return null;
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return String(value);
-    return d.toLocaleString();
+    const date = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return `${date} · ${time}`;
+}
+
+// The single next-actionable step: the first not-yet-done *manual* step.
+// Only this step ever gets a "Mark Done" button — one primary action per
+// row, per design-system.md rule #2.
+function getNextActionablePayloadKey(article) {
+    const next = STEPS_CONFIG.find((s) => s.type === 'manual' && !article[s.doneKey]);
+    if (!next) return null;
+    // Live on Shopify is blocked server-side until both shoot steps are
+    // received — don't offer a button here that would just fail; the real
+    // next step is "wait for QA to approve the shoot items" elsewhere.
+    if (next.payloadKey === 'step6LiveOnShopify' && !(article.step2WebShootReceived && article.step3AiShootReceived)) {
+        return null;
+    }
+    return next.payloadKey;
 }
 
 export default function ArticleDetailDrawer({ articleId, fallbackArticle = null, onClose }) {
@@ -103,7 +171,7 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle = null,
     const updateStepMutation = useUpdateArticleStep();
 
     const article = extractArticleDetail(data, fallbackArticle);
-    const workOrders = Array.isArray(article?.workOrders) ? article.workOrders : [];
+    const workOrders = article ? deriveWorkOrders(article) : [];
 
     useEffect(() => {
         setActionError('');
@@ -128,202 +196,222 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle = null,
 
     const completedCount = STEPS_CONFIG.filter((s) => Boolean(article?.[s.doneKey])).length;
     const overallStatus = article?.overallStatus || 'not_started';
+    const nextActionablePayloadKey = article ? getNextActionablePayloadKey(article) : null;
 
     return (
-        <Drawer
-            anchor="right"
+        <Dialog
             open={Boolean(articleId)}
             onClose={onClose}
-            PaperProps={{ sx: { width: { xs: '100%', sm: 520 }, p: 3 } }}
+            fullWidth
+            maxWidth="sm"
+            slotProps={{
+                paper: {
+                    sx: {
+                        overflow: 'hidden',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        maxHeight: '85vh',
+                    },
+                },
+            }}
         >
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 2 }}>
-                <Box>
-                    <Typography variant="h6" fontWeight={700}>
-                        {article?.skuCode || 'Article Detail'}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                        {article?.name || '-'}
-                    </Typography>
-                </Box>
-                <IconButton onClick={onClose} size="small">
-                    <CloseIcon />
+            <Box
+                sx={{
+                    backgroundImage: tokens.gradient,
+                    color: '#fff',
+                    px: 3.5,
+                    py: 3,
+                    position: 'relative',
+                    flexShrink: 0,
+                }}
+            >
+                <IconButton
+                    onClick={onClose}
+                    size="small"
+                    sx={{ position: 'absolute', top: 18, right: 18, color: '#fff', bgcolor: 'rgba(255,255,255,.16)', '&:hover': { bgcolor: 'rgba(255,255,255,.28)' } }}
+                >
+                    <CloseIcon fontSize="small" />
                 </IconButton>
+                <Typography variant="h6" sx={{ fontWeight: 800 }}>
+                    {article?.skuCode || 'Article Detail'}
+                </Typography>
+                <Typography variant="body2" sx={{ opacity: 0.85, mb: 1.5 }}>
+                    {article?.name || '-'}
+                </Typography>
+                {article && (
+                    <Box
+                        sx={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 1,
+                            bgcolor: 'rgba(255,255,255,.16)',
+                            borderRadius: '9px',
+                            px: 1.5,
+                            py: 0.75,
+                            fontSize: 13,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {article.vendor || 'No vendor'} · {completedCount}/6 steps
+                    </Box>
+                )}
             </Box>
 
-            <Divider sx={{ mb: 2.5 }} />
+            <Box sx={{ p: 3, overflowY: 'auto', flex: 1 }}>
+                {isLoading && !article ? (
+                    <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+                        <CircularProgress size={28} />
+                    </Box>
+                ) : isError && !article ? (
+                    <Alert severity="error">
+                        {error?.response?.data?.message || error?.message || 'Failed to load article details.'}
+                    </Alert>
+                ) : !article ? (
+                    <Typography variant="body2" color="text.secondary">
+                        No article selected.
+                    </Typography>
+                ) : (
+                    <Stack spacing={2.5}>
+                        {actionError && (
+                            <Alert severity="error" onClose={() => setActionError('')}>
+                                {actionError}
+                            </Alert>
+                        )}
 
-            {isLoading && !article ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-                    <CircularProgress size={28} />
-                </Box>
-            ) : isError && !article ? (
-                <Alert severity="error">
-                    {error?.response?.data?.message || error?.message || 'Failed to load article details.'}
-                </Alert>
-            ) : !article ? (
-                <Typography variant="body2" color="text.secondary">
-                    No article selected.
-                </Typography>
-            ) : (
-                <Stack spacing={2.5}>
-                    <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-                            <Box>
-                                <Typography variant="caption" color="text.secondary">
-                                    Vendor
-                                </Typography>
-                                <Typography variant="body1" fontWeight={600}>
-                                    {article.vendor || '-'}
-                                </Typography>
-                            </Box>
-                            <Stack direction="row" spacing={1} alignItems="center">
-                                <Chip
-                                    size="small"
-                                    label={`${completedCount}/6 Steps`}
-                                    variant="outlined"
-                                />
-                                <Chip
-                                    size="small"
-                                    label={overallStatus}
-                                    color={
-                                        overallStatus === 'done'
-                                            ? 'primary'
-                                            : overallStatus === 'pending'
-                                                ? 'secondary'
-                                                : 'default'
-                                    }
-                                    variant={overallStatus === 'done' ? 'filled' : 'outlined'}
-                                />
+                        <Box>
+                            <Typography
+                                sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: 'text.secondary', mb: 1.25 }}
+                            >
+                                6-Step Lifecycle Pipeline
+                            </Typography>
+
+                            <Stack spacing={1}>
+                                {STEPS_CONFIG.map((item) => {
+                                    const isDone = Boolean(article[item.doneKey]);
+                                    const timestamp = formatDateTime(article[item.atKey]);
+                                    const isManual = item.type === 'manual';
+                                    const isNextActionable = item.payloadKey === nextActionablePayloadKey;
+                                    const isThisRowSaving =
+                                        updateStepMutation.isPending && activeStepKey === item.payloadKey;
+
+                                    return (
+                                        <Box
+                                            key={item.step}
+                                            sx={{
+                                                p: 1.5,
+                                                borderRadius: '10px',
+                                                bgcolor: isNextActionable ? tokens.coralTint : 'background.default',
+                                                border: '1px solid',
+                                                borderColor: isNextActionable ? tokens.coral : 'divider',
+                                                display: 'flex',
+                                                justifyContent: 'space-between',
+                                                alignItems: 'center',
+                                                gap: 1.5,
+                                            }}
+                                        >
+                                            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, minWidth: 0 }}>
+                                                {isDone ? (
+                                                    <CheckCircleIcon sx={{ color: tokens.mint, fontSize: 20, mt: 0.3 }} />
+                                                ) : (
+                                                    <RadioButtonUncheckedIcon color="disabled" fontSize="small" sx={{ mt: 0.3 }} />
+                                                )}
+                                                <Box sx={{ minWidth: 0 }}>
+                                                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                                                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                                                            Step {item.step} — {item.title}
+                                                        </Typography>
+                                                        <Chip
+                                                            size="small"
+                                                            label={isManual ? 'Manual' : 'QA Auto'}
+                                                            variant="outlined"
+                                                            sx={{ height: 20, fontSize: '0.7rem' }}
+                                                        />
+                                                    </Stack>
+                                                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                                        {isDone
+                                                            ? `Completed · ${timestamp}`
+                                                            : item.payloadKey === 'step6LiveOnShopify' && !(article.step2WebShootReceived && article.step3AiShootReceived)
+                                                                ? 'Blocked: waiting on Web Shoot & AI Shoot QA approval'
+                                                                : item.pendingLabel}
+                                                    </Typography>
+                                                </Box>
+                                            </Box>
+
+                                            <Box sx={{ flexShrink: 0 }}>
+                                                {isDone ? (
+                                                    <Chip size="small" sx={{ bgcolor: tokens.mint, color: '#fff', fontWeight: 700 }} label="Done" />
+                                                ) : isNextActionable ? (
+                                                    <Button
+                                                        size="small"
+                                                        variant="contained"
+                                                        disabled={updateStepMutation.isPending}
+                                                        onClick={() => handleMarkDone(item)}
+                                                    >
+                                                        {isThisRowSaving ? 'Saving...' : 'Mark Done'}
+                                                    </Button>
+                                                ) : isManual ? null : (
+                                                    <Chip size="small" variant="outlined" label="QA Auto" />
+                                                )}
+                                            </Box>
+                                        </Box>
+                                    );
+                                })}
                             </Stack>
                         </Box>
 
-                        {article.updatedBy?.name && (
-                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                                Last updated by {article.updatedBy.name}
-                                {article.updatedAt ? ` • ${formatDateTime(article.updatedAt)}` : ''}
+                        <Box>
+                            <Typography
+                                sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: 'text.secondary', mb: 1 }}
+                            >
+                                Linked Work Orders ({workOrders.length})
                             </Typography>
-                        )}
-                    </Paper>
-
-                    {actionError && (
-                        <Alert severity="error" onClose={() => setActionError('')}>
-                            {actionError}
-                        </Alert>
-                    )}
-
-                    <Box>
-                        <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1.5 }}>
-                            6-Step Lifecycle Pipeline
-                        </Typography>
-
-                        <Stack spacing={1.25}>
-                            {STEPS_CONFIG.map((item) => {
-                                const isDone = Boolean(article[item.doneKey]);
-                                const timestamp = formatDateTime(article[item.atKey]);
-                                const isManual = item.type === 'manual';
-                                const isThisRowSaving =
-                                    updateStepMutation.isPending && activeStepKey === item.payloadKey;
-
-                                return (
-                                    <Paper
-                                        key={item.step}
-                                        variant="outlined"
-                                        sx={{
-                                            p: 1.5,
-                                            borderRadius: 2,
-                                            display: 'flex',
-                                            justifyContent: 'space-between',
-                                            alignItems: 'center',
-                                            gap: 1.5,
-                                        }}
-                                    >
-                                        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, minWidth: 0 }}>
-                                            {isDone ? (
-                                                <CheckCircleIcon color="primary" fontSize="small" sx={{ mt: 0.3 }} />
-                                            ) : (
-                                                <RadioButtonUncheckedIcon
-                                                    color="disabled"
-                                                    fontSize="small"
-                                                    sx={{ mt: 0.3 }}
-                                                />
-                                            )}
-                                            <Box sx={{ minWidth: 0 }}>
-                                                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                                                    <Typography variant="body2" fontWeight={600}>
-                                                        Step {item.step} — {item.title}
-                                                    </Typography>
-                                                    <Chip
-                                                        size="small"
-                                                        label={isManual ? 'Manual' : 'QA Auto'}
-                                                        variant="outlined"
-                                                        sx={{ height: 20, fontSize: '0.7rem' }}
-                                                    />
-                                                </Stack>
-                                                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                                                    {isDone
-                                                        ? `Completed${timestamp ? ` • ${timestamp}` : ''}`
-                                                        : item.pendingLabel}
-                                                </Typography>
-                                            </Box>
-                                        </Box>
-
-                                        <Box sx={{ flexShrink: 0 }}>
-                                            {isDone ? (
-                                                <Chip size="small" color="primary" label="Done" />
-                                            ) : isManual ? (
-                                                <Button
-                                                    size="small"
-                                                    variant="contained"
-                                                    disabled={updateStepMutation.isPending}
-                                                    onClick={() => handleMarkDone(item)}
-                                                >
-                                                    {isThisRowSaving ? 'Saving...' : 'Mark Done'}
-                                                </Button>
-                                            ) : (
-                                                <Chip size="small" variant="outlined" label="QA Auto" />
-                                            )}
-                                        </Box>
-                                    </Paper>
-                                );
-                            })}
-                        </Stack>
-                    </Box>
-
-                    <Box>
-                        <Typography variant="subtitle1" fontWeight={600} sx={{ mb: 1 }}>
-                            Linked Work Orders ({article._count?.workOrders ?? workOrders.length})
-                        </Typography>
-                        {workOrders.length === 0 ? (
-                            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, textAlign: 'center' }}>
-                                <Typography variant="body2" color="text.secondary">
-                                    No work orders linked to this article.
-                                </Typography>
-                            </Paper>
-                        ) : (
-                            <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden' }}>
-                                <Table size="small">
-                                    <TableHead>
-                                        <TableRow>
-                                            <TableCell>Category</TableCell>
-                                            <TableCell>Agency</TableCell>
-                                            <TableCell>QA Status</TableCell>
-                                        </TableRow>
-                                    </TableHead>
-                                    <TableBody>
-                                        {workOrders.map((wo) => (
-                                            <TableRow key={wo.id}>
-                                                <TableCell>{wo.category || '-'}</TableCell>
-                                                <TableCell>{wo.agency?.name || wo.agencyName || '-'}</TableCell>
-                                                <TableCell>{wo.qaStatus || wo.qa_status || 'pending'}</TableCell>
+                            {workOrders.length === 0 ? (
+                                <Box sx={{ p: 2, borderRadius: '10px', border: '1px solid', borderColor: 'divider', textAlign: 'center' }}>
+                                    <Typography variant="body2" color="text.secondary">
+                                        No work orders linked to this article.
+                                    </Typography>
+                                </Box>
+                            ) : (
+                                <Box sx={{ borderRadius: '10px', border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
+                                  <TableContainer sx={{ overflowX: 'auto' }}>
+                                    <Table size="small">
+                                        <TableHead>
+                                            <TableRow>
+                                                <TableCell>Work Order #</TableCell>
+                                                <TableCell>Category</TableCell>
+                                                <TableCell>Agency</TableCell>
+                                                <TableCell>Assigned</TableCell>
+                                                <TableCell>Completed</TableCell>
                                             </TableRow>
-                                        ))}
-                                    </TableBody>
-                                </Table>
-                            </Paper>
-                        )}
-                    </Box>
-                </Stack>
-            )}
-        </Drawer>
+                                        </TableHead>
+                                        <TableBody>
+                                            {workOrders.map((wo) => {
+                                                const qaStatus = wo.qaStatus || wo.qa_status || 'pending';
+                                                const completedLabel =
+                                                    qaStatus === 'approved' && wo.qaApprovedAt
+                                                        ? formatDateTime(wo.qaApprovedAt)
+                                                        : qaStatus === 'rejected'
+                                                            ? 'Rejected'
+                                                            : 'Pending';
+                                                return (
+                                                    <TableRow key={wo.id}>
+                                                        <TableCell sx={{ fontWeight: 700 }}>{wo.workOrderCode || '-'}</TableCell>
+                                                        <TableCell>{WORK_ORDER_CATEGORY_LABEL[wo.category] || wo.category || '-'}</TableCell>
+                                                        <TableCell>{wo.agency?.name || wo.agencyName || '-'}</TableCell>
+                                                        <TableCell>{formatDateTime(wo.createdAt) || '-'}</TableCell>
+                                                        <TableCell>{completedLabel}</TableCell>
+                                                    </TableRow>
+                                                );
+                                            })}
+                                        </TableBody>
+                                    </Table>
+                                  </TableContainer>
+                                </Box>
+                            )}
+                        </Box>
+                    </Stack>
+                )}
+            </Box>
+        </Dialog>
     );
 }

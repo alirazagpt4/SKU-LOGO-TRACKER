@@ -32,6 +32,46 @@ export const articleSelect = {
     updatedAt: true,
     createdBy: { select: userSummarySelect },
     updatedBy: { select: userSummarySelect },
+    // A work order can carry items for multiple articles (see CHANGES.md —
+    // multi-article work order creation), and QA approval happens per item,
+    // not on the WorkOrder record itself (its own qaStatus field is never
+    // updated once items exist). So "this article's" work orders and their
+    // real status have to be derived from its own items, not from
+    // Article.workOrders (which only covers work orders where this article
+    // happens to be the primary owner) or WorkOrder.qaStatus (stale).
+    shootWorkOrderItems: {
+        select: {
+            id: true,
+            shootType: true,
+            qaStatus: true,
+            qaApprovedAt: true,
+            workOrder: {
+                select: {
+                    id: true,
+                    workOrderCode: true,
+                    category: true,
+                    createdAt: true,
+                    agency: { select: { id: true, name: true } },
+                },
+            },
+        },
+    },
+    socialWorkOrderItems: {
+        select: {
+            id: true,
+            qaStatus: true,
+            qaApprovedAt: true,
+            workOrder: {
+                select: {
+                    id: true,
+                    workOrderCode: true,
+                    category: true,
+                    createdAt: true,
+                    agency: { select: { id: true, name: true } },
+                },
+            },
+        },
+    },
     _count: {
         select: { workOrders: true },
     },

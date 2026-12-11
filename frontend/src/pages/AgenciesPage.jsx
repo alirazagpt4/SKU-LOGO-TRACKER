@@ -15,6 +15,8 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import FilterBar from '../components/FilterBar';
 import DataTable from '../components/DataTable';
+import PageHeaderBanner from '../components/PageHeaderBanner';
+import { frostedButtonSx } from '../theme/theme';
 import { useAuth } from '../context/AuthContext';
 import { useAgencies, useCreateAgency, useUpdateAgency } from '../hooks/useAgencies';
 
@@ -87,7 +89,7 @@ export default function AgenciesPage() {
             id: 'name',
             label: 'Agency Name',
             render: (row) => (
-                <Typography variant="body2" fontWeight={600} color="primary.main">
+                <Typography variant="body2" color="primary.main" sx={{ fontWeight: 600 }}>
                     {row.name}
                 </Typography>
             ),
@@ -106,7 +108,7 @@ export default function AgenciesPage() {
                 return (
                     <Chip
                         size="small"
-                        color={isActive ? 'primary' : 'default'}
+                        color={isActive ? 'success' : 'default'}
                         variant={isActive ? 'filled' : 'outlined'}
                         label={isActive ? 'Active' : 'Inactive'}
                     />
@@ -122,7 +124,7 @@ export default function AgenciesPage() {
                 return (
                     <Switch
                         size="small"
-                        color="secondary"
+                        color="success"
                         checked={isActive}
                         disabled={!isAdmin || updateMutation.isPending}
                         onChange={() => handleToggleActive(row)}
@@ -143,51 +145,23 @@ export default function AgenciesPage() {
 
     return (
         <Box>
-            <Box
-                sx={{
-                    display: 'flex',
-                    flexDirection: { xs: 'column', sm: 'row' },
-                    justifyContent: 'space-between',
-                    alignItems: { xs: 'flex-start', sm: 'center' },
-                    gap: 2,
-                    mb: 3,
-                }}
-            >
-                <Box>
-                    <Typography
-                        sx={{
-                            fontFamily: 'Georgia, "Times New Roman", serif',
-                            textTransform: 'uppercase',
-                            color: 'text.primary',
-                            fontSize: { xs: 28, md: 44 },
-                            fontWeight: 500,
-                            letterSpacing: 1,
-                        }}
-                    >
-                        Agencies
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                        Manage shoot agencies and work order assignment availability.
-                    </Typography>
-                </Box>
-                {isAdmin && (
-                    <Button
-                        variant="contained"
-                        startIcon={<AddIcon />}
-                        onClick={() => setOpenCreate(true)}
-                        sx={{
-                            borderRadius: '12px',
-                            height: 55,
-                            minWidth: 220,
-                            fontWeight: 500,
-                            boxShadow: '0 2px 6px rgba(82,124,153,0.35)',
-                            flexShrink: 0,
-                        }}
-                    >
-                        New Agency
-                    </Button>
-                )}
-            </Box>
+            <PageHeaderBanner
+                eyebrow="SKU Tracker / Agencies"
+                title="Agencies"
+                subtitle="Manage shoot agencies and work order assignment availability."
+                action={
+                    isAdmin && (
+                        <Button
+                            variant="contained"
+                            startIcon={<AddIcon />}
+                            onClick={() => setOpenCreate(true)}
+                            sx={{ height: 46, minWidth: 180, ...frostedButtonSx }}
+                        >
+                            New Agency
+                        </Button>
+                    )
+                }
+            />
 
             {(isError || updateMutation.isError) && (
                 <Alert severity="error" sx={{ mb: 2 }}>
@@ -230,7 +204,7 @@ export default function AgenciesPage() {
 
             <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="xs">
                 <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle fontWeight={600}>Create Agency</DialogTitle>
+                    <DialogTitle sx={{ fontWeight: 600 }}>Create Agency</DialogTitle>
                     <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
                         {createMutation.isError && (
                             <Alert severity="error">

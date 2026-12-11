@@ -133,6 +133,18 @@ export async function updateArticleById(id, input, actorUserId) {
         }
     }
 
+    // Live on Shopify can't be marked done before the product has actually
+    // been shot — Sample Returned and Production Received stay independent
+    // (they can legitimately happen in parallel with photography), but
+    // publishing live requires both shoot steps to already be received.
+    const isGoingLive = input.step6LiveOnShopify === true && existing.step6LiveOnShopify !== true;
+    if (isGoingLive && (!mergedSteps.step2WebShootReceived || !mergedSteps.step3AiShootReceived)) {
+        const err = new Error('Live on Shopify requires Web Shoot and AI Shoot to be received first.');
+        err.statusCode = 400;
+        err.code = 'VALIDATION_ERROR';
+        throw err;
+    }
+
     data.overallStatus = deriveOverallStatus(mergedSteps);
 
     return updateArticle(id, data);

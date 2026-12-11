@@ -37,6 +37,8 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
 import ShareIcon from '@mui/icons-material/Share';
 import { useAuth } from '../context/AuthContext';
+import { tokens, frostedButtonSx, qaAttentionSx } from '../theme/theme';
+import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useArticles } from '../hooks/useArticles';
 import {
     useAddShootItem,
@@ -64,7 +66,7 @@ const INITIAL_FORM = {
 
 const QA_COLOR = {
     pending: 'default',
-    approved: 'primary',
+    approved: 'success',
     rejected: 'error',
 };
 
@@ -479,20 +481,22 @@ export default function WorkOrdersPage() {
     const paginatedRows = filteredRows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
     return (
-        <Box sx={{ bgcolor: '#FAF8F4', px: { xs: 2, md: 4 }, py: 4, minHeight: '100%' }}>
-            <Typography
-                sx={{
-                    fontFamily: 'Georgia, "Times New Roman", serif',
-                    textTransform: 'uppercase',
-                    color: '#292522',
-                    fontSize: { xs: 32, md: 50 },
-                    fontWeight: 500,
-                    letterSpacing: 1,
-                    mb: 3,
-                }}
-            >
-                Work Order
-            </Typography>
+        <Box sx={{ bgcolor: 'background.default', px: { xs: 2, md: 4 }, py: 4, minHeight: '100%' }}>
+            <PageHeaderBanner
+                eyebrow="SKU Tracker / Work Orders"
+                title="Work Orders"
+                subtitle="Create and track Web Shoot and Social Media work orders."
+                action={
+                    <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={openTypeChoice}
+                        sx={{ height: 46, minWidth: 200, ...frostedButtonSx }}
+                    >
+                        Add new work order
+                    </Button>
+                }
+            />
 
             {(isError || updateMutation.isError) && (
                 <Alert severity="error" sx={{ mb: 2 }}>
@@ -500,17 +504,8 @@ export default function WorkOrdersPage() {
                 </Alert>
             )}
 
-            <Box
-                sx={{
-                    display: 'flex',
-                    flexDirection: { xs: 'column', sm: 'row' },
-                    justifyContent: 'space-between',
-                    alignItems: { xs: 'stretch', sm: 'center' },
-                    gap: 2,
-                    mb: 3,
-                }}
-            >
-                <Stack direction="row" spacing={1.5} flexWrap="wrap">
+            <Box sx={{ mb: 3 }}>
+                <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap' }}>
                     <TextField
                         size="medium"
                         value={search}
@@ -519,23 +514,19 @@ export default function WorkOrdersPage() {
                             setPage(0);
                         }}
                         placeholder="Search work order, agency or article"
-                        InputProps={{
-                            startAdornment: (
-                                <InputAdornment position="start">
-                                    <SearchIcon fontSize="small" sx={{ color: '#8C8170' }} />
-                                </InputAdornment>
-                            ),
+                        slotProps={{
+                            input: {
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <SearchIcon fontSize="small" sx={{ color: 'text.secondary' }} />
+                                    </InputAdornment>
+                                ),
+                            },
                         }}
                         sx={{
                             width: 345,
-                            '& .MuiOutlinedInput-root': {
-                                height: 56,
-                                borderRadius: '12px',
-                                bgcolor: '#fff',
-                                '& fieldset': { borderColor: '#EAE3D8' },
-                                '&:hover fieldset': { borderColor: '#EAE3D8' },
-                            },
-                            '& .MuiInputBase-input::placeholder': { color: '#8C8170', opacity: 1 },
+                            '& .MuiOutlinedInput-root': { height: 56, bgcolor: 'background.paper' },
+                            '& .MuiInputBase-input::placeholder': { color: 'text.secondary', opacity: 1 },
                         }}
                     />
                     {filterConfig.map((f) => (
@@ -548,7 +539,7 @@ export default function WorkOrdersPage() {
                                     setFilters((prev) => ({ ...prev, [f.key]: e.target.value }));
                                     setPage(0);
                                 }}
-                                sx={{ borderRadius: '12px', bgcolor: '#fff' }}
+                                sx={{ bgcolor: 'background.paper' }}
                             >
                                 {f.options.map((opt) => (
                                     <MenuItem key={opt.value} value={opt.value}>
@@ -559,50 +550,31 @@ export default function WorkOrdersPage() {
                         </FormControl>
                     ))}
                 </Stack>
-
-                <Button
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={openTypeChoice}
-                    sx={{
-                        bgcolor: '#527C99',
-                        color: '#fff',
-                        borderRadius: '12px',
-                        height: 55,
-                        minWidth: 250,
-                        fontWeight: 500,
-                        boxShadow: '0 2px 6px rgba(82,124,153,0.35)',
-                        '&:hover': { bgcolor: '#466b86' },
-                        flexShrink: 0,
-                    }}
-                >
-                    Add new work order
-                </Button>
             </Box>
 
             <Box
                 sx={{
-                    bgcolor: '#fff',
+                    bgcolor: 'background.paper',
                     borderRadius: '12px',
-                    border: '1px solid #EAE3D8',
-                    boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+                    border: '1px solid',
+                    borderColor: 'divider',
                     overflow: 'hidden',
                 }}
             >
                 <TableContainer sx={{ overflowX: 'auto' }}>
                     <Table sx={{ minWidth: 720 }}>
                         <TableHead>
-                            <TableRow sx={{ bgcolor: '#EDF3F6', height: 55 }}>
+                            <TableRow sx={{ bgcolor: 'background.default', height: 55 }}>
                                 {['#', 'WORK ORDER', 'TYPE', 'AGENCY', 'ARTICLES', 'ACTIONS'].map((label, i) => (
                                     <TableCell
                                         key={label}
                                         align={i === 0 || i === 4 ? 'center' : 'left'}
                                         sx={{
                                             textTransform: 'uppercase',
-                                            color: '#3E607D',
-                                            fontWeight: 600,
-                                            fontSize: 13,
-                                            letterSpacing: 0.5,
+                                            color: 'text.secondary',
+                                            fontWeight: 700,
+                                            fontSize: 11,
+                                            letterSpacing: '.07em',
                                             border: 'none',
                                         }}
                                     >
@@ -637,11 +609,11 @@ export default function WorkOrdersPage() {
                                             key={row.id}
                                             sx={{
                                                 height: 72,
-                                                '& td': { borderBottom: '1px solid #EAE3D8' },
+                                                '& td': { borderBottom: '1px solid', borderColor: 'divider' },
                                                 '&:last-of-type td': { borderBottom: 'none' },
                                             }}
                                         >
-                                            <TableCell align="center" sx={{ color: '#292522' }}>
+                                            <TableCell align="center" sx={{ color: 'text.primary' }}>
                                                 {page * rowsPerPage + idx + 1}
                                             </TableCell>
                                             <TableCell>
@@ -650,7 +622,7 @@ export default function WorkOrdersPage() {
                                                     type="button"
                                                     underline="hover"
                                                     onClick={() => setViewItemsWo(row)}
-                                                    sx={{ color: '#527DA1', fontSize: 17, fontWeight: 500 }}
+                                                    sx={{ color: 'primary.main', fontSize: 15, fontWeight: 700 }}
                                                 >
                                                     {row.workOrderCode}
                                                 </Link>
@@ -662,28 +634,29 @@ export default function WorkOrdersPage() {
                                                         display: 'inline-flex',
                                                         alignItems: 'center',
                                                         gap: 0.75,
-                                                        bgcolor: isSocialRow ? '#E8F5EE' : '#EAF1FF',
-                                                        color: isSocialRow ? '#176B48' : '#2A5DAE',
-                                                        borderRadius: '999px',
-                                                        px: 1.5,
+                                                        bgcolor: isSocialRow ? tokens.mintTint : tokens.violetTint,
+                                                        color: isSocialRow ? tokens.mintText : tokens.violet,
+                                                        borderRadius: '7px',
+                                                        px: 1.25,
                                                         py: 0.5,
-                                                        fontSize: 15,
+                                                        fontSize: 12.5,
+                                                        fontWeight: 700,
                                                     }}
                                                 >
                                                     <Box
                                                         component="span"
                                                         sx={{
-                                                            width: 7,
-                                                            height: 7,
+                                                            width: 6,
+                                                            height: 6,
                                                             borderRadius: '50%',
-                                                            bgcolor: isSocialRow ? '#176B48' : '#2A5DAE',
+                                                            bgcolor: isSocialRow ? tokens.mint : tokens.violet,
                                                         }}
                                                     />
                                                     {CATEGORY_META[row.category]?.label || row.category}
                                                 </Box>
                                             </TableCell>
-                                            <TableCell sx={{ color: '#8C8170' }}>{getRowAgencyLabel(row)}</TableCell>
-                                            <TableCell align="center" sx={{ color: '#292522' }}>
+                                            <TableCell sx={{ color: 'text.secondary' }}>{getRowAgencyLabel(row)}</TableCell>
+                                            <TableCell align="center" sx={{ color: 'text.primary' }}>
                                                 {distinctArticles.length}
                                             </TableCell>
                                             <TableCell>
@@ -692,7 +665,7 @@ export default function WorkOrdersPage() {
                                                     type="button"
                                                     underline="none"
                                                     onClick={() => setViewItemsWo(row)}
-                                                    sx={{ color: '#527DA1', fontWeight: 500, fontSize: 16 }}
+                                                    sx={{ color: 'primary.main', fontWeight: 700, fontSize: 13.5 }}
                                                 >
                                                     View details
                                                 </Link>
@@ -721,7 +694,7 @@ export default function WorkOrdersPage() {
 
             {/* Step 1 — choose the type of work order, matching the HTML file's two-card picker */}
             <Dialog open={typeChoiceOpen} onClose={() => setTypeChoiceOpen(false)} fullWidth maxWidth="xs">
-                <DialogTitle fontWeight={600}>New work order</DialogTitle>
+                <DialogTitle sx={{ fontWeight: 600 }}>New work order</DialogTitle>
                 <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
                     <Typography variant="body2" color="text.secondary">
                         Choose the type of work order
@@ -731,7 +704,7 @@ export default function WorkOrdersPage() {
                             <CardActionArea onClick={() => chooseType('social_media')} sx={{ p: 2 }}>
                                 <CardContent sx={{ p: 0, textAlign: 'center' }}>
                                     <ShareIcon color="info" sx={{ mb: 1 }} />
-                                    <Typography variant="subtitle2" fontWeight={600}>
+                                    <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                                         Social Media
                                     </Typography>
                                     <Typography variant="caption" color="text.secondary">
@@ -744,7 +717,7 @@ export default function WorkOrdersPage() {
                             <CardActionArea onClick={() => chooseType('web_shoot')} sx={{ p: 2 }}>
                                 <CardContent sx={{ p: 0, textAlign: 'center' }}>
                                     <CameraAltIcon color="primary" sx={{ mb: 1 }} />
-                                    <Typography variant="subtitle2" fontWeight={600}>
+                                    <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
                                         Web Shoot
                                     </Typography>
                                     <Typography variant="caption" color="text.secondary">
@@ -763,7 +736,7 @@ export default function WorkOrdersPage() {
             {/* Step 2 — add the work order: multi-article checklist, per-type size/colour/price */}
             <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="sm">
                 <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle fontWeight={600}>
+                    <DialogTitle sx={{ fontWeight: 600 }}>
                         Add new {isSocial ? 'social media' : 'web shoot'} work order
                     </DialogTitle>
                     <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
@@ -800,7 +773,7 @@ export default function WorkOrdersPage() {
                         </FormControl>
 
                         <Box>
-                            <Typography variant="body2" fontWeight={600} sx={{ mb: 0.5 }}>
+                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
                                 Articles (check one or more)
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
@@ -915,9 +888,8 @@ export default function WorkOrdersPage() {
                                                                                     label="Price (Rs)"
                                                                                     type="number"
                                                                                     fullWidth
-                                                                                    inputProps={{
-                                                                                        min: 0,
-                                                                                        step: '0.01',
+                                                                                    slotProps={{
+                                                                                        htmlInput: { min: 0, step: '0.01' },
                                                                                     }}
                                                                                     value={typeRow.price}
                                                                                     onChange={(e) =>
@@ -966,7 +938,7 @@ export default function WorkOrdersPage() {
             {/* Add one more item to an existing work order */}
             <Dialog open={Boolean(addTargetWo)} onClose={handleCloseAddItemModal} fullWidth maxWidth="xs">
                 <Box component="form" onSubmit={handleAddItemSubmit}>
-                    <DialogTitle fontWeight={600}>
+                    <DialogTitle sx={{ fontWeight: 600 }}>
                         Add {addTargetWo?.category === 'web_shoot' ? 'Shoot' : 'Social'} Item
                     </DialogTitle>
                     <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
@@ -1026,7 +998,7 @@ export default function WorkOrdersPage() {
                             size="small"
                             label="Price (Rs)"
                             type="number"
-                            inputProps={{ min: 0, step: '0.01' }}
+                            slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
                             value={addItemForm.price}
                             onChange={(e) => setAddItemForm((f) => ({ ...f, price: e.target.value }))}
                         />
@@ -1044,9 +1016,9 @@ export default function WorkOrdersPage() {
 
             <Dialog open={Boolean(viewItemsWo)} onClose={closeViewItemsDialog} fullWidth maxWidth="sm">
                 <DialogTitle sx={{ px: 3, py: 2 }}>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
+                    <Stack direction="row" spacing={2} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
                         <Box>
-                            <Typography variant="h6" fontWeight={600} lineHeight={1.25}>
+                            <Typography variant="h6" component="div" sx={{ fontWeight: 600, lineHeight: 1.25 }}>
                                 {isViewingSocial ? 'Social Items' : 'Shoot Items'} — {viewItemsWo?.workOrderCode || viewItemsWo?.id}
                             </Typography>
                             <Typography variant="caption" color="text.secondary">
@@ -1090,7 +1062,7 @@ export default function WorkOrdersPage() {
                                                 bgcolor: 'background.paper',
                                             }}
                                         >
-                                            <Typography variant="caption" fontWeight={600} sx={{ mb: 1 }} display="block">
+                                            <Typography variant="caption" sx={{ fontWeight: 600, mb: 1, display: 'block' }}>
                                                 Editing item #{idx + 1}
                                             </Typography>
                                             <Stack spacing={1.25}>
@@ -1169,14 +1141,14 @@ export default function WorkOrdersPage() {
                                                         label="Price (Rs)"
                                                         type="number"
                                                         fullWidth
-                                                        inputProps={{ min: 0, step: '0.01' }}
+                                                        slotProps={{ htmlInput: { min: 0, step: '0.01' } }}
                                                         value={editForm.price}
                                                         onChange={(e) =>
                                                             setEditForm((f) => ({ ...f, price: e.target.value }))
                                                         }
                                                     />
                                                 </Stack>
-                                                <Stack direction="row" spacing={1} justifyContent="flex-end">
+                                                <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
                                                     <Button size="small" onClick={cancelEditItem}>
                                                         Cancel
                                                     </Button>
@@ -1207,11 +1179,10 @@ export default function WorkOrdersPage() {
                                     >
                                         <Stack
                                             direction="row"
-                                            justifyContent="space-between"
-                                            alignItems="center"
                                             spacing={1.5}
+                                            sx={{ justifyContent: 'space-between', alignItems: 'center' }}
                                         >
-                                            <Stack direction="row" spacing={1.25} alignItems="center" sx={{ flexWrap: 'wrap' }}>
+                                            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                                                 <Chip size="small" label={`#${idx + 1}`} variant="outlined" />
                                                 {item.article?.skuCode && (
                                                     <Chip
@@ -1257,7 +1228,7 @@ export default function WorkOrdersPage() {
                                         {/* Quality check — matches the HTML file's per-item Approve/Reject/Send back */}
                                         <Box sx={{ mt: 1.25, pt: 1.25, borderTop: '1px solid', borderColor: 'divider' }}>
                                             {isRejecting ? (
-                                                <Stack direction="row" spacing={1} alignItems="center">
+                                                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                     <TextField
                                                         size="small"
                                                         label="Reason for rejection"
@@ -1279,12 +1250,12 @@ export default function WorkOrdersPage() {
                                                     </Button>
                                                 </Stack>
                                             ) : item.qaStatus === 'approved' ? (
-                                                <Stack direction="row" spacing={1} alignItems="center">
-                                                    <Chip size="small" color="primary" label="Approved" />
+                                                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                                                    <Chip size="small" color="success" label="Approved" />
                                                 </Stack>
                                             ) : item.qaStatus === 'rejected' ? (
                                                 <Stack spacing={0.5}>
-                                                    <Stack direction="row" spacing={1} alignItems="center">
+                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                         <Chip size="small" color="error" label="Rejected" />
                                                         <Button size="small" onClick={() => handleItemSendBack(item.id)}>
                                                             Send back
@@ -1297,11 +1268,11 @@ export default function WorkOrdersPage() {
                                                     )}
                                                 </Stack>
                                             ) : (
-                                                <Stack direction="row" spacing={1} alignItems="center">
-                                                    <Chip size="small" label="Pending review" />
+                                                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                                                    <Chip size="small" label="Pending review" sx={{ bgcolor: tokens.blueTint, color: tokens.blue, fontWeight: 700, ...qaAttentionSx }} />
                                                     <Button
                                                         size="small"
-                                                        color="primary"
+                                                        color="success"
                                                         disabled={activeUpdateMutation.isPending}
                                                         onClick={() => handleItemApprove(item.id)}
                                                     >
@@ -1334,8 +1305,8 @@ export default function WorkOrdersPage() {
                                                 }}
                                             >
                                                 {item.liveAt && item.postLink ? (
-                                                    <Stack direction="row" spacing={1} alignItems="center">
-                                                        <Chip size="small" color="primary" label="Live on social media" />
+                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                                                        <Chip size="small" color="success" label="Live on social media" />
                                                         <Link
                                                             href={item.postLink}
                                                             target="_blank"
@@ -1353,7 +1324,7 @@ export default function WorkOrdersPage() {
                                                         </Link>
                                                     </Stack>
                                                 ) : (
-                                                    <Stack direction="row" spacing={1} alignItems="center">
+                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                                                         <TextField
                                                             size="small"
                                                             label="Paste the post link"

@@ -83,6 +83,26 @@ Previously, approving a `web_shoot` or `ai_web_shoot` **work order** directly se
 
 Several pages (Login, Articles, Agencies) and shared components (`DataTable`, `FilterBar`) received a visual refresh — serif/uppercase page headings, rounded (12px) buttons/inputs with a consistent shadow, and responsive header layout on small screens. This is a styling change only, not a functional one.
 
+## 11. Live on Shopify Now Requires Both Shoot Steps Done First
+
+Previously any manual article step (Sample Returned, Production Received, Live on Shopify) could be marked done independently, in any order, with no validation. This meant "Live on Shopify" could be set true even if Web Shoot and AI Shoot had never been received.
+
+- **New validation (`backend/src/modules/articles/articles.service.js`):** setting `step6LiveOnShopify` to `true` now requires `step2WebShootReceived` and `step3AiShootReceived` to already be `true` — rejected with `400 VALIDATION_ERROR` otherwise.
+- Sample Returned and Production Received remain independent of shoot status (they can legitimately happen in parallel with photography) — only Live on Shopify is gated.
+- Frontend (`ArticleDetailDrawer.jsx`) no longer offers a "Mark Done" button for Live on Shopify while blocked, and shows "Blocked: waiting on Web Shoot & AI Shoot QA approval" instead of the generic pending label.
+
+## 12. Article Detail's "Linked Work Orders" Now Reflects Real Per-Item Status
+
+`WorkOrder.qaStatus` (the work order's own top-level field) is set once at creation and never updated again — QA approval happens on individual `ShootWorkOrderItem`/`SocialWorkOrderItem` records, and a single work order can carry items belonging to several different articles. The article detail view was displaying this stale top-level field, so a work order could show "Pending" even though its item for this specific article was already approved.
+
+- `articles.repository.js`'s `articleSelect` now pulls `shootWorkOrderItems` and `socialWorkOrderItems` (each with their own `qaStatus`, `qaApprovedAt`, and nested `workOrder` info) instead of the `workOrders` relation.
+- Frontend derives each work order's real status and completion date from this article's own items within it (`ArticleDetailDrawer.jsx`'s `deriveWorkOrders`), grouped by work order.
+- The work orders table now also shows the work order code, assigned date, and completed date (previously just category/agency/QA status).
+
+## 13. Social Media Tracker Page Wasn't Auto-Refreshing After QA Actions
+
+`useUpdateSocialItem`, `useAddSocialItem`, and `useRemoveSocialItem` (`frontend/src/hooks/useWorkOrders.js`) only invalidated the `work-orders` query. The Social Media Tracker page reads from a separate `social-media-tracker` query key, so approving, rejecting, or marking an item live from that page never triggered a refetch — required a manual page reload every time. Fixed by also invalidating `social-media-tracker` on all three mutations.
+
 ---
 
 ## Summary of New Backend Modules/Files
