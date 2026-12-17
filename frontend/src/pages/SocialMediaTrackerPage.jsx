@@ -33,12 +33,26 @@ import { useUpdateSocialItem } from '../hooks/useWorkOrders';
 import { tokens, qaAttentionSx } from '../theme/theme';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 
+const COL_WIDTHS = {
+    article: 240,
+    shoot: 120,
+    deliverable: 145,
+    workOrder: 185,
+};
+
 const STATUS_META = {
     pending: { label: 'Pending', bg: tokens.surfaceMuted, color: tokens.inkSoft },
     needs_qa: { label: 'Needs QA', bg: tokens.neutralTint, color: tokens.ink },
     approved: { label: 'Approved', bg: tokens.surfaceMuted, color: tokens.ink },
     rejected: { label: 'Rejected', bg: tokens.coralTint, color: tokens.coralText },
     live: { label: 'Live', bg: tokens.accent, color: '#FAFAFA' },
+};
+
+const CHIP_BASE_SX = {
+    border: `1px solid ${tokens.line}`,
+    fontWeight: 600,
+    fontSize: 11.5,
+    whiteSpace: 'nowrap',
 };
 
 function getRowKey(row, index = 0) {
@@ -62,6 +76,12 @@ function formatDateTime(isoString) {
     })}`;
 }
 
+function resolveShootValue(row, rowKey, articleKey) {
+    if (typeof row?.[rowKey] === 'boolean') return row[rowKey];
+    if (typeof row?.article?.[articleKey] === 'boolean') return row.article[articleKey];
+    return null;
+}
+
 function StatusBadge({ status }) {
     const normalized = String(status || 'pending').toLowerCase();
     const meta = STATUS_META[normalized] || STATUS_META.pending;
@@ -70,15 +90,65 @@ function StatusBadge({ status }) {
             size="small"
             label={meta.label}
             sx={{
+                ...CHIP_BASE_SX,
                 bgcolor: meta.bg,
                 color: meta.color,
-                border: `1px solid ${tokens.line}`,
-                fontWeight: 600,
-                fontSize: 11.5,
-                whiteSpace: 'nowrap',
                 ...(normalized === 'needs_qa' ? qaAttentionSx : {}),
             }}
         />
+    );
+}
+
+function ShootFlagBadge({ value }) {
+    if (typeof value !== 'boolean') {
+        return (
+            <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, fontWeight: 500 }}>
+                —
+            </Typography>
+        );
+    }
+
+    return (
+        <Chip
+            size="small"
+            label={value ? 'Done' : 'Pending'}
+            sx={{
+                ...CHIP_BASE_SX,
+                bgcolor: value ? tokens.surfaceMuted : tokens.coralTint,
+                color: value ? tokens.ink : tokens.coralText,
+            }}
+        />
+    );
+}
+
+function MetaInfoCard({ label, value, monospace = false, children }) {
+    return (
+        <Box
+            sx={{
+                p: 1.5,
+                borderRadius: '8px',
+                bgcolor: tokens.paper,
+                border: `1px solid ${tokens.line}`,
+                minWidth: 0,
+            }}
+        >
+            <Typography sx={{ fontSize: 11, color: tokens.inkSoft, mb: children ? 0.5 : 0.25 }}>
+                {label}
+            </Typography>
+            {children ?? (
+                <Typography
+                    noWrap
+                    sx={{
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        color: tokens.ink,
+                        ...(monospace ? { fontVariantNumeric: 'tabular-nums' } : {}),
+                    }}
+                >
+                    {value || '—'}
+                </Typography>
+            )}
+        </Box>
     );
 }
 
@@ -108,21 +178,27 @@ export default function SocialMediaTrackerPage() {
         return rows.find((row, idx) => getRowKey(row, idx) === selectedRowKey) || null;
     }, [rows, selectedRowKey]);
 
-    const totalColumnCount = 1 + columns.length + 1;
-    const computedMinWidth = 240 + columns.length * 140 + 180;
+    const totalColumnCount = 3 + columns.length + 1;
+    const computedMinWidth =
+        COL_WIDTHS.article +
+        COL_WIDTHS.shoot * 2 +
+        columns.length * COL_WIDTHS.deliverable +
+        COL_WIDTHS.workOrder;
 
-    const closeDetails = () => {
-        setSelectedRowKey(null);
+    const resetTransientDialogState = () => {
         setRejectingKey(null);
         setRejectReason('');
-        setLiveLinkDrafts({});
         setActionError('');
     };
 
+    const closeDetails = () => {
+        setSelectedRowKey(null);
+        setLiveLinkDrafts({});
+        resetTransientDialogState();
+    };
+
     const openDetails = (row, idx) => {
-        setActionError('');
-        setRejectingKey(null);
-        setRejectReason('');
+        resetTransientDialogState();
         setSelectedRowKey(getRowKey(row, idx));
     };
 
@@ -187,6 +263,18 @@ export default function SocialMediaTrackerPage() {
             setActionError(err?.message || 'Could not mark item live.');
         }
     };
+
+    const headerCellSx = {
+        fontSize: 12,
+        fontWeight: 600,
+        color: tokens.ink,
+        borderBottom: `1px solid ${tokens.line}`,
+        py: 1.5,
+        whiteSpace: 'nowrap',
+    };
+
+    const detailsWebShoot = resolveShootValue(detailsRow, 'webShoot', 'step2WebShootReceived');
+    const detailsAiShoot = resolveShootValue(detailsRow, 'aiShoot', 'step3AiShootReceived');
 
     return (
         <Box sx={{ width: '100%' }}>
@@ -294,50 +382,29 @@ export default function SocialMediaTrackerPage() {
                     <Table sx={{ minWidth: computedMinWidth }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell
-                                    sx={{
-                                        minWidth: 240,
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
+                                <TableCell sx={{ ...headerCellSx, minWidth: COL_WIDTHS.article }}>
                                     Article
+                                </TableCell>
+
+                                <TableCell align="center" sx={{ ...headerCellSx, minWidth: COL_WIDTHS.shoot }}>
+                                    Web Shoot
+                                </TableCell>
+
+                                <TableCell align="center" sx={{ ...headerCellSx, minWidth: COL_WIDTHS.shoot }}>
+                                    AI Shoot
                                 </TableCell>
 
                                 {columns.map((col) => (
                                     <TableCell
                                         key={col.key}
                                         align="center"
-                                        sx={{
-                                            minWidth: 140,
-                                            fontSize: 12,
-                                            fontWeight: 600,
-                                            color: tokens.ink,
-                                            borderBottom: `1px solid ${tokens.line}`,
-                                            py: 1.5,
-                                            whiteSpace: 'nowrap',
-                                        }}
+                                        sx={{ ...headerCellSx, minWidth: COL_WIDTHS.deliverable }}
                                     >
                                         {col.label}
                                     </TableCell>
                                 ))}
 
-                                <TableCell
-                                    align="center"
-                                    sx={{
-                                        minWidth: 180,
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
+                                <TableCell align="center" sx={{ ...headerCellSx, minWidth: COL_WIDTHS.workOrder }}>
                                     Work Order
                                 </TableCell>
                             </TableRow>
@@ -378,7 +445,7 @@ export default function SocialMediaTrackerPage() {
                                             },
                                         }}
                                     >
-                                        <TableCell sx={{ minWidth: 240 }}>
+                                        <TableCell sx={{ minWidth: COL_WIDTHS.article }}>
                                             <Typography
                                                 noWrap
                                                 sx={{
@@ -398,13 +465,29 @@ export default function SocialMediaTrackerPage() {
                                             </Typography>
                                         </TableCell>
 
+                                        <TableCell align="center" sx={{ minWidth: COL_WIDTHS.shoot }}>
+                                            <ShootFlagBadge
+                                                value={resolveShootValue(row, 'webShoot', 'step2WebShootReceived')}
+                                            />
+                                        </TableCell>
+
+                                        <TableCell align="center" sx={{ minWidth: COL_WIDTHS.shoot }}>
+                                            <ShootFlagBadge
+                                                value={resolveShootValue(row, 'aiShoot', 'step3AiShootReceived')}
+                                            />
+                                        </TableCell>
+
                                         {columns.map((col) => (
-                                            <TableCell key={col.key} align="center" sx={{ minWidth: 140 }}>
+                                            <TableCell
+                                                key={col.key}
+                                                align="center"
+                                                sx={{ minWidth: COL_WIDTHS.deliverable }}
+                                            >
                                                 <StatusBadge status={row.columns?.[col.key]?.status} />
                                             </TableCell>
                                         ))}
 
-                                        <TableCell align="center" sx={{ minWidth: 180 }}>
+                                        <TableCell align="center" sx={{ minWidth: COL_WIDTHS.workOrder }}>
                                             <Box
                                                 sx={{
                                                     display: 'inline-flex',
@@ -412,19 +495,7 @@ export default function SocialMediaTrackerPage() {
                                                     gap: 1.5,
                                                 }}
                                             >
-                                                <Typography
-                                                    noWrap
-                                                    sx={{
-                                                        width: 110,
-                                                        textAlign: 'left',
-                                                        fontSize: 12.5,
-                                                        fontWeight: 600,
-                                                        color: tokens.ink,
-                                                        fontVariantNumeric: 'tabular-nums',
-                                                    }}
-                                                >
-                                                    {row.workOrderCode || '—'}
-                                                </Typography>
+                                                
 
                                                 <Tooltip title="View details">
                                                     <IconButton
@@ -531,41 +602,14 @@ export default function SocialMediaTrackerPage() {
                             mb: 2,
                         }}
                     >
-                        <Box
-                            sx={{
-                                p: 1.5,
-                                borderRadius: '8px',
-                                bgcolor: tokens.paper,
-                                border: `1px solid ${tokens.line}`,
-                            }}
-                        >
-                            <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Work Order</Typography>
-                            <Typography
-                                sx={{
-                                    fontSize: 13.5,
-                                    fontWeight: 600,
-                                    color: tokens.ink,
-                                    mt: 0.25,
-                                    fontVariantNumeric: 'tabular-nums',
-                                }}
-                            >
-                                {detailsRow?.workOrderCode || '—'}
-                            </Typography>
-                        </Box>
-
-                        <Box
-                            sx={{
-                                p: 1.5,
-                                borderRadius: '8px',
-                                bgcolor: tokens.paper,
-                                border: `1px solid ${tokens.line}`,
-                            }}
-                        >
-                            <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Agency</Typography>
-                            <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink, mt: 0.25 }}>
-                                {detailsRow?.agency?.name || '—'}
-                            </Typography>
-                        </Box>
+                        <MetaInfoCard label="Work Order" value={detailsRow?.workOrderCode} monospace />
+                        <MetaInfoCard label="Agency" value={detailsRow?.agency?.name} />
+                        <MetaInfoCard label="Web Shoot">
+                            <ShootFlagBadge value={detailsWebShoot} />
+                        </MetaInfoCard>
+                        <MetaInfoCard label="AI Shoot">
+                            <ShootFlagBadge value={detailsAiShoot} />
+                        </MetaInfoCard>
                     </Box>
 
                     <Stack spacing={1.5}>
@@ -574,6 +618,7 @@ export default function SocialMediaTrackerPage() {
                             if (!col) return null;
                             const isRejecting = rejectingKey === key;
                             const liveFormatted = formatDateTime(col.liveAt);
+                            const hasQaNote = Boolean(col.qaNote && String(col.qaNote).trim());
 
                             return (
                                 <Paper
@@ -645,11 +690,9 @@ export default function SocialMediaTrackerPage() {
                                                         size="small"
                                                         label="Approved"
                                                         sx={{
+                                                            ...CHIP_BASE_SX,
                                                             bgcolor: tokens.surfaceMuted,
                                                             color: tokens.ink,
-                                                            border: `1px solid ${tokens.line}`,
-                                                            fontWeight: 600,
-                                                            fontSize: 11.5,
                                                         }}
                                                     />
                                                 ) : col.status === 'rejected' ? (
@@ -663,7 +706,7 @@ export default function SocialMediaTrackerPage() {
                                                                 Send back
                                                             </Button>
                                                         </Stack>
-                                                        {col.qaNote && (
+                                                        {hasQaNote && (
                                                             <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
                                                                 “{col.qaNote}”
                                                             </Typography>
