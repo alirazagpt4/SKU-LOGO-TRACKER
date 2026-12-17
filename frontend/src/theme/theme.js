@@ -1,73 +1,85 @@
 // src/theme/theme.js
 import { createTheme, keyframes } from '@mui/material/styles';
 
-// Tokens locked in design-system.md / designs/final/tokens.css (Round 4, Articles UI phase).
+// 60-30-10 palette:
+// 60% Off-white surfaces (#F6F6F4 / #FAFAFA)
+// 30% Grey shades for secondary UI, borders, tints, and muted text
+// 10% Soft charcoal (#232629) for primary actions and high-contrast focus
 export const tokens = {
-    violet: '#7357F6',
-    blue: '#3985F7',
-    coral: '#FF806B',
-    coralText: '#C2491F',
-    mint: '#32BFA1',
-    ink: '#202338',
-    inkSoft: '#5B5F7A',
-    inkFaint: '#9699B3',
-    bg: '#F7F8FC',
-    paper: '#FFFFFF',
-    line: '#E8EAF1',
-    lineStrong: '#D6D9EA',
-    violetTint: '#EFEAFE',
-    blueTint: '#E9F1FE',
-    coralTint: '#FFEBE7',
-    mintTint: '#E4F8F1',
-    mintText: '#0F7A5F',
-    gradient: 'linear-gradient(135deg, #7357F6, #3985F7)',
+    // 10% primary accent (soft charcoal) & controlled semantic shades
+    accent: '#232629',
+    accentHover: '#34383D',
+    charcoal: '#2B2E32',
+    slate: '#4E5358',
+    coral: '#B83A2D',
+    coralText: '#9E2F23',
+    mint: '#2E6F5E',
+    mintText: '#1F5648',
+
+    // Text hierarchy
+    ink: '#232629',
+    inkSoft: '#5C6166',
+    inkFaint: '#8A8F94',
+
+    // 60% & 30% surfaces and borders
+    bg: '#F6F6F4',
+    paper: '#FAFAFA',
+    surfaceMuted: '#EFEFEA',
+    line: '#E2E2DE',
+    lineStrong: '#CFCFC9',
+
+    // Soft tints (grey-first + subtle status tints)
+    accentTint: '#EAEAE6',
+    neutralTint: '#F1F1EE',
+    coralTint: '#F9EAE8',
+    mintTint: '#E9F2EF',
+
+    // Kept for backward compatibility where a gradient string is referenced
+    gradient: 'linear-gradient(135deg, #2D3135, #232629)',
 };
 
-// Shared style for a Button placed on a gradient background (e.g. a
-// PageHeaderBanner action slot) — a gradient button on a gradient
-// background would have no contrast, so these are frosted/white instead.
+// Button placed over dark/photo/banner headers
 export const frostedButtonSx = {
-    bgcolor: 'rgba(255,255,255,.95)',
-    color: tokens.violet,
-    fontWeight: 700,
-    '&:hover': { bgcolor: '#fff' },
+    bgcolor: '#FAFAFA',
+    color: tokens.ink,
+    fontWeight: 600,
+    border: `1px solid ${tokens.lineStrong}`,
+    '&:hover': {
+        bgcolor: tokens.surfaceMuted,
+    },
 };
 
-// Attention-grabbing animation for anything awaiting QA/review action — a
-// continuous glow pulse plus a periodic wiggle burst every few seconds, so
-// it reads as "look here" without shaking constantly. Used wherever a QA
-// status needs the user's attention (Social Media Tracker's "Needs QA"
-// badge, Work Orders' "Pending review" chip).
+// Calm, non-distracting attention indicator for items awaiting review/QA
 export const qaPulse = keyframes`
-  0%, 100% { box-shadow: 0 0 0 0 rgba(57,133,247,.55); }
-  50% { box-shadow: 0 0 0 7px rgba(57,133,247,0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(35, 38, 41, 0.2); }
+  50% { box-shadow: 0 0 0 5px rgba(35, 38, 41, 0); }
 `;
 
 export const qaWiggle = keyframes`
-  0%, 88%, 100% { transform: rotate(0deg); }
-  91% { transform: rotate(-9deg); }
-  94% { transform: rotate(9deg); }
-  97% { transform: rotate(-5deg); }
+  0%, 100% { transform: none; }
 `;
 
 export const qaAttentionSx = {
-    animation: `${qaPulse} 1.8s ease-out infinite, ${qaWiggle} 4s ease-in-out infinite`,
+    animation: `${qaPulse} 2.4s ease-in-out infinite`,
 };
 
 export const theme = createTheme({
     palette: {
         mode: 'light',
         primary: {
-            main: tokens.violet,
-            dark: '#5F42E0',
-            contrastText: '#ffffff',
+            main: tokens.accent,
+            dark: tokens.accentHover,
+            light: '#3E4348',
+            contrastText: '#FAFAFA',
         },
         secondary: {
-            main: tokens.blue,
-            contrastText: '#ffffff',
+            main: tokens.slate,
+            dark: tokens.charcoal,
+            light: '#747A80',
+            contrastText: '#FAFAFA',
         },
         info: {
-            main: tokens.blue,
+            main: tokens.slate,
         },
         success: {
             main: tokens.mint,
@@ -90,17 +102,33 @@ export const theme = createTheme({
         ...tokens,
     },
     typography: {
-        fontFamily: '"Inter", "Roboto", "Helvetica", "Arial", sans-serif',
-        headingFontFamily: '"Inter", "Roboto", "Helvetica", "Arial", sans-serif',
+        fontFamily: '"Poppins", "Inter", "Roboto", "Helvetica", "Arial", sans-serif',
+        headingFontFamily: '"Cormorant Garamond", "Georgia", serif',
+        h1: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 700, letterSpacing: '-0.015em' },
+        h2: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 700, letterSpacing: '-0.01em' },
+        h3: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 600, letterSpacing: '-0.01em' },
+        h4: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 600 },
+        button: { fontFamily: '"Poppins", sans-serif', textTransform: 'none', fontWeight: 500 },
     },
+
     shape: {
         borderRadius: 10,
     },
     components: {
+        MuiCssBaseline: {
+            styleOverrides: {
+                body: {
+                    backgroundColor: tokens.bg,
+                    color: tokens.ink,
+                    fontVariantNumeric: 'tabular-nums',
+                },
+            },
+        },
         MuiDrawer: {
             styleOverrides: {
                 paper: {
                     backgroundColor: tokens.paper,
+                    borderColor: tokens.line,
                 },
             },
         },
@@ -109,6 +137,7 @@ export const theme = createTheme({
                 root: {
                     backgroundColor: tokens.paper,
                     color: tokens.ink,
+                    borderBottom: `1px solid ${tokens.line}`,
                 },
             },
         },
@@ -116,56 +145,61 @@ export const theme = createTheme({
             styleOverrides: {
                 root: {
                     backgroundImage: 'none',
+                    borderColor: tokens.line,
                 },
             },
         },
         MuiDialog: {
             styleOverrides: {
                 paper: {
-                    borderRadius: 16,
+                    backgroundColor: tokens.paper,
+                    borderRadius: 14,
+                    border: `1px solid ${tokens.line}`,
+                },
+            },
+        },
+        MuiOutlinedInput: {
+            styleOverrides: {
+                root: {
+                    backgroundColor: tokens.paper,
+                    '& .MuiOutlinedInput-notchedOutline': {
+                        borderColor: tokens.lineStrong,
+                    },
+                    '&:hover .MuiOutlinedInput-notchedOutline': {
+                        borderColor: tokens.inkSoft,
+                    },
+                    '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
+                        borderColor: tokens.ink,
+                        borderWidth: 1.5,
+                    },
                 },
             },
         },
         MuiButton: {
             styleOverrides: {
                 root: {
-                    transition: 'transform 180ms cubic-bezier(.34,1.56,.64,1), box-shadow 150ms ease-out',
-                    '& .MuiButton-startIcon svg, & .MuiButton-endIcon svg': {
-                        transition: 'transform 220ms cubic-bezier(.34,1.56,.64,1)',
-                    },
-                    '&:hover .MuiButton-startIcon svg, &:hover .MuiButton-endIcon svg': {
-                        transform: 'rotate(18deg) scale(1.2)',
-                    },
+                    borderRadius: 10,
+                    boxShadow: 'none',
+                    transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease',
                     '&:active': {
-                        transform: 'scale(0.96)',
+                        transform: 'scale(0.99)',
                     },
                 },
                 containedPrimary: {
-                    position: 'relative',
-                    overflow: 'hidden',
-                    backgroundImage: tokens.gradient,
-                    boxShadow: `0 8px 20px ${tokens.violet}4D`,
-                    '&::after': {
-                        content: '""',
-                        position: 'absolute',
-                        top: 0,
-                        left: '-60%',
-                        width: '45%',
-                        height: '100%',
-                        background: 'linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent)',
-                        transform: 'skewX(-20deg)',
-                        animation: 'skuBtnShimmer 3s ease-in-out infinite',
-                        pointerEvents: 'none',
-                    },
+                    backgroundColor: tokens.accent,
+                    color: '#FAFAFA',
                     '&:hover': {
-                        backgroundImage: tokens.gradient,
-                        boxShadow: `0 14px 30px ${tokens.violet}80`,
-                        transform: 'translateY(-2px) scale(1.015)',
-                        filter: 'brightness(0.98)',
+                        backgroundColor: tokens.accentHover,
+                        boxShadow: 'none',
                     },
-                    '@keyframes skuBtnShimmer': {
-                        '0%': { left: '-60%' },
-                        '100%': { left: '160%' },
+                },
+                outlined: {
+                    borderColor: tokens.lineStrong,
+                    color: tokens.ink,
+                    backgroundColor: tokens.paper,
+                    '&:hover': {
+                        borderColor: tokens.ink,
+                        backgroundColor: tokens.surfaceMuted,
                     },
                 },
             },
@@ -173,12 +207,11 @@ export const theme = createTheme({
         MuiIconButton: {
             styleOverrides: {
                 root: {
-                    transition: 'transform 220ms cubic-bezier(.34,1.56,.64,1), background-color 150ms ease-out',
+                    color: tokens.inkSoft,
+                    transition: 'background-color 150ms ease, color 150ms ease',
                     '&:hover': {
-                        transform: 'scale(1.18) rotate(8deg)',
-                    },
-                    '&:active': {
-                        transform: 'scale(0.88) rotate(-4deg)',
+                        color: tokens.ink,
+                        backgroundColor: tokens.surfaceMuted,
                     },
                 },
             },

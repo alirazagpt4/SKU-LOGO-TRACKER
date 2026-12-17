@@ -1,417 +1,303 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import {
-    Alert,
     Box,
     Button,
-    Chip,
-    CircularProgress,
     Dialog,
+    DialogActions,
+    DialogContent,
+    DialogTitle,
     IconButton,
-    Stack,
-    Table,
-    TableBody,
-    TableCell,
-    TableContainer,
-    TableHead,
-    TableRow,
     Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
-import { useQuery } from '@tanstack/react-query';
-import { articlesApi } from '../api/articles.api';
-import { useUpdateArticleStep } from '../hooks/useArticles';
+import { useArticles } from '../hooks/useArticles';
 import { tokens } from '../theme/theme';
 
-const STEPS_CONFIG = [
-    {
-        step: 1,
-        title: 'Sample Received',
-        type: 'manual',
-        doneKey: 'step1SampleReceived',
-        atKey: 'step1SampleReceivedAt',
-        payloadKey: 'step1SampleReceived',
-        pendingLabel: 'Sample not received yet',
-    },
-    {
-        step: 2,
-        title: 'Web Shoot Received',
-        type: 'qa_auto',
-        doneKey: 'step2WebShootReceived',
-        atKey: 'step2WebShootReceivedAt',
-        pendingLabel: 'Waiting for Web Shoot QA approval',
-    },
-    {
-        step: 3,
-        title: 'AI Shoot Received',
-        type: 'qa_auto',
-        doneKey: 'step3AiShootReceived',
-        atKey: 'step3AiShootReceivedAt',
-        pendingLabel: 'Waiting for AI Shoot QA approval',
-    },
-    {
-        step: 4,
-        title: 'Sample Returned',
-        type: 'manual',
-        doneKey: 'step4SampleReturned',
-        atKey: 'step4SampleReturnedAt',
-        payloadKey: 'step4SampleReturned',
-        pendingLabel: 'Sample not returned yet',
-    },
-    {
-        step: 5,
-        title: 'Production Received',
-        type: 'manual',
-        doneKey: 'step5ProductionReceived',
-        atKey: 'step5ProductionReceivedAt',
-        payloadKey: 'step5ProductionReceived',
-        pendingLabel: 'Production not received yet',
-    },
-    {
-        step: 6,
-        title: 'Live on Shopify',
-        type: 'manual',
-        doneKey: 'step6LiveOnShopify',
-        atKey: 'step6LiveOnShopifyAt',
-        payloadKey: 'step6LiveOnShopify',
-        pendingLabel: 'Not live on Shopify yet',
-    },
+const SOFT_DARK = '#232629';
+const SOFT_DARK_HOVER = '#34383D';
+
+const STEPS_META = [
+    { key: 'step1SampleReceived', label: 'Sample Received', dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'] },
+    { key: 'step2WebShootReceived', label: 'Web Shoot', dateKeys: ['step2WebShootReceivedAt', 'webShootReceivedAt'] },
+    { key: 'step3AiShootReceived', label: 'AI Shoot', dateKeys: ['step3AiShootReceivedAt', 'aiShootReceivedAt'] },
+    { key: 'step4SampleReturned', label: 'Sample Returned', dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'] },
+    { key: 'step5ProductionReceived', label: 'Production Received', dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'] },
+    { key: 'step6LiveOnShopify', label: 'Live on Website', dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt'] },
 ];
 
-const WORK_ORDER_CATEGORY_LABEL = {
-    web_shoot: 'Web Shoot',
-    social_media: 'Social Media',
-};
-
-function extractArticleDetail(data, fallback) {
-    return data?.article || data?.data || data || fallback || null;
-}
-
-// A work order can carry items for several articles at once, and QA
-// approval happens per item — the WorkOrder's own qaStatus field is never
-// updated once items exist, so it can't be trusted. This derives each work
-// order's real status (and real completion date) from this article's own
-// items within it instead.
-function deriveWorkOrders(article) {
-    const items = [
-        ...(Array.isArray(article?.shootWorkOrderItems) ? article.shootWorkOrderItems : []),
-        ...(Array.isArray(article?.socialWorkOrderItems) ? article.socialWorkOrderItems : []),
-    ];
-
-    const byWorkOrder = new Map();
-    for (const item of items) {
-        const wo = item.workOrder;
-        if (!wo) continue;
-        if (!byWorkOrder.has(wo.id)) byWorkOrder.set(wo.id, { ...wo, items: [] });
-        byWorkOrder.get(wo.id).items.push(item);
+function formatDate(article, keys = []) {
+    for (const k of keys) {
+        const v = article?.[k];
+        if (!v) continue;
+        const d = new Date(v);
+        if (!Number.isNaN(d.getTime())) {
+            return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
+        return String(v);
     }
-
-    return Array.from(byWorkOrder.values())
-        .map((wo) => {
-            const statuses = wo.items.map((i) => i.qaStatus || 'pending');
-            const qaStatus = statuses.some((s) => s === 'rejected')
-                ? 'rejected'
-                : statuses.every((s) => s === 'approved')
-                    ? 'approved'
-                    : 'pending';
-            const approvedTimes = wo.items
-                .filter((i) => i.qaStatus === 'approved' && i.qaApprovedAt)
-                .map((i) => new Date(i.qaApprovedAt).getTime());
-            const qaApprovedAt = approvedTimes.length ? new Date(Math.max(...approvedTimes)).toISOString() : null;
-            return {
-                id: wo.id,
-                workOrderCode: wo.workOrderCode,
-                category: wo.category,
-                createdAt: wo.createdAt,
-                agency: wo.agency,
-                qaStatus,
-                qaApprovedAt,
-            };
-        })
-        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
-}
-
-// Full date + time, never an abbreviated day/time — see design-system.md's
-// non-negotiable rule #1.
-function formatDateTime(value) {
-    if (!value) return null;
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return String(value);
-    const date = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    return `${date} · ${time}`;
-}
-
-// The single next-actionable step: the first not-yet-done *manual* step.
-// Only this step ever gets a "Mark Done" button — one primary action per
-// row, per design-system.md rule #2.
-function getNextActionablePayloadKey(article) {
-    const next = STEPS_CONFIG.find((s) => s.type === 'manual' && !article[s.doneKey]);
-    if (!next) return null;
-    // Live on Shopify is blocked server-side until both shoot steps are
-    // received — don't offer a button here that would just fail; the real
-    // next step is "wait for QA to approve the shoot items" elsewhere.
-    if (next.payloadKey === 'step6LiveOnShopify' && !(article.step2WebShootReceived && article.step3AiShootReceived)) {
-        return null;
-    }
-    return next.payloadKey;
+    return '—';
 }
 
 export default function ArticleDetailDrawer({ articleId, fallbackArticle = null, onClose }) {
-    const [activeStepKey, setActiveStepKey] = useState(null);
-    const [actionError, setActionError] = useState('');
+    const { articles = [] } = useArticles();
+    const open = Boolean(articleId);
 
-    const { data, isLoading, isError, error } = useQuery({
-        queryKey: ['article-detail', articleId],
-        queryFn: () => articlesApi.getById(articleId),
-        enabled: Boolean(articleId),
-    });
+    const article = useMemo(() => {
+        if (!articleId) return null;
+        return articles.find((a) => a.id === articleId) || fallbackArticle;
+    }, [articles, articleId, fallbackArticle]);
 
-    const updateStepMutation = useUpdateArticleStep();
+    const orderCount =
+        article?._count?.workOrders ??
+        (Array.isArray(article?.workOrders) ? article.workOrders.length : 0);
 
-    const article = extractArticleDetail(data, fallbackArticle);
-    const workOrders = article ? deriveWorkOrders(article) : [];
-
-    useEffect(() => {
-        setActionError('');
-        setActiveStepKey(null);
-    }, [articleId]);
-
-    const handleMarkDone = async (stepItem) => {
-        if (!article?.id || stepItem.type !== 'manual' || !stepItem.payloadKey) return;
-        setActionError('');
-        setActiveStepKey(stepItem.payloadKey);
-        try {
-            await updateStepMutation.mutateAsync({
-                id: article.id,
-                payload: { [stepItem.payloadKey]: true },
-            });
-        } catch (err) {
-            setActionError(err?.response?.data?.message || err?.message || 'Failed to update step.');
-        } finally {
-            setActiveStepKey(null);
-        }
-    };
-
-    const completedCount = STEPS_CONFIG.filter((s) => Boolean(article?.[s.doneKey])).length;
-    const overallStatus = article?.overallStatus || 'not_started';
-    const nextActionablePayloadKey = article ? getNextActionablePayloadKey(article) : null;
+    const statusText = article?.step6LiveOnShopify
+        ? 'Live on Website'
+        : article?.overallStatus === 'done'
+          ? 'Completed'
+          : article?.overallStatus === 'pending'
+            ? 'In Progress'
+            : 'Not Started';
 
     return (
         <Dialog
-            open={Boolean(articleId)}
+            open={open}
             onClose={onClose}
             fullWidth
             maxWidth="sm"
-            slotProps={{
-                paper: {
-                    sx: {
-                        overflow: 'hidden',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        maxHeight: '85vh',
-                    },
+            PaperProps={{
+                elevation: 0,
+                sx: {
+                    bgcolor: tokens.paper,
+                    border: `1px solid ${tokens.line}`,
+                    borderRadius: '12px',
+                    overflow: 'hidden',
                 },
             }}
         >
-            <Box
+            {/* Header */}
+            <DialogTitle
                 sx={{
-                    backgroundImage: tokens.gradient,
-                    color: '#fff',
-                    px: 3.5,
-                    py: 3,
-                    position: 'relative',
-                    flexShrink: 0,
+                    px: 3,
+                    py: 2,
+                    borderBottom: `1px solid ${tokens.line}`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 2,
                 }}
             >
+                <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                        noWrap
+                        sx={{
+                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
+                            fontSize: 28,
+                            fontWeight: 700,
+                            lineHeight: 1.15,
+                            color: SOFT_DARK,
+                        }}
+                    >
+                        {article?.skuCode || 'Article'}
+                    </Typography>
+                    <Typography noWrap sx={{ fontSize: 13, color: tokens.inkSoft, mt: 0.25 }}>
+                        {article?.name || 'Article lifecycle breakdown'}
+                    </Typography>
+                </Box>
+
                 <IconButton
-                    onClick={onClose}
                     size="small"
-                    sx={{ position: 'absolute', top: 18, right: 18, color: '#fff', bgcolor: 'rgba(255,255,255,.16)', '&:hover': { bgcolor: 'rgba(255,255,255,.28)' } }}
+                    onClick={onClose}
+                    sx={{
+                        color: tokens.inkSoft,
+                        borderRadius: '8px',
+                        '&:hover': { bgcolor: tokens.surfaceMuted, color: SOFT_DARK },
+                    }}
                 >
                     <CloseIcon fontSize="small" />
                 </IconButton>
-                <Typography variant="h6" sx={{ fontWeight: 800 }}>
-                    {article?.skuCode || 'Article Detail'}
-                </Typography>
-                <Typography variant="body2" sx={{ opacity: 0.85, mb: 1.5 }}>
-                    {article?.name || '-'}
-                </Typography>
-                {article && (
+            </DialogTitle>
+
+            {/* Content */}
+            <DialogContent sx={{ px: 3, py: 2.5 }}>
+                {/* Symmetrical 2x2 Summary Grid */}
+                <Box
+                    sx={{
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                        gap: 1.25,
+                        mb: 2.5,
+                    }}
+                >
                     <Box
                         sx={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 1,
-                            bgcolor: 'rgba(255,255,255,.16)',
-                            borderRadius: '9px',
-                            px: 1.5,
-                            py: 0.75,
-                            fontSize: 13,
-                            fontWeight: 600,
+                            p: 1.5,
+                            borderRadius: '8px',
+                            bgcolor: tokens.bg,
+                            border: `1px solid ${tokens.line}`,
                         }}
                     >
-                        {article.vendor || 'No vendor'} · {completedCount}/6 steps
+                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>SKU Code</Typography>
+                        <Typography
+                            sx={{
+                                fontSize: 13.5,
+                                fontWeight: 600,
+                                color: SOFT_DARK,
+                                mt: 0.25,
+                                fontVariantNumeric: 'tabular-nums',
+                            }}
+                        >
+                            {article?.skuCode || '—'}
+                        </Typography>
                     </Box>
-                )}
-            </Box>
 
-            <Box sx={{ p: 3, overflowY: 'auto', flex: 1 }}>
-                {isLoading && !article ? (
-                    <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-                        <CircularProgress size={28} />
+                    <Box
+                        sx={{
+                            p: 1.5,
+                            borderRadius: '8px',
+                            bgcolor: tokens.bg,
+                            border: `1px solid ${tokens.line}`,
+                        }}
+                    >
+                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Article Name</Typography>
+                        <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: SOFT_DARK, mt: 0.25 }}>
+                            {article?.name || '—'}
+                        </Typography>
                     </Box>
-                ) : isError && !article ? (
-                    <Alert severity="error">
-                        {error?.response?.data?.message || error?.message || 'Failed to load article details.'}
-                    </Alert>
-                ) : !article ? (
-                    <Typography variant="body2" color="text.secondary">
-                        No article selected.
-                    </Typography>
-                ) : (
-                    <Stack spacing={2.5}>
-                        {actionError && (
-                            <Alert severity="error" onClose={() => setActionError('')}>
-                                {actionError}
-                            </Alert>
-                        )}
 
-                        <Box>
-                            <Typography
-                                sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: 'text.secondary', mb: 1.25 }}
+                    <Box
+                        sx={{
+                            p: 1.5,
+                            borderRadius: '8px',
+                            bgcolor: tokens.bg,
+                            border: `1px solid ${tokens.line}`,
+                        }}
+                    >
+                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Current Stage</Typography>
+                        <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: SOFT_DARK, mt: 0.25 }}>
+                            {statusText}
+                        </Typography>
+                    </Box>
+
+                    <Box
+                        sx={{
+                            p: 1.5,
+                            borderRadius: '8px',
+                            bgcolor: tokens.bg,
+                            border: `1px solid ${tokens.line}`,
+                        }}
+                    >
+                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Linked Work Orders</Typography>
+                        <Typography
+                            sx={{
+                                fontSize: 13.5,
+                                fontWeight: 600,
+                                color: SOFT_DARK,
+                                mt: 0.25,
+                                fontVariantNumeric: 'tabular-nums',
+                            }}
+                        >
+                            {orderCount}
+                        </Typography>
+                    </Box>
+                </Box>
+
+                {/* Step-by-Step Rows */}
+                <Typography sx={{ fontSize: 12, fontWeight: 600, color: SOFT_DARK, mb: 1 }}>
+                    Steps & Dates
+                </Typography>
+
+                <Box sx={{ border: `1px solid ${tokens.line}`, borderRadius: '8px', overflow: 'hidden' }}>
+                    {STEPS_META.map((step, idx) => {
+                        const done = Boolean(article?.[step.key]);
+                        const prevDone = idx === 0 ? true : Boolean(article?.[STEPS_META[idx - 1].key]);
+                        const inProgress = !done && prevDone;
+                        const dateLabel = formatDate(article, step.dateKeys);
+                        const isLast = idx === STEPS_META.length - 1;
+
+                        return (
+                            <Box
+                                key={step.key}
+                                sx={{
+                                    px: 2,
+                                    py: 1.15,
+                                    bgcolor: done || inProgress ? tokens.surfaceMuted : tokens.paper,
+                                    borderBottom: isLast ? 'none' : `1px solid ${tokens.line}`,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 2,
+                                }}
                             >
-                                6-Step Lifecycle Pipeline
-                            </Typography>
-
-                            <Stack spacing={1}>
-                                {STEPS_CONFIG.map((item) => {
-                                    const isDone = Boolean(article[item.doneKey]);
-                                    const timestamp = formatDateTime(article[item.atKey]);
-                                    const isManual = item.type === 'manual';
-                                    const isNextActionable = item.payloadKey === nextActionablePayloadKey;
-                                    const isThisRowSaving =
-                                        updateStepMutation.isPending && activeStepKey === item.payloadKey;
-
-                                    return (
-                                        <Box
-                                            key={item.step}
-                                            sx={{
-                                                p: 1.5,
-                                                borderRadius: '10px',
-                                                bgcolor: isNextActionable ? tokens.coralTint : 'background.default',
-                                                border: '1px solid',
-                                                borderColor: isNextActionable ? tokens.coral : 'divider',
-                                                display: 'flex',
-                                                justifyContent: 'space-between',
-                                                alignItems: 'center',
-                                                gap: 1.5,
-                                            }}
-                                        >
-                                            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, minWidth: 0 }}>
-                                                {isDone ? (
-                                                    <CheckCircleIcon sx={{ color: tokens.mint, fontSize: 20, mt: 0.3 }} />
-                                                ) : (
-                                                    <RadioButtonUncheckedIcon color="disabled" fontSize="small" sx={{ mt: 0.3 }} />
-                                                )}
-                                                <Box sx={{ minWidth: 0 }}>
-                                                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                                                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                                                            Step {item.step} — {item.title}
-                                                        </Typography>
-                                                        <Chip
-                                                            size="small"
-                                                            label={isManual ? 'Manual' : 'QA Auto'}
-                                                            variant="outlined"
-                                                            sx={{ height: 20, fontSize: '0.7rem' }}
-                                                        />
-                                                    </Stack>
-                                                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                                                        {isDone
-                                                            ? `Completed · ${timestamp}`
-                                                            : item.payloadKey === 'step6LiveOnShopify' && !(article.step2WebShootReceived && article.step3AiShootReceived)
-                                                                ? 'Blocked: waiting on Web Shoot & AI Shoot QA approval'
-                                                                : item.pendingLabel}
-                                                    </Typography>
-                                                </Box>
-                                            </Box>
-
-                                            <Box sx={{ flexShrink: 0 }}>
-                                                {isDone ? (
-                                                    <Chip size="small" sx={{ bgcolor: tokens.mint, color: '#fff', fontWeight: 700 }} label="Done" />
-                                                ) : isNextActionable ? (
-                                                    <Button
-                                                        size="small"
-                                                        variant="contained"
-                                                        disabled={updateStepMutation.isPending}
-                                                        onClick={() => handleMarkDone(item)}
-                                                    >
-                                                        {isThisRowSaving ? 'Saving...' : 'Mark Done'}
-                                                    </Button>
-                                                ) : isManual ? null : (
-                                                    <Chip size="small" variant="outlined" label="QA Auto" />
-                                                )}
-                                            </Box>
-                                        </Box>
-                                    );
-                                })}
-                            </Stack>
-                        </Box>
-
-                        <Box>
-                            <Typography
-                                sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', textTransform: 'uppercase', color: 'text.secondary', mb: 1 }}
-                            >
-                                Linked Work Orders ({workOrders.length})
-                            </Typography>
-                            {workOrders.length === 0 ? (
-                                <Box sx={{ p: 2, borderRadius: '10px', border: '1px solid', borderColor: 'divider', textAlign: 'center' }}>
-                                    <Typography variant="body2" color="text.secondary">
-                                        No work orders linked to this article.
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
+                                    <Box
+                                        sx={{
+                                            width: 7,
+                                            height: 7,
+                                            borderRadius: '50%',
+                                            flexShrink: 0,
+                                            bgcolor: done ? SOFT_DARK : inProgress ? '#7A7F85' : '#D0D4D9',
+                                        }}
+                                    />
+                                    <Typography
+                                        noWrap
+                                        sx={{
+                                            fontSize: 13,
+                                            fontWeight: done || inProgress ? 600 : 400,
+                                            color: done || inProgress ? SOFT_DARK : tokens.inkSoft,
+                                        }}
+                                    >
+                                        {step.label}
                                     </Typography>
                                 </Box>
-                            ) : (
-                                <Box sx={{ borderRadius: '10px', border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}>
-                                  <TableContainer sx={{ overflowX: 'auto' }}>
-                                    <Table size="small">
-                                        <TableHead>
-                                            <TableRow>
-                                                <TableCell>Work Order #</TableCell>
-                                                <TableCell>Category</TableCell>
-                                                <TableCell>Agency</TableCell>
-                                                <TableCell>Assigned</TableCell>
-                                                <TableCell>Completed</TableCell>
-                                            </TableRow>
-                                        </TableHead>
-                                        <TableBody>
-                                            {workOrders.map((wo) => {
-                                                const qaStatus = wo.qaStatus || wo.qa_status || 'pending';
-                                                const completedLabel =
-                                                    qaStatus === 'approved' && wo.qaApprovedAt
-                                                        ? formatDateTime(wo.qaApprovedAt)
-                                                        : qaStatus === 'rejected'
-                                                            ? 'Rejected'
-                                                            : 'Pending';
-                                                return (
-                                                    <TableRow key={wo.id}>
-                                                        <TableCell sx={{ fontWeight: 700 }}>{wo.workOrderCode || '-'}</TableCell>
-                                                        <TableCell>{WORK_ORDER_CATEGORY_LABEL[wo.category] || wo.category || '-'}</TableCell>
-                                                        <TableCell>{wo.agency?.name || wo.agencyName || '-'}</TableCell>
-                                                        <TableCell>{formatDateTime(wo.createdAt) || '-'}</TableCell>
-                                                        <TableCell>{completedLabel}</TableCell>
-                                                    </TableRow>
-                                                );
-                                            })}
-                                        </TableBody>
-                                    </Table>
-                                  </TableContainer>
+
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                                    <Typography sx={{ fontSize: 11.5, color: tokens.inkSoft }}>
+                                        {done ? 'Done' : inProgress ? 'In progress' : 'Pending'}
+                                    </Typography>
+                                    <Typography
+                                        sx={{
+                                            fontSize: 12,
+                                            fontWeight: 500,
+                                            color: dateLabel !== '—' ? SOFT_DARK : tokens.inkSoft,
+                                            fontVariantNumeric: 'tabular-nums',
+                                            minWidth: 82,
+                                            textAlign: 'right',
+                                        }}
+                                    >
+                                        {dateLabel}
+                                    </Typography>
                                 </Box>
-                            )}
-                        </Box>
-                    </Stack>
-                )}
-            </Box>
+                            </Box>
+                        );
+                    })}
+                </Box>
+            </DialogContent>
+
+            {/* Footer */}
+            <DialogActions
+                sx={{
+                    px: 3,
+                    py: 1.5,
+                    borderTop: `1px solid ${tokens.line}`,
+                }}
+            >
+                <Button
+                    onClick={onClose}
+                    sx={{
+                        bgcolor: SOFT_DARK,
+                        color: '#FAFAFA',
+                        borderRadius: '8px',
+                        px: 2.25,
+                        py: 0.75,
+                        fontSize: 12.5,
+                        fontWeight: 500,
+                        '&:hover': { bgcolor: SOFT_DARK_HOVER },
+                    }}
+                >
+                    Close
+                </Button>
+            </DialogActions>
         </Dialog>
     );
 }

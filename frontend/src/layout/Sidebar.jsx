@@ -24,11 +24,11 @@ const DRAWER_WIDTH = 240;
 const RAIL_WIDTH = 72;
 
 const NAV_ITEMS = [
-    { label: 'Articles', path: '/articles', icon: <Inventory2Icon /> },
-    { label: 'Social Media Tracker', path: '/social-media-tracker', icon: <ShareIcon /> },
-    { label: 'Work Orders', path: '/work-orders', icon: <AssignmentIcon /> },
-    { label: 'Agencies', path: '/agencies', icon: <BusinessIcon /> },
-    { label: 'Content Types', path: '/content-types', icon: <TuneIcon />, adminOnly: true },
+    { label: 'Articles', path: '/articles', icon: <Inventory2Icon fontSize="small" /> },
+    { label: 'Social Media Tracker', path: '/social-media-tracker', icon: <ShareIcon fontSize="small" /> },
+    { label: 'Work Orders', path: '/work-orders', icon: <AssignmentIcon fontSize="small" /> },
+    { label: 'Agencies', path: '/agencies', icon: <BusinessIcon fontSize="small" /> },
+    { label: 'Content Types', path: '/content-types', icon: <TuneIcon fontSize="small" />, adminOnly: true },
 ];
 
 export default function Sidebar({ open, onClose }) {
@@ -39,9 +39,9 @@ export default function Sidebar({ open, onClose }) {
     const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
     const content = (
-        <Box sx={{ height: '100%' }}>
+        <Box sx={{ height: '100%', bgcolor: tokens.paper }}>
             <Toolbar />
-            <List sx={{ px: 1, pt: 1.5 }}>
+            <List sx={{ px: 1.25, pt: 2 }}>
                 {visibleItems.map((item) => (
                     <Tooltip key={item.path} title={!open && !isMobile ? item.label : ''} placement="right">
                         <ListItemButton
@@ -50,35 +50,56 @@ export default function Sidebar({ open, onClose }) {
                             onClick={isMobile ? onClose : undefined}
                             sx={{
                                 borderRadius: 2,
-                                mb: 0.5,
-                                minHeight: 46,
+                                mb: 0.75,
+                                minHeight: 44,
                                 justifyContent: open || isMobile ? 'initial' : 'center',
-                                px: 2,
-                                color: 'rgba(255,255,255,.8)',
-                                transition: 'background-color 150ms ease-out, color 150ms ease-out',
-                                '& .MuiListItemIcon-root': { color: 'rgba(255,255,255,.8)' },
-                                '&:hover': { bgcolor: 'rgba(255,255,255,.14)', color: '#fff' },
-                                '&:hover .MuiListItemIcon-root': { color: '#fff' },
+                                px: 1.75,
+                                color: tokens.inkSoft,
+                                transition: 'background-color 150ms ease, color 150ms ease',
+                                '& .MuiListItemIcon-root': {
+                                    color: tokens.inkSoft,
+                                    transition: 'color 150ms ease',
+                                },
+                                '&:hover': {
+                                    bgcolor: tokens.surfaceMuted,
+                                    color: tokens.ink,
+                                    '& .MuiListItemIcon-root': { color: tokens.ink },
+                                },
                                 '&.active': {
-                                    bgcolor: '#fff',
-                                    color: tokens.violet,
-                                    boxShadow: '0 8px 20px rgba(16,18,30,.2)',
-                                    '& .MuiListItemIcon-root': { color: tokens.violet },
-                                    '&:hover': { bgcolor: '#fff' },
+                                    bgcolor: tokens.accent,
+                                    color: '#FAFAFA',
+                                    '& .MuiListItemIcon-root': { color: '#FAFAFA' },
+                                    '& .MuiListItemText-primary': { color: '#FAFAFA', fontWeight: 600 },
+                                    '&:hover': {
+                                        bgcolor: tokens.accentHover,
+                                        color: '#FAFAFA',
+                                        '& .MuiListItemIcon-root': { color: '#FAFAFA' },
+                                    },
                                 },
                             }}
                         >
                             <ListItemIcon
                                 sx={{
                                     minWidth: 0,
-                                    mr: open || isMobile ? 2 : 'auto',
+                                    mr: open || isMobile ? 1.75 : 'auto',
                                     justifyContent: 'center',
                                 }}
                             >
                                 {item.icon}
                             </ListItemIcon>
                             {(open || isMobile) && (
-                                <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontWeight: 600, fontSize: 14 } } }} />
+                                <ListItemText
+                                    primary={item.label}
+                                    slotProps={{
+                                        primary: {
+                                            sx: {
+                                                fontWeight: 500,
+                                                fontSize: 13.5,
+                                                lineHeight: 1.3,
+                                            },
+                                        },
+                                    }}
+                                />
                             )}
                         </ListItemButton>
                     </Tooltip>
@@ -94,7 +115,14 @@ export default function Sidebar({ open, onClose }) {
                 open={open}
                 onClose={onClose}
                 ModalProps={{ keepMounted: true }}
-                sx={{ '& .MuiDrawer-paper': { width: DRAWER_WIDTH, boxSizing: 'border-box', backgroundImage: tokens.gradient } }}
+                sx={{
+                    '& .MuiDrawer-paper': {
+                        width: DRAWER_WIDTH,
+                        boxSizing: 'border-box',
+                        bgcolor: tokens.paper,
+                        borderRight: `1px solid ${tokens.line}`,
+                    },
+                }}
             >
                 {content}
             </Drawer>
@@ -115,9 +143,9 @@ export default function Sidebar({ open, onClose }) {
                 '& .MuiDrawer-paper': {
                     width,
                     overflowX: 'hidden',
-                    border: 'none',
-                    backgroundImage: tokens.gradient,
-                    boxShadow: '4px 0 24px rgba(32,35,56,.1)',
+                    bgcolor: tokens.paper,
+                    borderRight: `1px solid ${tokens.line}`,
+                    boxShadow: 'none',
                     transition: theme.transitions.create('width', {
                         easing: theme.transitions.easing.sharp,
                         duration: theme.transitions.duration.enteringScreen,

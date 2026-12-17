@@ -1,26 +1,35 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
     Alert,
     Box,
     Button,
-    Chip,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
-    Link,
+    IconButton,
+    InputAdornment,
+    Paper,
+    Stack,
     Table,
     TableBody,
     TableCell,
     TableContainer,
     TableHead,
+    TablePagination,
     TableRow,
     TextField,
+    Tooltip,
     Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import RestartAltIcon from '@mui/icons-material/RestartAlt';
+import SearchIcon from '@mui/icons-material/Search';
 import { useAuth } from '../context/AuthContext';
-import { tokens, frostedButtonSx } from '../theme/theme';
+import { tokens } from '../theme/theme';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useContentTypes, useCreateContentType, useUpdateContentType } from '../hooks/useWorkOrders';
 
@@ -35,25 +44,93 @@ function slugify(label) {
 }
 
 function formatDate(value) {
-    if (!value) return '-';
-    return new Date(value).toLocaleDateString();
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function ActiveTickToggle({ isActive, isRowPending, onClick }) {
+    return (
+        <Tooltip disableInteractive title={isActive ? 'Active' : 'Inactive'} placement="top">
+            <IconButton
+                size="small"
+                type="button"
+                disabled={isRowPending}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onClick();
+                }}
+                aria-label={isActive ? 'Active status, click to set inactive' : 'Inactive status, click to set active'}
+                sx={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: '50%',
+                    bgcolor: isActive ? tokens.accent : tokens.surfaceMuted,
+                    color: isActive ? '#FAFAFA' : tokens.inkSoft,
+                    border: `1px solid ${isActive ? tokens.accent : tokens.lineStrong}`,
+                    transition:
+                        'background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 160ms ease',
+                    '&:hover': {
+                        bgcolor: isActive ? tokens.accentHover : tokens.neutralTint,
+                        color: isActive ? '#FAFAFA' : tokens.ink,
+                        transform: 'scale(1.06)',
+                    },
+                    '&:active': {
+                        transform: 'scale(0.94)',
+                    },
+                    '&.Mui-disabled': {
+                        opacity: isRowPending ? 0.5 : isActive ? 0.85 : 0.65,
+                        bgcolor: isActive ? tokens.accent : tokens.surfaceMuted,
+                        color: isActive ? '#FAFAFA' : tokens.inkSoft,
+                    },
+                }}
+            >
+                {isActive ? (
+                    <CheckIcon sx={{ fontSize: 15, strokeWidth: 2.5 }} />
+                ) : (
+                    <CloseIcon sx={{ fontSize: 15, strokeWidth: 2.5 }} />
+                )}
+            </IconButton>
+        </Tooltip>
+    );
 }
 
 export default function ContentTypesPage() {
     const { isAdmin } = useAuth();
-    const { contentTypes, isLoading, isError, error } = useContentTypes({ includeInactive: true });
+    const { contentTypes = [], isLoading, isError, error } = useContentTypes({ includeInactive: true });
     const createMutation = useCreateContentType();
     const updateMutation = useUpdateContentType();
 
+    const [search, setSearch] = useState('');
+    const [page, setPage] = useState(0);
+    const [rowsPerPage, setRowsPerPage] = useState(10);
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
-    const [deactivatingType, setDeactivatingType] = useState(null);
+    const [togglingId, setTogglingId] = useState(null);
+
+    const filteredTypes = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        if (!q) return contentTypes;
+        return contentTypes.filter((ct) =>
+            [ct.label, ct.key, ct.description]
+                .filter(Boolean)
+                .some((v) => String(v).toLowerCase().includes(q)),
+        );
+    }, [contentTypes, search]);
+
+    const paginatedTypes = useMemo(
+        () => filteredTypes.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
+        [filteredTypes, page, rowsPerPage],
+    );
 
     if (!isAdmin) {
         return (
-            <Box sx={{ p: 4 }}>
-                <Alert severity="warning">Content Type Management is only available to admins.</Alert>
+            <Box sx={{ width: '100%' }}>
+                <Alert severity="warning" sx={{ borderRadius: '10px' }}>
+                    Content Type Management is only available to admins.
+                </Alert>
             </Box>
         );
     }
@@ -97,29 +174,43 @@ export default function ContentTypesPage() {
         setDialogOpen(false);
     };
 
-    const confirmDeactivate = async () => {
-        if (!deactivatingType) return;
-        await updateMutation.mutateAsync({ id: deactivatingType.id, payload: { active: false } });
-        setDeactivatingType(null);
-    };
-
-    const handleReactivate = (ct) => {
-        updateMutation.mutate({ id: ct.id, payload: { active: true } });
+    const handleToggleActive = async (ct) => {
+        if (!ct?.id || togglingId) return;
+        const nextActive = !Boolean(ct.active);
+        setTogglingId(ct.id);
+        try {
+            await updateMutation.mutateAsync({
+                id: ct.id,
+                payload: { active: nextActive },
+            });
+        } finally {
+            setTogglingId(null);
+        }
     };
 
     const activeError = createMutation.error || updateMutation.error;
 
     return (
-        <Box sx={{ bgcolor: 'background.default', px: { xs: 2, md: 4 }, py: 4, minHeight: '100%' }}>
+        <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
-                eyebrow="SKU Tracker / Content Types"
                 title="Content Type Management"
+                subtitle="Manage deliverable content types and active availability."
                 action={
                     <Button
                         variant="contained"
-                        startIcon={<AddIcon />}
+                        startIcon={<AddIcon fontSize="small" />}
                         onClick={openAddDialog}
-                        sx={{ height: 46, minWidth: 180, ...frostedButtonSx }}
+                        sx={{
+                            bgcolor: tokens.accent,
+                            color: '#FAFAFA',
+                            borderRadius: '8px',
+                            px: 2.2,
+                            py: 0.95,
+                            fontSize: 13,
+                            fontWeight: 500,
+                            boxShadow: 'none',
+                            '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
+                        }}
                     >
                         Add Content Type
                     </Button>
@@ -127,140 +218,307 @@ export default function ContentTypesPage() {
             />
 
             {isError && (
-                <Alert severity="error" sx={{ mb: 2 }}>
+                <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
                     {error?.message || 'Could not load content types.'}
                 </Alert>
             )}
 
-            <Box
+            {/* Symmetrical Search Card */}
+            <Paper
+                elevation={0}
                 sx={{
-                    bgcolor: 'background.paper',
-                    borderRadius: '12px',
-                    border: '1px solid',
-                    borderColor: 'divider',
+                    bgcolor: tokens.paper,
+                    border: `1px solid ${tokens.line}`,
+                    borderRadius: '10px',
+                    p: 1.5,
+                    mb: 2,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 1.5,
+                    flexWrap: 'wrap',
+                }}
+            >
+                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, pl: 1 }}>
+                    Showing{' '}
+                    <Box
+                        component="span"
+                        sx={{ fontWeight: 600, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}
+                    >
+                        {filteredTypes.length}
+                    </Box>{' '}
+                    content types
+                </Typography>
+
+                <Stack direction="row" spacing={1} alignItems="center">
+                    <TextField
+                        size="small"
+                        value={search}
+                        onChange={(e) => {
+                            setSearch(e.target.value);
+                            setPage(0);
+                        }}
+                        placeholder="Search content type..."
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
+                                </InputAdornment>
+                            ),
+                        }}
+                        sx={{
+                            minWidth: { xs: '100%', sm: 250 },
+                            '& .MuiOutlinedInput-root': {
+                                bgcolor: tokens.bg,
+                                borderRadius: '8px',
+                                fontSize: 13,
+                                '& fieldset': { borderColor: tokens.line },
+                                '&:hover fieldset': { borderColor: tokens.inkSoft },
+                                '&.Mui-focused fieldset': { borderColor: tokens.accent },
+                            },
+                        }}
+                    />
+                    {search && (
+                        <Tooltip disableInteractive title="Clear search">
+                            <IconButton
+                                size="small"
+                                onClick={() => {
+                                    setSearch('');
+                                    setPage(0);
+                                }}
+                                sx={{
+                                    border: `1px solid ${tokens.line}`,
+                                    borderRadius: '8px',
+                                    color: tokens.inkSoft,
+                                    '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
+                                }}
+                            >
+                                <RestartAltIcon fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
+                    )}
+                </Stack>
+            </Paper>
+
+            {/* Fixed-Column Table Symmetry */}
+            <Paper
+                elevation={0}
+                sx={{
+                    bgcolor: tokens.paper,
+                    border: `1px solid ${tokens.line}`,
+                    borderRadius: '10px',
                     overflow: 'hidden',
                 }}
             >
-                <TableContainer sx={{ overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 640 }}>
+                <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
+                    <Table sx={{ minWidth: 640, tableLayout: 'fixed' }}>
                         <TableHead>
-                            <TableRow sx={{ bgcolor: 'background.default', height: 55 }}>
-                                {['#', 'Content Type', 'Status', 'Created Date', 'Actions'].map((label, i) => (
-                                    <TableCell
-                                        key={label}
-                                        align={i === 0 ? 'center' : 'left'}
-                                        sx={{
-                                            textTransform: 'uppercase',
-                                            color: 'text.secondary',
-                                            fontWeight: 700,
-                                            fontSize: 11,
-                                            letterSpacing: '.07em',
-                                            border: 'none',
-                                        }}
-                                    >
-                                        {label}
-                                    </TableCell>
-                                ))}
+                            <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
+                                <TableCell
+                                    align="left"
+                                    sx={{
+                                        width: '44%',
+                                        textAlign: 'left',
+                                        px: 2,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
+                                    Content Type
+                                </TableCell>
+                                <TableCell
+                                    align="center"
+                                    sx={{
+                                        width: '28%',
+                                        textAlign: 'center',
+                                        px: 2,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
+                                    Created Date
+                                </TableCell>
+                                <TableCell
+                                    align="center"
+                                    sx={{
+                                        width: '28%',
+                                        textAlign: 'center',
+                                        px: 2,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
+                                    Actions
+                                </TableCell>
                             </TableRow>
                         </TableHead>
+
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={5} align="center" sx={{ py: 5, border: 'none' }}>
-                                        <Typography variant="body2" color="text.secondary">
-                                            Loading content types...
-                                        </Typography>
+                                    <TableCell colSpan={3} align="center" sx={{ textAlign: 'center', py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                        Loading content types...
                                     </TableCell>
                                 </TableRow>
-                            ) : contentTypes.length === 0 ? (
+                            ) : paginatedTypes.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={5} align="center" sx={{ py: 5, border: 'none' }}>
-                                        <Typography variant="body2" color="text.secondary">
-                                            No content types yet.
-                                        </Typography>
+                                    <TableCell colSpan={3} align="center" sx={{ textAlign: 'center', py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                        No content types yet.
                                     </TableCell>
                                 </TableRow>
                             ) : (
-                                contentTypes.map((ct, idx) => (
-                                    <TableRow
-                                        key={ct.id}
-                                        sx={{
-                                            height: 72,
-                                            '& td': { borderBottom: '1px solid', borderColor: 'divider' },
-                                            '&:last-of-type td': { borderBottom: 'none' },
-                                        }}
-                                    >
-                                        <TableCell align="center" sx={{ color: 'text.primary' }}>
-                                            {idx + 1}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Typography variant="body2" color="text.primary" sx={{ fontWeight: 700 }}>
-                                                {ct.label}
-                                            </Typography>
-                                            {ct.description && (
-                                                <Typography variant="caption" color="text.secondary">
-                                                    {ct.description}
+                                paginatedTypes.map((ct) => {
+                                    const isActive = Boolean(ct.active);
+
+                                    return (
+                                        <TableRow
+                                            key={ct.id}
+                                            hover
+                                            sx={{
+                                                '&:hover': { bgcolor: tokens.bg },
+                                                '& td': {
+                                                    borderBottom: `1px solid ${tokens.line}`,
+                                                    verticalAlign: 'middle',
+                                                    px: 2,
+                                                    py: 1.5,
+                                                },
+                                            }}
+                                        >
+                                            <TableCell align="left" sx={{ textAlign: 'left' }}>
+                                                <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>
+                                                    {ct.label}
                                                 </Typography>
-                                            )}
-                                        </TableCell>
-                                        <TableCell>
-                                            <Chip
-                                                size="small"
-                                                label={ct.active ? 'Active' : 'Inactive'}
-                                                sx={{
-                                                    bgcolor: ct.active ? tokens.mintTint : tokens.line,
-                                                    color: ct.active ? tokens.mintText : tokens.inkFaint,
-                                                    fontWeight: 700,
-                                                }}
-                                            />
-                                        </TableCell>
-                                        <TableCell sx={{ color: 'text.secondary' }}>{formatDate(ct.createdAt)}</TableCell>
-                                        <TableCell>
-                                            <Link
-                                                component="button"
-                                                type="button"
-                                                underline="hover"
-                                                onClick={() => openEditDialog(ct)}
-                                                sx={{ color: 'primary.main', fontWeight: 700, mr: 2 }}
-                                            >
-                                                Edit
-                                            </Link>
-                                            {ct.active ? (
-                                                <Link
-                                                    component="button"
-                                                    type="button"
-                                                    underline="hover"
-                                                    onClick={() => setDeactivatingType(ct)}
-                                                    sx={{ color: 'error.main', fontWeight: 700 }}
+                                                {ct.description && (
+                                                    <Typography noWrap sx={{ fontSize: 12, color: tokens.inkSoft, mt: 0.2 }}>
+                                                        {ct.description}
+                                                    </Typography>
+                                                )}
+                                            </TableCell>
+
+                                            <TableCell align="center" sx={{ textAlign: 'center' }}>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 12.5,
+                                                        color: tokens.inkSoft,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
                                                 >
-                                                    Deactivate
-                                                </Link>
-                                            ) : (
-                                                <Link
-                                                    component="button"
-                                                    type="button"
-                                                    underline="hover"
-                                                    onClick={() => handleReactivate(ct)}
-                                                    sx={{ color: tokens.mintText, fontWeight: 700 }}
+                                                    {formatDate(ct.createdAt)}
+                                                </Typography>
+                                            </TableCell>
+
+                                            <TableCell align="center" sx={{ textAlign: 'center' }}>
+                                                <Box
+                                                    sx={{
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: 1.25,
+                                                        width: '100%',
+                                                    }}
                                                 >
-                                                    Activate
-                                                </Link>
-                                            )}
-                                        </TableCell>
-                                    </TableRow>
-                                ))
+                                                    <Tooltip disableInteractive title="Edit content type" placement="top">
+                                                        <IconButton
+                                                            size="small"
+                                                            type="button"
+                                                            onClick={() => openEditDialog(ct)}
+                                                            aria-label="Edit content type"
+                                                            sx={{
+                                                                width: 28,
+                                                                height: 28,
+                                                                borderRadius: '8px',
+                                                                border: `1px solid ${tokens.line}`,
+                                                                bgcolor: tokens.paper,
+                                                                color: tokens.ink,
+                                                                '&:hover': {
+                                                                    bgcolor: tokens.accent,
+                                                                    borderColor: tokens.accent,
+                                                                    color: '#FAFAFA',
+                                                                },
+                                                            }}
+                                                        >
+                                                            <EditOutlinedIcon sx={{ fontSize: 15 }} />
+                                                        </IconButton>
+                                                    </Tooltip>
+
+                                                    <ActiveTickToggle
+                                                        isActive={isActive}
+                                                        isRowPending={togglingId === ct.id}
+                                                        onClick={() => handleToggleActive(ct)}
+                                                    />
+                                                </Box>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
                             )}
                         </TableBody>
                     </Table>
-                </TableContainer>
-            </Box>
 
-            <Dialog open={dialogOpen} onClose={closeDialog} fullWidth maxWidth="xs">
+
+                </TableContainer>
+
+                <TablePagination
+                    component="div"
+                    count={filteredTypes.length}
+                    page={page}
+                    onPageChange={(_, nextPage) => setPage(nextPage)}
+                    rowsPerPage={rowsPerPage}
+                    onRowsPerPageChange={(e) => {
+                        setRowsPerPage(parseInt(e.target.value, 10));
+                        setPage(0);
+                    }}
+                    rowsPerPageOptions={[5, 10, 25]}
+                    sx={{
+                        borderTop: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.paper,
+                        color: tokens.inkSoft,
+                        fontSize: 12.5,
+                    }}
+                />
+            </Paper>
+
+            <Dialog
+                open={dialogOpen}
+                onClose={closeDialog}
+                fullWidth
+                maxWidth="xs"
+                PaperProps={{
+                    elevation: 0,
+                    sx: {
+                        bgcolor: tokens.paper,
+                        border: `1px solid ${tokens.line}`,
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                    },
+                }}
+            >
                 <Box component="form" onSubmit={handleSubmit}>
-                    <DialogTitle sx={{ fontWeight: 600 }}>
+                    <DialogTitle
+                        sx={{
+                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
+                            fontSize: 26,
+                            fontWeight: 700,
+                            color: tokens.ink,
+                            borderBottom: `1px solid ${tokens.line}`,
+                        }}
+                    >
                         {editingId ? 'Edit Content Type' : 'Add Content Type'}
                     </DialogTitle>
-                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 2.5 }}>
                         {activeError && (
                             <Alert severity="error">{activeError.message || 'Could not save content type.'}</Alert>
                         )}
@@ -282,10 +540,11 @@ export default function ContentTypesPage() {
                             onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
                         />
                     </DialogContent>
-                    <DialogActions sx={{ px: 3, pb: 2 }}>
+                    <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
                         <Button
                             onClick={closeDialog}
                             disabled={createMutation.isPending || updateMutation.isPending}
+                            sx={{ color: tokens.inkSoft }}
                         >
                             Cancel
                         </Button>
@@ -293,34 +552,16 @@ export default function ContentTypesPage() {
                             type="submit"
                             variant="contained"
                             disabled={createMutation.isPending || updateMutation.isPending}
+                            sx={{
+                                bgcolor: tokens.accent,
+                                color: '#FAFAFA',
+                                '&:hover': { bgcolor: tokens.accentHover },
+                            }}
                         >
                             {createMutation.isPending || updateMutation.isPending ? 'Saving...' : 'Save'}
                         </Button>
                     </DialogActions>
                 </Box>
-            </Dialog>
-
-            <Dialog open={Boolean(deactivatingType)} onClose={() => setDeactivatingType(null)} fullWidth maxWidth="xs">
-                <DialogTitle sx={{ fontWeight: 600 }}>Deactivate Content Type</DialogTitle>
-                <DialogContent>
-                    <Typography variant="body2">
-                        Deactivate &ldquo;{deactivatingType?.label}&rdquo;? It will be hidden from new Work Order
-                        creation, but existing records that already use it will be preserved and remain visible.
-                    </Typography>
-                </DialogContent>
-                <DialogActions sx={{ px: 3, pb: 2 }}>
-                    <Button onClick={() => setDeactivatingType(null)} disabled={updateMutation.isPending}>
-                        Cancel
-                    </Button>
-                    <Button
-                        variant="contained"
-                        color="error"
-                        disabled={updateMutation.isPending}
-                        onClick={confirmDeactivate}
-                    >
-                        Deactivate
-                    </Button>
-                </DialogActions>
             </Dialog>
         </Box>
     );

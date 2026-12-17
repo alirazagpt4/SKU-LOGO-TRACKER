@@ -3,88 +3,86 @@ import {
     Alert,
     Box,
     Button,
-    Chip,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
     IconButton,
+    InputAdornment,
+    Paper,
     Stack,
+    Table,
+    TableBody,
+    TableCell,
+    TableContainer,
+    TableHead,
+    TablePagination,
+    TableRow,
     TextField,
     Tooltip,
     Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import VisibilityIcon from '@mui/icons-material/Visibility';
+import SearchIcon from '@mui/icons-material/Search';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import { keyframes } from '@mui/material/styles';
-import FilterBar from '../components/FilterBar';
-import DataTable from '../components/DataTable';
 import ArticleDetailDrawer from '../components/ArticleDetailDrawer';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useArticles, useCreateArticle } from '../hooks/useArticles';
-import { tokens, frostedButtonSx } from '../theme/theme';
+import { tokens } from '../theme/theme';
 
-const INITIAL_FILTERS = {
-    overallStatus: 'all',
-};
+const FILTER_TABS = [
+    { key: 'all', label: 'All' },
+    { key: 'live_on_website', label: 'Live on website' },
+    { key: 'web_shoot_in_progress', label: 'Web shoot in progress' },
+    { key: 'sample_received', label: 'Sample Received' },
+];
 
 const INITIAL_FORM = {
     skuCode: '',
     name: '',
 };
 
-// Same 6 steps as ArticleDetailDrawer's STEPS_CONFIG — kept as a flat key list
-// here since the table only needs done/not-done per step, not the full config.
-const STEP_KEYS = [
+const ARTICLE_STEPS = [
+    {
+        key: 'step1SampleReceived',
+        label: 'Sample Received',
+        dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
+    },
+    {
+        key: 'step2WebShootReceived',
+        label: 'Web Shoot',
+        dateKeys: ['step2WebShootReceivedAt', 'webShootReceivedAt', 'step2Date'],
+    },
+    {
+        key: 'step3AiShootReceived',
+        label: 'AI Shoot',
+        dateKeys: ['step3AiShootReceivedAt', 'aiShootReceivedAt', 'step3Date'],
+    },
+    {
+        key: 'step4SampleReturned',
+        label: 'Sample Returned',
+        dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
+    },
+    {
+        key: 'step5ProductionReceived',
+        label: 'Production Received',
+        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'],
+    },
+    {
+        key: 'step6LiveOnShopify',
+        label: 'Live on Website',
+        dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'],
+    },
+];
+
+const MANUAL_STEP_KEYS = [
     'step1SampleReceived',
-    'step2WebShootReceived',
-    'step3AiShootReceived',
     'step4SampleReturned',
     'step5ProductionReceived',
     'step6LiveOnShopify',
 ];
-
-const STATUS_CHIP_SX = {
-    done: { bgcolor: tokens.mint, color: '#fff' },
-    pending: { bgcolor: tokens.coral, color: '#fff' },
-    not_started: { bgcolor: tokens.line, color: tokens.inkFaint },
-};
-
-function StatusChip({ status }) {
-    const s = status || 'not_started';
-    const sx = STATUS_CHIP_SX[s] || STATUS_CHIP_SX.not_started;
-    return (
-        <Chip
-            size="small"
-            label={s === 'not_started' ? 'Not started' : s}
-            sx={{ ...sx, fontWeight: 700, textTransform: 'capitalize' }}
-        />
-    );
-}
-
-function PipelineSegments({ article }) {
-    return (
-        <Stack direction="row" spacing={0.5}>
-            {STEP_KEYS.map((key) => {
-                const done = Boolean(article[key]);
-                return (
-                    <Box
-                        key={key}
-                        sx={{
-                            width: 13,
-                            height: 13,
-                            borderRadius: '4px',
-                            flexShrink: 0,
-                            ...(done
-                                ? { backgroundImage: tokens.gradient }
-                                : { border: '1.5px solid', borderColor: tokens.lineStrong }),
-                        }}
-                    />
-                );
-            })}
-        </Stack>
-    );
-}
 
 const ping = keyframes`
   0% { transform: scale(.6); opacity: .9; }
@@ -96,43 +94,97 @@ const blink = keyframes`
   50% { opacity: .15; }
 `;
 
+function formatStepDate(article, dateKeys = []) {
+    for (const k of dateKeys) {
+        const val = article?.[k];
+        if (!val) continue;
+        const d = new Date(val);
+        if (!Number.isNaN(d.getTime())) {
+            return d.toLocaleDateString('en-GB', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+            });
+        }
+        return String(val);
+    }
+    return null;
+}
+
+function getStepDetails(article) {
+    return ARTICLE_STEPS.map((st, idx) => {
+        const done = Boolean(article[st.key]);
+        const prevDone = idx === 0 ? true : Boolean(article[ARTICLE_STEPS[idx - 1].key]);
+        const inProgress = !done && prevDone;
+        const statusLabel = done ? 'Completed' : inProgress ? 'In progress' : 'Pending';
+        const date = formatStepDate(article, st.dateKeys);
+
+        return {
+            key: st.key,
+            label: st.label,
+            done,
+            inProgress,
+            statusLabel,
+            date,
+        };
+    });
+}
+
+function matchesFilter(article, filterKey) {
+    if (filterKey === 'all') return true;
+
+    const isLive =
+        Boolean(article.step6LiveOnShopify) ||
+        String(article.overallStatus || '').toLowerCase() === 'done';
+
+    const isWebShootInProgress =
+        !article.step2WebShootReceived &&
+        Boolean(article.step1SampleReceived) &&
+        !isLive;
+
+    const isSampleReceived = Boolean(article.step1SampleReceived);
+
+    if (filterKey === 'live_on_website') return isLive;
+    if (filterKey === 'web_shoot_in_progress') return isWebShootInProgress;
+    if (filterKey === 'sample_received') return isSampleReceived;
+
+    return true;
+}
+
 function hasNextActionableStep(article) {
-    // Mirrors ArticleDetailDrawer's rule: the next actionable step is the first
-    // not-yet-done *manual* step (QA-auto steps never block on a person).
-    const manualKeys = ['step1SampleReceived', 'step4SampleReturned', 'step5ProductionReceived', 'step6LiveOnShopify'];
-    return manualKeys.some((key) => !article[key]);
+    return MANUAL_STEP_KEYS.some((key) => !article[key]);
 }
 
 function NeedsAction({ article }) {
     if (article.overallStatus === 'done' || !hasNextActionableStep(article)) return null;
     return (
-        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, mb: 0.5 }}>
+        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, mb: 0.4 }}>
             <Box
                 sx={{
                     width: 6,
                     height: 6,
                     borderRadius: '50%',
-                    bgcolor: tokens.coral,
+                    bgcolor: tokens.ink,
                     position: 'relative',
                     flexShrink: 0,
-                    animation: `${blink} 1.1s ease-in-out infinite`,
+                    animation: `${blink} 1.2s ease-in-out infinite`,
                     '&::after': {
                         content: '""',
                         position: 'absolute',
-                        inset: -4,
+                        inset: -3,
                         borderRadius: '50%',
-                        border: `1.5px solid ${tokens.coral}`,
+                        border: `1px solid ${tokens.ink}`,
                         animation: `${ping} 1.8s cubic-bezier(.2,.7,.2,1) infinite`,
                     },
                 }}
             />
             <Typography
                 sx={{
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    letterSpacing: '.04em',
+                    fontSize: 10,
+                    fontWeight: 600,
+                    letterSpacing: '0.06em',
                     textTransform: 'uppercase',
-                    color: tokens.coralText,
+                    color: tokens.inkSoft,
                 }}
             >
                 Needs action
@@ -143,7 +195,7 @@ function NeedsAction({ article }) {
 
 export default function ArticlesPage() {
     const [search, setSearch] = useState('');
-    const [filters, setFilters] = useState(INITIAL_FILTERS);
+    const [activeFilter, setActiveFilter] = useState('all');
     const [page, setPage] = useState(0);
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [openCreate, setOpenCreate] = useState(false);
@@ -153,94 +205,37 @@ export default function ArticlesPage() {
     const queryParams = useMemo(() => {
         const p = {};
         if (search.trim()) p.q = search.trim();
-        if (filters.overallStatus !== 'all') p.overallStatus = filters.overallStatus;
         return p;
-    }, [search, filters]);
+    }, [search]);
 
     const { articles, isLoading, isError, error } = useArticles(queryParams);
     const createMutation = useCreateArticle();
 
-    // Done articles sink to the bottom, unfinished ones stay on top — a
-    // stable sort (ties keep the API's original order), so this only moves
-    // a row when it actually finishes, not on every unrelated re-render.
-    const sortedArticles = useMemo(
-        () => [...articles].sort((a, b) => (a.overallStatus === 'done' ? 1 : 0) - (b.overallStatus === 'done' ? 1 : 0)),
-        [articles],
-    );
+    const filteredArticles = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        const list = articles.filter((a) => {
+            if (!matchesFilter(a, activeFilter)) return false;
+            if (!q) return true;
+            const sku = String(a.skuCode || '').toLowerCase();
+            const name = String(a.name || '').toLowerCase();
+            return sku.includes(q) || name.includes(q);
+        });
 
-    const statusCounts = useMemo(() => {
-        const counts = { done: 0, pending: 0, not_started: 0 };
-        for (const a of articles) {
-            const s = a.overallStatus || 'not_started';
-            if (counts[s] != null) counts[s] += 1;
-        }
-        return counts;
-    }, [articles]);
+        return [...list].sort(
+            (a, b) => (a.overallStatus === 'done' ? 1 : 0) - (b.overallStatus === 'done' ? 1 : 0)
+        );
+    }, [articles, activeFilter, search]);
 
-    const statDefs = [
-        { key: 'all', label: 'All articles', value: articles.length, color: 'text.primary' },
-        { key: 'done', label: 'Done', value: statusCounts.done, color: tokens.mint },
-        { key: 'pending', label: 'Pending', value: statusCounts.pending, color: tokens.coral },
-        { key: 'not_started', label: 'Not started', value: statusCounts.not_started, color: tokens.inkFaint },
-    ];
+    const paginatedArticles = useMemo(() => {
+        const start = page * rowsPerPage;
+        return filteredArticles.slice(start, start + rowsPerPage);
+    }, [filteredArticles, page, rowsPerPage]);
 
-    const columns = useMemo(
-        () => [
-            {
-                id: 'skuCode',
-                label: 'SKU',
-                render: (row) => (
-                    <Box>
-                        <NeedsAction article={row} />
-                        <Typography variant="body2" noWrap sx={{ fontWeight: 700 }}>
-                            {row.skuCode}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
-                            {row.name}
-                        </Typography>
-                    </Box>
-                ),
-            },
-            {
-                id: 'pipeline',
-                label: 'Pipeline',
-                render: (row) => <PipelineSegments article={row} />,
-            },
-            {
-                id: 'workOrders',
-                label: 'Orders',
-                align: 'center',
-                render: (row) => row._count?.workOrders ?? 0,
-            },
-            {
-                id: 'overallStatus',
-                label: 'Status',
-                render: (row) => <StatusChip status={row.overallStatus} />,
-            },
-            {
-                id: 'viewDetails',
-                label: 'View',
-                align: 'center',
-                render: (row) => (
-                    <Tooltip title="View details">
-                        <IconButton
-                            size="small"
-                            onClick={() => setSelectedArticleId(row.id)}
-                            sx={{
-                                bgcolor: tokens.violetTint,
-                                color: tokens.violet,
-                                borderRadius: '9px',
-                                '&:hover': { backgroundImage: tokens.gradient, color: '#fff' },
-                            }}
-                        >
-                            <VisibilityIcon fontSize="small" />
-                        </IconButton>
-                    </Tooltip>
-                ),
-            },
-        ],
-        [],
-    );
+    const handleReset = () => {
+        setSearch('');
+        setActiveFilter('all');
+        setPage(0);
+    };
 
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
@@ -253,17 +248,29 @@ export default function ArticlesPage() {
     };
 
     return (
-        <Box>
+        <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
-                eyebrow="SKU Tracker / Articles"
                 title="Articles"
-                subtitle="Track SKU lifecycle steps and linked shoot work orders."
+                subtitle="Track article milestones, step dates, and linked work orders."
                 action={
                     <Button
                         variant="contained"
-                        startIcon={<AddIcon />}
+                        startIcon={<AddIcon fontSize="small" />}
                         onClick={() => setOpenCreate(true)}
-                        sx={{ height: 46, minWidth: 180, ...frostedButtonSx }}
+                        sx={{
+                            bgcolor: tokens.accent,
+                            color: '#FAFAFA',
+                            borderRadius: '8px',
+                            px: 2.2,
+                            py: 0.95,
+                            fontSize: 13,
+                            fontWeight: 500,
+                            boxShadow: 'none',
+                            '&:hover': {
+                                bgcolor: tokens.accentHover,
+                                boxShadow: 'none',
+                            },
+                        }}
                     >
                         New Article
                     </Button>
@@ -271,83 +278,393 @@ export default function ArticlesPage() {
             />
 
             {isError && (
-                <Alert severity="error" sx={{ mb: 2 }}>
+                <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
                     {error?.message || 'Failed to load articles.'}
                 </Alert>
             )}
 
-            {/* Stats double as the status filter — click one to narrow the table */}
-            <Stack direction="row" spacing={1.5} sx={{ mb: 3, flexWrap: 'wrap' }}>
-                {statDefs.map((s) => (
-                    <Box
-                        key={s.key}
-                        component="button"
-                        type="button"
-                        aria-pressed={filters.overallStatus === s.key}
-                        onClick={() => {
-                            setFilters((prev) => ({ ...prev, overallStatus: s.key }));
+            {/* Filter Tabs + Search Row */}
+            <Paper
+                elevation={0}
+                sx={{
+                    bgcolor: tokens.paper,
+                    border: `1px solid ${tokens.line}`,
+                    borderRadius: '10px',
+                    p: 1.5,
+                    mb: 2,
+                    display: 'flex',
+                    flexDirection: { xs: 'column', lg: 'row' },
+                    justifyContent: 'space-between',
+                    alignItems: { xs: 'stretch', lg: 'center' },
+                    gap: 1.5,
+                }}
+            >
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    {FILTER_TABS.map((tab) => {
+                        const isSelected = activeFilter === tab.key;
+                        return (
+                            <Button
+                                key={tab.key}
+                                size="small"
+                                onClick={() => {
+                                    setActiveFilter(tab.key);
+                                    setPage(0);
+                                }}
+                                sx={{
+                                    borderRadius: '8px',
+                                    px: 1.5,
+                                    py: 0.7,
+                                    fontSize: 12.5,
+                                    fontWeight: isSelected ? 600 : 500,
+                                    bgcolor: isSelected ? tokens.accent : tokens.surfaceMuted,
+                                    color: isSelected ? '#FAFAFA' : tokens.inkSoft,
+                                    border: `1px solid ${isSelected ? tokens.accent : tokens.line}`,
+                                    '&:hover': {
+                                        bgcolor: isSelected ? tokens.accentHover : tokens.surface,
+                                        color: isSelected ? '#FAFAFA' : tokens.ink,
+                                    },
+                                }}
+                            >
+                                {tab.label}
+                            </Button>
+                        );
+                    })}
+                </Stack>
+
+                <Stack direction="row" spacing={1} alignItems="center">
+                    <TextField
+                        size="small"
+                        value={search}
+                        onChange={(e) => {
+                            setSearch(e.target.value);
                             setPage(0);
                         }}
+                        placeholder="Search SKU or name..."
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
+                                </InputAdornment>
+                            ),
+                        }}
                         sx={{
-                            flex: '1 1 160px',
-                            textAlign: 'left',
-                            border: '1.5px solid',
-                            borderColor: filters.overallStatus === s.key ? 'primary.main' : 'divider',
-                            bgcolor: 'background.paper',
-                            cursor: 'pointer',
-                            px: 2.5,
-                            py: 2,
-                            fontFamily: 'inherit',
-                            borderRadius: '14px',
-                            boxShadow: filters.overallStatus === s.key
-                                ? `0 10px 24px ${tokens.violet}26`
-                                : '0 1px 2px rgba(32,35,56,.05)',
-                            transition: 'box-shadow 150ms ease-out, border-color 150ms ease-out, transform 150ms ease-out',
-                            '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 10px 24px rgba(32,35,56,.1)' },
-                            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+                            minWidth: { xs: '100%', sm: 240 },
+                            '& .MuiOutlinedInput-root': {
+                                bgcolor: tokens.bg,
+                                borderRadius: '8px',
+                                fontSize: 13,
+                                '& fieldset': { borderColor: tokens.line },
+                                '&:hover fieldset': { borderColor: tokens.inkSoft },
+                                '&.Mui-focused fieldset': { borderColor: tokens.accent },
+                            },
+                        }}
+                    />
+                    {(activeFilter !== 'all' || search) && (
+                        <Tooltip title="Reset filters">
+                            <IconButton
+                                size="small"
+                                onClick={handleReset}
+                                sx={{
+                                    border: `1px solid ${tokens.line}`,
+                                    borderRadius: '8px',
+                                    color: tokens.inkSoft,
+                                    '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
+                                }}
+                            >
+                                <RestartAltIcon fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
+                    )}
+                </Stack>
+            </Paper>
+
+            {/* Symmetrical 4-Column Table: Article | Current Status | # Orders | View */}
+            <Paper
+                elevation={0}
+                sx={{
+                    bgcolor: tokens.paper,
+                    border: `1px solid ${tokens.line}`,
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                }}
+            >
+                <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
+                    <Table sx={{ minWidth: 760, tableLayout: 'fixed' }}>
+                        <TableHead>
+                            <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
+                                <TableCell
+                                    sx={{
+                                        width: '25%',
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        py: 1.5,
+                                    }}
+                                >
+                                    Article
+                                </TableCell>
+                                <TableCell
+                                    sx={{
+                                        width: '47%',
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        py: 1.5,
+                                    }}
+                                >
+                                    Current Status
+                                </TableCell>
+                                <TableCell
+                                    align="center"
+                                    sx={{
+                                        width: '14%',
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        py: 1.5,
+                                    }}
+                                >
+                                    # Orders
+                                </TableCell>
+                                <TableCell
+                                    align="right"
+                                    sx={{
+                                        width: '14%',
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        py: 1.5,
+                                    }}
+                                >
+                                    View
+                                </TableCell>
+                            </TableRow>
+                        </TableHead>
+
+                        <TableBody>
+                            {isLoading ? (
+                                <TableRow>
+                                    <TableCell colSpan={4} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                        Loading articles...
+                                    </TableCell>
+                                </TableRow>
+                            ) : paginatedArticles.length === 0 ? (
+                                <TableRow>
+                                    <TableCell colSpan={4} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                        No articles match the current filters.
+                                    </TableCell>
+                                </TableRow>
+                            ) : (
+                                paginatedArticles.map((row) => {
+                                    const steps = getStepDetails(row);
+                                    const orderCount = row._count?.workOrders ?? 0;
+
+                                    return (
+                                        <TableRow
+                                            key={row.id}
+                                            hover
+                                            sx={{
+                                                '&:hover': { bgcolor: tokens.bg },
+                                                '& td': {
+                                                    borderBottom: `1px solid ${tokens.line}`,
+                                                    verticalAlign: 'middle',
+                                                    py: 1.5,
+                                                },
+                                            }}
+                                        >
+                                            {/* Column 1: Article */}
+                                            <TableCell>
+                                                <NeedsAction article={row} />
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 13.5,
+                                                        fontWeight: 600,
+                                                        color: tokens.ink,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    {row.skuCode}
+                                                </Typography>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 12.5,
+                                                        color: tokens.inkSoft,
+                                                        mt: 0.2,
+                                                    }}
+                                                >
+                                                    {row.name || '—'}
+                                                </Typography>
+                                            </TableCell>
+
+                                            {/* Column 2: Current Status (Every step detail + date) */}
+                                            <TableCell>
+                                                <Stack spacing={0.55}>
+                                                    {steps.map((st) => (
+                                                        <Box
+                                                            key={st.key}
+                                                            sx={{
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                justifyContent: 'space-between',
+                                                                gap: 1.5,
+                                                                px: 1,
+                                                                py: 0.4,
+                                                                borderRadius: '6px',
+                                                                bgcolor: st.done || st.inProgress ? tokens.surfaceMuted : 'transparent',
+                                                                border: `1px solid ${st.done || st.inProgress ? tokens.line : 'transparent'}`,
+                                                            }}
+                                                        >
+                                                            <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                                                                <Box
+                                                                    sx={{
+                                                                        width: 7,
+                                                                        height: 7,
+                                                                        borderRadius: '50%',
+                                                                        flexShrink: 0,
+                                                                        bgcolor: st.done
+                                                                            ? tokens.accent
+                                                                            : st.inProgress
+                                                                                ? tokens.inkSoft
+                                                                                : '#BDBDBD',
+                                                                    }}
+                                                                />
+                                                                <Typography
+                                                                    noWrap
+                                                                    sx={{
+                                                                        fontSize: 12,
+                                                                        fontWeight: st.done || st.inProgress ? 600 : 400,
+                                                                        color: st.done || st.inProgress ? tokens.ink : tokens.inkSoft,
+                                                                    }}
+                                                                >
+                                                                    {st.label}
+                                                                </Typography>
+                                                                <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>
+                                                                    · {st.statusLabel}
+                                                                </Typography>
+                                                            </Stack>
+
+                                                            <Typography
+                                                                sx={{
+                                                                    fontSize: 11,
+                                                                    color: st.date ? tokens.ink : tokens.inkSoft,
+                                                                    fontVariantNumeric: 'tabular-nums',
+                                                                    flexShrink: 0,
+                                                                }}
+                                                            >
+                                                                {st.date || '—'}
+                                                            </Typography>
+                                                        </Box>
+                                                    ))}
+                                                </Stack>
+                                            </TableCell>
+
+                                            {/* Column 3: # Orders */}
+                                            <TableCell align="center">
+                                                <Box
+                                                    component="span"
+                                                    sx={{
+                                                        display: 'inline-block',
+                                                        px: 1.25,
+                                                        py: 0.35,
+                                                        borderRadius: '6px',
+                                                        bgcolor: tokens.surfaceMuted,
+                                                        border: `1px solid ${tokens.line}`,
+                                                        fontSize: 12,
+                                                        fontWeight: 600,
+                                                        color: tokens.ink,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    {orderCount}
+                                                </Box>
+                                            </TableCell>
+
+                                            {/* Column 4: View */}
+                                            <TableCell align="right">
+                                                <Button
+                                                    size="small"
+                                                    variant="outlined"
+                                                    startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 15 }} />}
+                                                    onClick={() => setSelectedArticleId(row.id)}
+                                                    sx={{
+                                                        borderColor: tokens.line,
+                                                        color: tokens.ink,
+                                                        bgcolor: tokens.paper,
+                                                        borderRadius: '8px',
+                                                        px: 1.35,
+                                                        py: 0.55,
+                                                        fontSize: 12,
+                                                        fontWeight: 500,
+                                                        '&:hover': {
+                                                            bgcolor: tokens.accent,
+                                                            borderColor: tokens.accent,
+                                                            color: '#FAFAFA',
+                                                        },
+                                                    }}
+                                                >
+                                                    View
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
+                            )}
+                        </TableBody>
+                    </Table>
+                </TableContainer>
+
+                <TablePagination
+                    component="div"
+                    count={filteredArticles.length}
+                    page={page}
+                    onPageChange={(_, nextPage) => setPage(nextPage)}
+                    rowsPerPage={rowsPerPage}
+                    onRowsPerPageChange={(e) => {
+                        setRowsPerPage(parseInt(e.target.value, 10));
+                        setPage(0);
+                    }}
+                    rowsPerPageOptions={[10, 20, 50]}
+                    sx={{
+                        borderTop: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.paper,
+                        color: tokens.inkSoft,
+                        fontSize: 12.5,
+                    }}
+                />
+            </Paper>
+
+            {/* Create Article Modal */}
+            <Dialog
+                open={openCreate}
+                onClose={() => setOpenCreate(false)}
+                fullWidth
+                maxWidth="xs"
+                PaperProps={{
+                    elevation: 0,
+                    sx: {
+                        bgcolor: tokens.paper,
+                        border: `1px solid ${tokens.line}`,
+                        borderRadius: '12px',
+                    },
+                }}
+            >
+                <Box component="form" onSubmit={handleCreateSubmit}>
+                    <DialogTitle
+                        sx={{
+                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
+                            fontSize: 24,
+                            fontWeight: 700,
+                            color: tokens.ink,
                         }}
                     >
-                        <Typography sx={{ fontWeight: 800, fontSize: 26, letterSpacing: '-.3px', color: s.color }}>
-                            {s.value}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                            {s.label}
-                        </Typography>
-                    </Box>
-                ))}
-            </Stack>
-
-            <FilterBar
-                searchValue={search}
-                searchPlaceholder="Search SKU or name..."
-                onSearchChange={(val) => {
-                    setSearch(val);
-                    setPage(0);
-                }}
-                onReset={() => {
-                    setSearch('');
-                    setFilters(INITIAL_FILTERS);
-                    setPage(0);
-                }}
-            />
-
-            <DataTable
-                columns={columns}
-                rows={sortedArticles}
-                loading={isLoading}
-                emptyMessage="No articles match the current filters."
-                page={page}
-                rowsPerPage={rowsPerPage}
-                onPageChange={setPage}
-                onRowsPerPageChange={(nextSize) => {
-                    setRowsPerPage(nextSize);
-                    setPage(0);
-                }}
-            />
-
-            <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="xs">
-                <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle sx={{ fontWeight: 700 }}>Create Article</DialogTitle>
+                        Create Article
+                    </DialogTitle>
                     <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
                         {createMutation.isError && (
                             <Alert severity="error">
@@ -369,10 +686,23 @@ export default function ArticlesPage() {
                         />
                     </DialogContent>
                     <DialogActions sx={{ px: 3, pb: 2 }}>
-                        <Button onClick={() => setOpenCreate(false)} disabled={createMutation.isPending}>
+                        <Button
+                            onClick={() => setOpenCreate(false)}
+                            disabled={createMutation.isPending}
+                            sx={{ color: tokens.inkSoft }}
+                        >
                             Cancel
                         </Button>
-                        <Button type="submit" variant="contained" disabled={createMutation.isPending}>
+                        <Button
+                            type="submit"
+                            variant="contained"
+                            disabled={createMutation.isPending}
+                            sx={{
+                                bgcolor: tokens.accent,
+                                color: '#FAFAFA',
+                                '&:hover': { bgcolor: tokens.accentHover },
+                            }}
+                        >
                             {createMutation.isPending ? 'Saving...' : 'Create'}
                         </Button>
                     </DialogActions>
