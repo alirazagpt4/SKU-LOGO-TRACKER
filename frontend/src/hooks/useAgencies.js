@@ -36,8 +36,11 @@ export function useUpdateAgency() {
 
     return useMutation({
         mutationFn: ({ id, payload }) => agenciesApi.update(id, payload),
-        onSuccess: () => {
+        onSuccess: (_data, variables) => {
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            if (variables?.id) {
+                queryClient.invalidateQueries({ queryKey: ['agency', variables.id] });
+            }
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
         },
     });
