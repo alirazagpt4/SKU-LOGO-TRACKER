@@ -41,8 +41,30 @@ const STATUS_META = {
     live: { label: 'Live', bg: tokens.accent, color: '#FAFAFA' },
 };
 
+function getRowKey(row, index = 0) {
+    const articlePart = row?.article?.id ?? 'art';
+    const woPart = row?.workOrderId ?? row?.workOrderCode ?? index;
+    return `${articlePart}-${woPart}`;
+}
+
+function formatDateTime(isoString) {
+    if (!isoString) return null;
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return String(isoString);
+    return `${d.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    })} · ${d.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    })}`;
+}
+
 function StatusBadge({ status }) {
-    const meta = STATUS_META[status] || STATUS_META.pending;
+    const normalized = String(status || 'pending').toLowerCase();
+    const meta = STATUS_META[normalized] || STATUS_META.pending;
     return (
         <Chip
             size="small"
@@ -54,83 +76,19 @@ function StatusBadge({ status }) {
                 fontWeight: 600,
                 fontSize: 11.5,
                 whiteSpace: 'nowrap',
-                ...(status === 'needs_qa' ? qaAttentionSx : {}),
+                ...(normalized === 'needs_qa' ? qaAttentionSx : {}),
             }}
         />
     );
 }
 
-function getShootState(row, type) {
-    const article = row?.article || {};
-    if (type === 'web') {
-        const done = Boolean(
-            article.step2WebShootReceived ??
-            article.webShootReceived ??
-            article.webShootDone ??
-            row?.webShootDone
-        );
-        return {
-            done,
-            label: done ? 'Done' : 'Pending',
-        };
-    }
-
-    const done = Boolean(
-        article.step3AiShootReceived ??
-        article.aiShootReceived ??
-        article.aiShootDone ??
-        row?.aiShootDone
-    );
-    return {
-        done,
-        label: done ? 'Done' : 'Pending',
-    };
-}
-
-function ShootCell({ state }) {
-    return (
-        <Box
-            sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 0.75,
-                px: 1.1,
-                py: 0.35,
-                borderRadius: '6px',
-                bgcolor: state.done ? tokens.surfaceMuted : 'transparent',
-                border: `1px solid ${state.done ? tokens.line : 'transparent'}`,
-                whiteSpace: 'nowrap',
-            }}
-        >
-            <Box
-                sx={{
-                    width: 6.5,
-                    height: 6.5,
-                    borderRadius: '50%',
-                    bgcolor: state.done ? tokens.accent : '#C6CBD1',
-                    flexShrink: 0,
-                }}
-            />
-            <Typography
-                noWrap
-                sx={{
-                    fontSize: 12,
-                    fontWeight: state.done ? 600 : 400,
-                    color: state.done ? tokens.ink : tokens.inkSoft,
-                }}
-            >
-                {state.label}
-            </Typography>
-        </Box>
-    );
-}
-
 export default function SocialMediaTrackerPage() {
     const [search, setSearch] = useState('');
-    const [detailsRow, setDetailsRow] = useState(null);
+    const [selectedRowKey, setSelectedRowKey] = useState(null);
     const [rejectingKey, setRejectingKey] = useState(null);
     const [rejectReason, setRejectReason] = useState('');
     const [liveLinkDrafts, setLiveLinkDrafts] = useState({});
+    const [actionError, setActionError] = useState('');
 
     const { rows = [], columns = [], isLoading, isError, error } = useSocialMediaTracker();
     const updateSocialItemMutation = useUpdateSocialItem();
@@ -145,57 +103,94 @@ export default function SocialMediaTrackerPage() {
         );
     }, [rows, search]);
 
-    const totalColumnCount = 3 + columns.length + 1;
-    const computedMinWidth = 240 + 120 + 120 + columns.length * 135 + 175;
+    const detailsRow = useMemo(() => {
+        if (!selectedRowKey) return null;
+        return rows.find((row, idx) => getRowKey(row, idx) === selectedRowKey) || null;
+    }, [rows, selectedRowKey]);
+
+    const totalColumnCount = 1 + columns.length + 1;
+    const computedMinWidth = 240 + columns.length * 140 + 180;
 
     const closeDetails = () => {
-        setDetailsRow(null);
+        setSelectedRowKey(null);
         setRejectingKey(null);
         setRejectReason('');
         setLiveLinkDrafts({});
+        setActionError('');
     };
 
-    const openDetails = (row) => setDetailsRow(row);
+    const openDetails = (row, idx) => {
+        setActionError('');
+        setRejectingKey(null);
+        setRejectReason('');
+        setSelectedRowKey(getRowKey(row, idx));
+    };
 
-    const handleApprove = (itemId) => {
-        updateSocialItemMutation.mutate({ itemId, payload: { qaStatus: 'approved' } });
+    const handleApprove = async (itemId) => {
+        if (!itemId) return;
+        setActionError('');
+        try {
+            await updateSocialItemMutation.mutateAsync({
+                itemId,
+                payload: { qaStatus: 'approved' },
+            });
+        } catch (err) {
+            setActionError(err?.message || 'Could not approve item.');
+        }
     };
 
     const handleRejectStart = (key) => {
+        setActionError('');
         setRejectingKey(key);
         setRejectReason('');
     };
 
     const handleRejectConfirm = async (itemId) => {
-        if (!rejectReason.trim()) return;
-        await updateSocialItemMutation.mutateAsync({
-            itemId,
-            payload: { qaStatus: 'rejected', qaNote: rejectReason.trim() },
-        });
-        setRejectingKey(null);
-        setRejectReason('');
+        if (!itemId || !rejectReason.trim()) return;
+        setActionError('');
+        try {
+            await updateSocialItemMutation.mutateAsync({
+                itemId,
+                payload: { qaStatus: 'rejected', qaNote: rejectReason.trim() },
+            });
+            setRejectingKey(null);
+            setRejectReason('');
+        } catch (err) {
+            setActionError(err?.message || 'Could not reject item.');
+        }
     };
 
-    const handleSendBack = (itemId) => {
-        updateSocialItemMutation.mutate({ itemId, payload: { qaStatus: 'pending' } });
+    const handleSendBack = async (itemId) => {
+        if (!itemId) return;
+        setActionError('');
+        try {
+            await updateSocialItemMutation.mutateAsync({
+                itemId,
+                payload: { qaStatus: 'pending' },
+            });
+        } catch (err) {
+            setActionError(err?.message || 'Could not update status.');
+        }
     };
 
     const handleMarkLive = async (itemId, key) => {
         const link = (liveLinkDrafts[key] || '').trim();
-        if (!link) return;
-        await updateSocialItemMutation.mutateAsync({
-            itemId,
-            payload: { postLink: link, liveAt: new Date().toISOString() },
-        });
-        setLiveLinkDrafts((prev) => ({ ...prev, [key]: '' }));
+        if (!itemId || !link) return;
+        setActionError('');
+        try {
+            await updateSocialItemMutation.mutateAsync({
+                itemId,
+                payload: { postLink: link, liveAt: new Date().toISOString() },
+            });
+            setLiveLinkDrafts((prev) => ({ ...prev, [key]: '' }));
+        } catch (err) {
+            setActionError(err?.message || 'Could not mark item live.');
+        }
     };
 
     return (
         <Box sx={{ width: '100%' }}>
-            <PageHeaderBanner
-                title="Social Media Tracker"
-                subtitle="Track Web, AI, and social deliverables with work order details."
-            />
+            <PageHeaderBanner title="Social Media Tracker" />
 
             {isError && (
                 <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
@@ -234,7 +229,7 @@ export default function SocialMediaTrackerPage() {
                         size="small"
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Search article or work order..."
+                        placeholder="Search SKU, name, WO, agency..."
                         InputProps={{
                             startAdornment: (
                                 <InputAdornment position="start">
@@ -243,7 +238,7 @@ export default function SocialMediaTrackerPage() {
                             ),
                         }}
                         sx={{
-                            minWidth: { xs: '100%', sm: 245 },
+                            minWidth: { xs: '100%', sm: 255 },
                             '& .MuiOutlinedInput-root': {
                                 bgcolor: tokens.bg,
                                 borderRadius: '8px',
@@ -310,42 +305,15 @@ export default function SocialMediaTrackerPage() {
                                         whiteSpace: 'nowrap',
                                     }}
                                 >
-                                    Articles
+                                    Article
                                 </TableCell>
-                                <TableCell
-                                    align="center"
-                                    sx={{
-                                        minWidth: 120,
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
-                                    Web
-                                </TableCell>
-                                <TableCell
-                                    align="center"
-                                    sx={{
-                                        minWidth: 120,
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
-                                    AI
-                                </TableCell>
+
                                 {columns.map((col) => (
                                     <TableCell
                                         key={col.key}
                                         align="center"
                                         sx={{
-                                            minWidth: 135,
+                                            minWidth: 140,
                                             fontSize: 12,
                                             fontWeight: 600,
                                             color: tokens.ink,
@@ -357,10 +325,11 @@ export default function SocialMediaTrackerPage() {
                                         {col.label}
                                     </TableCell>
                                 ))}
+
                                 <TableCell
                                     align="center"
                                     sx={{
-                                        minWidth: 175,
+                                        minWidth: 180,
                                         fontSize: 12,
                                         fontWeight: 600,
                                         color: tokens.ink,
@@ -396,107 +365,94 @@ export default function SocialMediaTrackerPage() {
                                     </TableCell>
                                 </TableRow>
                             ) : (
-                                filteredRows.map((row) => {
-                                    const webState = getShootState(row, 'web');
-                                    const aiState = getShootState(row, 'ai');
+                                filteredRows.map((row, idx) => (
+                                    <TableRow
+                                        key={getRowKey(row, idx)}
+                                        hover
+                                        sx={{
+                                            '&:hover': { bgcolor: tokens.bg },
+                                            '& td': {
+                                                borderBottom: `1px solid ${tokens.line}`,
+                                                verticalAlign: 'middle',
+                                                py: 1.5,
+                                            },
+                                        }}
+                                    >
+                                        <TableCell sx={{ minWidth: 240 }}>
+                                            <Typography
+                                                noWrap
+                                                sx={{
+                                                    fontSize: 13.5,
+                                                    fontWeight: 600,
+                                                    color: tokens.ink,
+                                                    fontVariantNumeric: 'tabular-nums',
+                                                }}
+                                            >
+                                                {row.article?.skuCode || '—'}
+                                            </Typography>
+                                            <Typography
+                                                noWrap
+                                                sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.2 }}
+                                            >
+                                                {row.article?.name || '—'}
+                                            </Typography>
+                                        </TableCell>
 
-                                    return (
-                                        <TableRow
-                                            key={`${row.article?.id}-${row.workOrderId}`}
-                                            hover
-                                            sx={{
-                                                '&:hover': { bgcolor: tokens.bg },
-                                                '& td': {
-                                                    borderBottom: `1px solid ${tokens.line}`,
-                                                    verticalAlign: 'middle',
-                                                    py: 1.5,
-                                                },
-                                            }}
-                                        >
-                                            <TableCell sx={{ minWidth: 240 }}>
+                                        {columns.map((col) => (
+                                            <TableCell key={col.key} align="center" sx={{ minWidth: 140 }}>
+                                                <StatusBadge status={row.columns?.[col.key]?.status} />
+                                            </TableCell>
+                                        ))}
+
+                                        <TableCell align="center" sx={{ minWidth: 180 }}>
+                                            <Box
+                                                sx={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: 1.5,
+                                                }}
+                                            >
                                                 <Typography
                                                     noWrap
                                                     sx={{
-                                                        fontSize: 13.5,
+                                                        width: 110,
+                                                        textAlign: 'left',
+                                                        fontSize: 12.5,
                                                         fontWeight: 600,
                                                         color: tokens.ink,
                                                         fontVariantNumeric: 'tabular-nums',
                                                     }}
                                                 >
-                                                    {row.article?.skuCode || '—'}
+                                                    {row.workOrderCode || '—'}
                                                 </Typography>
-                                                <Typography
-                                                    noWrap
-                                                    sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.2 }}
-                                                >
-                                                    {row.article?.name || '—'}
-                                                </Typography>
-                                            </TableCell>
 
-                                            <TableCell align="center" sx={{ minWidth: 120 }}>
-                                                <ShootCell state={webState} />
-                                            </TableCell>
-
-                                            <TableCell align="center" sx={{ minWidth: 120 }}>
-                                                <ShootCell state={aiState} />
-                                            </TableCell>
-
-                                            {columns.map((col) => (
-                                                <TableCell key={col.key} align="center" sx={{ minWidth: 135 }}>
-                                                    <StatusBadge status={row.columns?.[col.key]?.status} />
-                                                </TableCell>
-                                            ))}
-
-                                            <TableCell align="center" sx={{ minWidth: 175 }}>
-                                                <Box
-                                                    sx={{
-                                                        display: 'inline-flex',
-                                                        alignItems: 'center',
-                                                        gap: 1.5,
-                                                    }}
-                                                >
-                                                    <Typography
-                                                        noWrap
+                                                <Tooltip title="View details">
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={() => openDetails(row, idx)}
+                                                        aria-label="View work order details"
                                                         sx={{
-                                                            width: 108,
-                                                            textAlign: 'left',
-                                                            fontSize: 12.5,
-                                                            fontWeight: 600,
+                                                            width: 30,
+                                                            height: 30,
+                                                            flexShrink: 0,
+                                                            borderRadius: '8px',
+                                                            border: `1px solid ${tokens.line}`,
+                                                            bgcolor: tokens.paper,
                                                             color: tokens.ink,
-                                                            fontVariantNumeric: 'tabular-nums',
+                                                            '&:hover': {
+                                                                bgcolor: tokens.accent,
+                                                                borderColor: tokens.accent,
+                                                                color: '#FAFAFA',
+                                                            },
                                                         }}
                                                     >
-                                                        {row.workOrderCode || '—'}
-                                                    </Typography>
-
-                                                    <Tooltip title="View details">
-                                                        <IconButton
-                                                            size="small"
-                                                            onClick={() => openDetails(row)}
-                                                            aria-label="View work order details"
-                                                            sx={{
-                                                                width: 30,
-                                                                height: 30,
-                                                                flexShrink: 0,
-                                                                borderRadius: '8px',
-                                                                border: `1px solid ${tokens.line}`,
-                                                                bgcolor: tokens.paper,
-                                                                color: tokens.ink,
-                                                                '&:hover': {
-                                                                    bgcolor: tokens.accent,
-                                                                    borderColor: tokens.accent,
-                                                                    color: '#FAFAFA',
-                                                                },
-                                                            }}
-                                                        >
-                                                            <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
-                                                        </IconButton>
-                                                    </Tooltip>
-                                                </Box>
-                                            </TableCell>
-                                        </TableRow>
-                                    );
-                                })
+                                                        <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                                                    </IconButton>
+                                                </Tooltip>
+                                            </Box>
+                                        </TableCell>
+                                    </TableRow>
+                                ))
                             )}
                         </TableBody>
                     </Table>
@@ -540,7 +496,7 @@ export default function SocialMediaTrackerPage() {
                                 color: tokens.ink,
                             }}
                         >
-                            {detailsRow?.article?.skuCode} — {detailsRow?.article?.name}
+                            {detailsRow?.article?.skuCode || '—'} — {detailsRow?.article?.name || '—'}
                         </Typography>
                         <Typography noWrap sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.25 }}>
                             Work Order: {detailsRow?.workOrderCode || '—'} · Agency: {detailsRow?.agency?.name || '—'}
@@ -561,6 +517,12 @@ export default function SocialMediaTrackerPage() {
                 </DialogTitle>
 
                 <DialogContent sx={{ px: 3, py: 2.5, bgcolor: tokens.bg }}>
+                    {actionError && (
+                        <Alert severity="error" sx={{ mb: 1.5, borderRadius: '8px' }}>
+                            {actionError}
+                        </Alert>
+                    )}
+
                     <Box
                         sx={{
                             display: 'grid',
@@ -611,6 +573,7 @@ export default function SocialMediaTrackerPage() {
                             const col = detailsRow?.columns?.[key];
                             if (!col) return null;
                             const isRejecting = rejectingKey === key;
+                            const liveFormatted = formatDateTime(col.liveAt);
 
                             return (
                                 <Paper
@@ -634,6 +597,19 @@ export default function SocialMediaTrackerPage() {
                                             <Chip size="small" variant="outlined" label={`Rs ${col.price}`} />
                                         )}
                                     </Stack>
+
+                                    {liveFormatted && (
+                                        <Typography
+                                            sx={{
+                                                fontSize: 11.5,
+                                                color: tokens.inkSoft,
+                                                mb: 1,
+                                                fontVariantNumeric: 'tabular-nums',
+                                            }}
+                                        >
+                                            Live at: {liveFormatted}
+                                        </Typography>
+                                    )}
 
                                     {!col.itemId ? (
                                         <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
@@ -679,7 +655,11 @@ export default function SocialMediaTrackerPage() {
                                                 ) : col.status === 'rejected' ? (
                                                     <Stack spacing={0.5}>
                                                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                                            <Button size="small" onClick={() => handleSendBack(col.itemId)}>
+                                                            <Button
+                                                                size="small"
+                                                                disabled={updateSocialItemMutation.isPending}
+                                                                onClick={() => handleSendBack(col.itemId)}
+                                                            >
                                                                 Send back
                                                             </Button>
                                                         </Stack>
@@ -727,22 +707,24 @@ export default function SocialMediaTrackerPage() {
                                                                 sx={{ bgcolor: STATUS_META.live.bg, color: STATUS_META.live.color }}
                                                                 label="Live on social media"
                                                             />
-                                                            <Link
-                                                                href={col.postLink}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                underline="hover"
-                                                                sx={{
-                                                                    display: 'inline-flex',
-                                                                    alignItems: 'center',
-                                                                    gap: 0.5,
-                                                                    fontSize: '0.8125rem',
-                                                                    fontWeight: 600,
-                                                                    color: tokens.ink,
-                                                                }}
-                                                            >
-                                                                View post <OpenInNewIcon fontSize="inherit" />
-                                                            </Link>
+                                                            {col.postLink && (
+                                                                <Link
+                                                                    href={col.postLink}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    underline="hover"
+                                                                    sx={{
+                                                                        display: 'inline-flex',
+                                                                        alignItems: 'center',
+                                                                        gap: 0.5,
+                                                                        fontSize: '0.8125rem',
+                                                                        fontWeight: 600,
+                                                                        color: tokens.ink,
+                                                                    }}
+                                                                >
+                                                                    View post <OpenInNewIcon fontSize="inherit" />
+                                                                </Link>
+                                                            )}
                                                         </Stack>
                                                     ) : (
                                                         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>

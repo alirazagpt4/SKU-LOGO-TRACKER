@@ -1,67 +1,121 @@
-import { useMemo } from 'react';
 import {
+    Alert,
     Box,
     Button,
+    CircularProgress,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
-    IconButton,
+    Divider,
+    Paper,
+    Stack,
     Typography,
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import { useArticles } from '../hooks/useArticles';
+import { useQuery } from '@tanstack/react-query';
+import { articlesApi } from '../api/articles.api';
+import { workOrdersApi } from '../api/workOrders.api';
 import { tokens } from '../theme/theme';
 
-const SOFT_DARK = '#232629';
-const SOFT_DARK_HOVER = '#34383D';
-
-const STEPS_META = [
-    { key: 'step1SampleReceived', label: 'Sample Received', dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'] },
-    { key: 'step2WebShootReceived', label: 'Web Shoot', dateKeys: ['step2WebShootReceivedAt', 'webShootReceivedAt'] },
-    { key: 'step3AiShootReceived', label: 'AI Shoot', dateKeys: ['step3AiShootReceivedAt', 'aiShootReceivedAt'] },
-    { key: 'step4SampleReturned', label: 'Sample Returned', dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'] },
-    { key: 'step5ProductionReceived', label: 'Production Received', dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'] },
-    { key: 'step6LiveOnShopify', label: 'Live on Website', dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt'] },
+const STEPS_SUMMARY = [
+    { key: 'step1SampleReceived', label: 'Sample Received', dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'] },
+    { key: 'step2WebShootReceived', label: 'Web Shoot', dateKeys: ['step2WebShootReceivedAt', 'webShootReceivedAt', 'step2Date'] },
+    { key: 'step3AiShootReceived', label: 'AI Shoot', dateKeys: ['step3AiShootReceivedAt', 'aiShootReceivedAt', 'step3Date'] },
+    { key: 'step4SampleReturned', label: 'Sample Returned', dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'] },
+    { key: 'step5ProductionReceived', label: 'Production Received', dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'] },
+    { key: 'step6LiveOnShopify', label: 'Live on Website', dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'] },
 ];
 
-function formatDate(article, keys = []) {
-    for (const k of keys) {
-        const v = article?.[k];
-        if (!v) continue;
-        const d = new Date(v);
-        if (!Number.isNaN(d.getTime())) {
-            return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-        }
-        return String(v);
+function extractWorkOrders(data) {
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.workOrders)) return data.workOrders;
+    if (Array.isArray(data?.data)) return data.data;
+    return [];
+}
+
+function formatDateTime(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value);
+    const datePart = d.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    });
+    const timePart = d.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    });
+    return `${datePart} · ${timePart}`;
+}
+
+function getStepDateText(article, dateKeys = []) {
+    if (!article) return '—';
+    for (const k of dateKeys) {
+        if (article[k]) return formatDateTime(article[k]);
     }
     return '—';
 }
 
-export default function ArticleDetailDrawer({ articleId, fallbackArticle = null, onClose }) {
-    const { articles = [] } = useArticles();
-    const open = Boolean(articleId);
+function getShootTypeLabel(wo) {
+    const raw = String(
+        wo?.shootType ||
+            wo?.type ||
+            wo?.category ||
+            wo?.contentType?.key ||
+            wo?.contentType?.slug ||
+            wo?.contentType?.label ||
+            wo?.contentTypeName ||
+            ''
+    ).toLowerCase();
 
-    const article = useMemo(() => {
-        if (!articleId) return null;
-        return articles.find((a) => a.id === articleId) || fallbackArticle;
-    }, [articles, articleId, fallbackArticle]);
+    if (raw.includes('ai')) return 'AI Shoot';
+    if (raw.includes('web')) return 'Web Shoot';
+    return (
+        wo?.contentType?.label ||
+        wo?.contentTypeName ||
+        wo?.shootType ||
+        wo?.type ||
+        'Work Order'
+    );
+}
 
-    const orderCount =
-        article?._count?.workOrders ??
-        (Array.isArray(article?.workOrders) ? article.workOrders.length : 0);
+export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClose }) {
+    const detailQuery = useQuery({
+        queryKey: ['article-detail', articleId],
+        queryFn: () => articlesApi.getById(articleId),
+        enabled: Boolean(articleId),
+    });
 
-    const statusText = article?.step6LiveOnShopify
-        ? 'Live on Website'
-        : article?.overallStatus === 'done'
-          ? 'Completed'
-          : article?.overallStatus === 'pending'
-            ? 'In Progress'
-            : 'Not Started';
+    const embeddedWorkOrders =
+        detailQuery.data?.article?.workOrders ||
+        detailQuery.data?.workOrders ||
+        detailQuery.data?.data?.workOrders;
+
+    const workOrdersQuery = useQuery({
+        queryKey: ['work-orders', { articleId }],
+        queryFn: () => workOrdersApi.list({ articleId }),
+        enabled: Boolean(articleId) && !Array.isArray(embeddedWorkOrders),
+    });
+
+    const article =
+        detailQuery.data?.article || detailQuery.data?.data || detailQuery.data || null;
+
+    const linkedWorkOrders = Array.isArray(embeddedWorkOrders)
+        ? embeddedWorkOrders
+        : extractWorkOrders(workOrdersQuery.data);
+
+    const isLoading =
+        detailQuery.isLoading || (workOrdersQuery.isLoading && !Array.isArray(embeddedWorkOrders));
+    const isError = detailQuery.isError || workOrdersQuery.isError;
+    const error = detailQuery.error || workOrdersQuery.error;
+
+    const currentArticle = article || fallbackArticle;
 
     return (
         <Dialog
-            open={open}
+            open={Boolean(articleId)}
             onClose={onClose}
             fullWidth
             maxWidth="sm"
@@ -75,224 +129,224 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle = null,
                 },
             }}
         >
-            {/* Header */}
             <DialogTitle
                 sx={{
-                    px: 3,
-                    py: 2,
+                    fontFamily: '"Cormorant Garamond", "Georgia", serif',
+                    fontSize: 26,
+                    fontWeight: 700,
+                    color: tokens.ink,
                     borderBottom: `1px solid ${tokens.line}`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 2,
+                    pb: 1.5,
                 }}
             >
-                <Box sx={{ minWidth: 0 }}>
-                    <Typography
-                        noWrap
-                        sx={{
-                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
-                            fontSize: 28,
-                            fontWeight: 700,
-                            lineHeight: 1.15,
-                            color: SOFT_DARK,
-                        }}
-                    >
-                        {article?.skuCode || 'Article'}
-                    </Typography>
-                    <Typography noWrap sx={{ fontSize: 13, color: tokens.inkSoft, mt: 0.25 }}>
-                        {article?.name || 'Article lifecycle breakdown'}
-                    </Typography>
-                </Box>
-
-                <IconButton
-                    size="small"
-                    onClick={onClose}
-                    sx={{
-                        color: tokens.inkSoft,
-                        borderRadius: '8px',
-                        '&:hover': { bgcolor: tokens.surfaceMuted, color: SOFT_DARK },
-                    }}
-                >
-                    <CloseIcon fontSize="small" />
-                </IconButton>
+                {currentArticle?.skuCode || 'Article Details'}
+                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.25 }}>
+                    {currentArticle?.name || '—'}
+                </Typography>
             </DialogTitle>
 
-            {/* Content */}
-            <DialogContent sx={{ px: 3, py: 2.5 }}>
-                {/* Symmetrical 2x2 Summary Grid */}
-                <Box
-                    sx={{
-                        display: 'grid',
-                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                        gap: 1.25,
-                        mb: 2.5,
-                    }}
-                >
-                    <Box
-                        sx={{
-                            p: 1.5,
-                            borderRadius: '8px',
-                            bgcolor: tokens.bg,
-                            border: `1px solid ${tokens.line}`,
-                        }}
-                    >
-                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>SKU Code</Typography>
-                        <Typography
-                            sx={{
-                                fontSize: 13.5,
-                                fontWeight: 600,
-                                color: SOFT_DARK,
-                                mt: 0.25,
-                                fontVariantNumeric: 'tabular-nums',
-                            }}
-                        >
-                            {article?.skuCode || '—'}
-                        </Typography>
+            <DialogContent sx={{ pt: 2.5, pb: 2 }}>
+                {isLoading && !currentArticle ? (
+                    <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}>
+                        <CircularProgress size={24} sx={{ color: tokens.accent }} />
                     </Box>
-
-                    <Box
-                        sx={{
-                            p: 1.5,
-                            borderRadius: '8px',
-                            bgcolor: tokens.bg,
-                            border: `1px solid ${tokens.line}`,
-                        }}
-                    >
-                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Article Name</Typography>
-                        <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: SOFT_DARK, mt: 0.25 }}>
-                            {article?.name || '—'}
-                        </Typography>
-                    </Box>
-
-                    <Box
-                        sx={{
-                            p: 1.5,
-                            borderRadius: '8px',
-                            bgcolor: tokens.bg,
-                            border: `1px solid ${tokens.line}`,
-                        }}
-                    >
-                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Current Stage</Typography>
-                        <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: SOFT_DARK, mt: 0.25 }}>
-                            {statusText}
-                        </Typography>
-                    </Box>
-
-                    <Box
-                        sx={{
-                            p: 1.5,
-                            borderRadius: '8px',
-                            bgcolor: tokens.bg,
-                            border: `1px solid ${tokens.line}`,
-                        }}
-                    >
-                        <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>Linked Work Orders</Typography>
-                        <Typography
-                            sx={{
-                                fontSize: 13.5,
-                                fontWeight: 600,
-                                color: SOFT_DARK,
-                                mt: 0.25,
-                                fontVariantNumeric: 'tabular-nums',
-                            }}
-                        >
-                            {orderCount}
-                        </Typography>
-                    </Box>
-                </Box>
-
-                {/* Step-by-Step Rows */}
-                <Typography sx={{ fontSize: 12, fontWeight: 600, color: SOFT_DARK, mb: 1 }}>
-                    Steps & Dates
-                </Typography>
-
-                <Box sx={{ border: `1px solid ${tokens.line}`, borderRadius: '8px', overflow: 'hidden' }}>
-                    {STEPS_META.map((step, idx) => {
-                        const done = Boolean(article?.[step.key]);
-                        const prevDone = idx === 0 ? true : Boolean(article?.[STEPS_META[idx - 1].key]);
-                        const inProgress = !done && prevDone;
-                        const dateLabel = formatDate(article, step.dateKeys);
-                        const isLast = idx === STEPS_META.length - 1;
-
-                        return (
-                            <Box
-                                key={step.key}
+                ) : isError ? (
+                    <Alert severity="error" sx={{ borderRadius: '8px' }}>
+                        {error?.message || 'Could not load article details.'}
+                    </Alert>
+                ) : (
+                    <Stack spacing={2.5}>
+                        {/* Steps Status Overview */}
+                        <Box>
+                            <Typography
                                 sx={{
-                                    px: 2,
-                                    py: 1.15,
-                                    bgcolor: done || inProgress ? tokens.surfaceMuted : tokens.paper,
-                                    borderBottom: isLast ? 'none' : `1px solid ${tokens.line}`,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: 2,
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    letterSpacing: '0.06em',
+                                    textTransform: 'uppercase',
+                                    color: tokens.inkSoft,
+                                    mb: 1,
                                 }}
                             >
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
-                                    <Box
-                                        sx={{
-                                            width: 7,
-                                            height: 7,
-                                            borderRadius: '50%',
-                                            flexShrink: 0,
-                                            bgcolor: done ? SOFT_DARK : inProgress ? '#7A7F85' : '#D0D4D9',
-                                        }}
-                                    />
-                                    <Typography
-                                        noWrap
-                                        sx={{
-                                            fontSize: 13,
-                                            fontWeight: done || inProgress ? 600 : 400,
-                                            color: done || inProgress ? SOFT_DARK : tokens.inkSoft,
-                                        }}
-                                    >
-                                        {step.label}
-                                    </Typography>
-                                </Box>
+                                Step Status & Dates
+                            </Typography>
 
-                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-                                    <Typography sx={{ fontSize: 11.5, color: tokens.inkSoft }}>
-                                        {done ? 'Done' : inProgress ? 'In progress' : 'Pending'}
+                            <Stack spacing={0.75}>
+                                {STEPS_SUMMARY.map((st) => {
+                                    const done = Boolean(currentArticle?.[st.key]);
+                                    return (
+                                        <Box
+                                            key={st.key}
+                                            sx={{
+                                                px: 1.25,
+                                                py: 0.75,
+                                                borderRadius: '8px',
+                                                bgcolor: tokens.bg,
+                                                border: `1px solid ${tokens.line}`,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                gap: 1,
+                                            }}
+                                        >
+                                            <Stack direction="row" spacing={1} alignItems="center">
+                                                <Box
+                                                    sx={{
+                                                        width: 7,
+                                                        height: 7,
+                                                        borderRadius: '50%',
+                                                        bgcolor: done ? tokens.accent : '#C5C5C0',
+                                                    }}
+                                                />
+                                                <Typography
+                                                    sx={{
+                                                        fontSize: 12.5,
+                                                        fontWeight: done ? 600 : 400,
+                                                        color: done ? tokens.ink : tokens.inkSoft,
+                                                    }}
+                                                >
+                                                    {st.label}
+                                                </Typography>
+                                            </Stack>
+
+                                            <Typography
+                                                sx={{
+                                                    fontSize: 11,
+                                                    color: tokens.inkSoft,
+                                                    fontVariantNumeric: 'tabular-nums',
+                                                }}
+                                            >
+                                                {done ? getStepDateText(currentArticle, st.dateKeys) : 'Pending'}
+                                            </Typography>
+                                        </Box>
+                                    );
+                                })}
+                            </Stack>
+                        </Box>
+
+                        <Divider sx={{ borderColor: tokens.line }} />
+
+                        {/* Bottom: Assigned Work Orders Detail */}
+                        <Box>
+                            <Typography
+                                sx={{
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    letterSpacing: '0.06em',
+                                    textTransform: 'uppercase',
+                                    color: tokens.inkSoft,
+                                    mb: 1,
+                                }}
+                            >
+                                Assigned Work Orders ({linkedWorkOrders.length})
+                            </Typography>
+
+                            {linkedWorkOrders.length === 0 ? (
+                                <Paper
+                                    elevation={0}
+                                    sx={{
+                                        p: 1.75,
+                                        borderRadius: '8px',
+                                        bgcolor: tokens.bg,
+                                        border: `1px solid ${tokens.line}`,
+                                    }}
+                                >
+                                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                                        No work orders assigned to this article.
                                     </Typography>
-                                    <Typography
-                                        sx={{
-                                            fontSize: 12,
-                                            fontWeight: 500,
-                                            color: dateLabel !== '—' ? SOFT_DARK : tokens.inkSoft,
-                                            fontVariantNumeric: 'tabular-nums',
-                                            minWidth: 82,
-                                            textAlign: 'right',
-                                        }}
-                                    >
-                                        {dateLabel}
-                                    </Typography>
-                                </Box>
-                            </Box>
-                        );
-                    })}
-                </Box>
+                                </Paper>
+                            ) : (
+                                <Stack spacing={1}>
+                                    {linkedWorkOrders.map((wo) => {
+                                        const woNumber =
+                                            wo.workOrderNumber || wo.orderNumber || wo.code || `WO-${wo.id}`;
+                                        const shootType = getShootTypeLabel(wo);
+                                        const assignedDate = formatDateTime(
+                                            wo.assignedAt || wo.createdAt || wo.updatedAt
+                                        );
+
+                                        return (
+                                            <Paper
+                                                key={wo.id}
+                                                elevation={0}
+                                                sx={{
+                                                    p: 1.4,
+                                                    borderRadius: '8px',
+                                                    bgcolor: tokens.bg,
+                                                    border: `1px solid ${tokens.line}`,
+                                                    display: 'flex',
+                                                    alignItems: 'flex-start',
+                                                    justifyContent: 'space-between',
+                                                    gap: 1.5,
+                                                }}
+                                            >
+                                                <Box sx={{ minWidth: 0 }}>
+                                                    <Typography
+                                                        noWrap
+                                                        sx={{
+                                                            fontSize: 13,
+                                                            fontWeight: 600,
+                                                            color: tokens.ink,
+                                                            fontVariantNumeric: 'tabular-nums',
+                                                        }}
+                                                    >
+                                                        {woNumber}
+                                                    </Typography>
+                                                    <Typography
+                                                        noWrap
+                                                        sx={{
+                                                            fontSize: 11,
+                                                            color: tokens.inkSoft,
+                                                            mt: 0.3,
+                                                            fontVariantNumeric: 'tabular-nums',
+                                                        }}
+                                                    >
+                                                        Assigned: {assignedDate}
+                                                    </Typography>
+                                                </Box>
+
+                                                <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
+                                                    <Typography
+                                                        noWrap
+                                                        sx={{
+                                                            fontSize: 12,
+                                                            fontWeight: 600,
+                                                            color: tokens.ink,
+                                                        }}
+                                                    >
+                                                        {shootType}
+                                                    </Typography>
+                                                    <Typography
+                                                        noWrap
+                                                        sx={{
+                                                            fontSize: 11,
+                                                            color: tokens.inkSoft,
+                                                            mt: 0.2,
+                                                        }}
+                                                    >
+                                                        {wo.agency?.name || wo.agencyName || '—'}
+                                                    </Typography>
+                                                </Box>
+                                            </Paper>
+                                        );
+                                    })}
+                                </Stack>
+                            )}
+                        </Box>
+                    </Stack>
+                )}
             </DialogContent>
 
-            {/* Footer */}
-            <DialogActions
-                sx={{
-                    px: 3,
-                    py: 1.5,
-                    borderTop: `1px solid ${tokens.line}`,
-                }}
-            >
+            <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
                 <Button
                     onClick={onClose}
                     sx={{
-                        bgcolor: SOFT_DARK,
+                        bgcolor: tokens.accent,
                         color: '#FAFAFA',
                         borderRadius: '8px',
-                        px: 2.25,
-                        py: 0.75,
+                        px: 2,
                         fontSize: 12.5,
-                        fontWeight: 500,
-                        '&:hover': { bgcolor: SOFT_DARK_HOVER },
+                        '&:hover': { bgcolor: tokens.accentHover },
                     }}
                 >
                     Close

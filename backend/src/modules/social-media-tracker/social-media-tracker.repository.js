@@ -4,13 +4,34 @@ export function listTrackedSocialItems(where = {}) {
     return prisma.socialWorkOrderItem.findMany({
         where,
         include: {
-            article: { select: { id: true, skuCode: true, name: true } },
+            article: {
+                select: {
+                    id: true,
+                    skuCode: true,
+                    name: true,
+                    step2WebShootReceived: true,
+                    step3AiShootReceived: true,
+                },
+            },
             agency: { select: { id: true, name: true } },
-            contentType: { select: { id: true, key: true, label: true, allowLiveLink: true, sortOrder: true } },
-            workOrder: { select: { id: true, workOrderCode: true, agencyId: true, agency: { select: { id: true, name: true } } } },
-            qaApprovedBy: { select: { id: true, name: true, email: true } },
-            qaRejectedBy: { select: { id: true, name: true, email: true } },
+            contentType: {
+                select: {
+                    id: true,
+                    key: true,
+                    label: true,
+                    allowLiveLink: true,
+                    sortOrder: true,
+                },
+            },
+            workOrder: {
+                select: {
+                    id: true,
+                    workOrderCode: true,
+                    agencyId: true,
+                    agency: { select: { id: true, name: true } },
+                },
+            },
         },
-        orderBy: [{ createdAt: 'asc' }],
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
 }

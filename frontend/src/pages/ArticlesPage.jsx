@@ -3,6 +3,7 @@ import {
     Alert,
     Box,
     Button,
+    CircularProgress,
     Dialog,
     DialogActions,
     DialogContent,
@@ -23,13 +24,14 @@ import {
     Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import CheckIcon from '@mui/icons-material/Check';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import { keyframes } from '@mui/material/styles';
 import ArticleDetailDrawer from '../components/ArticleDetailDrawer';
 import PageHeaderBanner from '../components/PageHeaderBanner';
-import { useArticles, useCreateArticle } from '../hooks/useArticles';
+import { useArticles, useCreateArticle, useUpdateArticleStep } from '../hooks/useArticles';
 import { tokens } from '../theme/theme';
 
 const FILTER_TABS = [
@@ -48,41 +50,47 @@ const ARTICLE_STEPS = [
     {
         key: 'step1SampleReceived',
         label: 'Sample Received',
+        width: 148,
         dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
     },
     {
         key: 'step2WebShootReceived',
         label: 'Web Shoot',
+        width: 142,
         dateKeys: ['step2WebShootReceivedAt', 'webShootReceivedAt', 'step2Date'],
     },
     {
         key: 'step3AiShootReceived',
         label: 'AI Shoot',
+        width: 142,
         dateKeys: ['step3AiShootReceivedAt', 'aiShootReceivedAt', 'step3Date'],
     },
     {
         key: 'step4SampleReturned',
         label: 'Sample Returned',
+        width: 148,
         dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
     },
     {
         key: 'step5ProductionReceived',
         label: 'Production Received',
+        width: 158,
         dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'],
     },
     {
         key: 'step6LiveOnShopify',
         label: 'Live on Website',
+        width: 148,
         dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'],
     },
 ];
 
-const MANUAL_STEP_KEYS = [
+const MANUAL_STEP_KEYS = new Set([
     'step1SampleReceived',
     'step4SampleReturned',
     'step5ProductionReceived',
     'step6LiveOnShopify',
-];
+]);
 
 const ping = keyframes`
   0% { transform: scale(.6); opacity: .9; }
@@ -94,19 +102,26 @@ const blink = keyframes`
   50% { opacity: .15; }
 `;
 
-function formatStepDate(article, dateKeys = []) {
+function formatDateTimeParts(article, dateKeys = []) {
     for (const k of dateKeys) {
         const val = article?.[k];
         if (!val) continue;
         const d = new Date(val);
         if (!Number.isNaN(d.getTime())) {
-            return d.toLocaleDateString('en-GB', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric',
-            });
+            return {
+                date: d.toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                }),
+                time: d.toLocaleTimeString('en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                }),
+            };
         }
-        return String(val);
+        return { date: String(val), time: null };
     }
     return null;
 }
@@ -116,16 +131,28 @@ function getStepDetails(article) {
         const done = Boolean(article[st.key]);
         const prevDone = idx === 0 ? true : Boolean(article[ARTICLE_STEPS[idx - 1].key]);
         const inProgress = !done && prevDone;
-        const statusLabel = done ? 'Completed' : inProgress ? 'In progress' : 'Pending';
-        const date = formatStepDate(article, st.dateKeys);
+        const isManual = MANUAL_STEP_KEYS.has(st.key);
+        const dateTime = formatDateTimeParts(article, st.dateKeys);
+
+        const statusText = done
+            ? isManual
+                ? 'Done'
+                : 'Received'
+            : inProgress
+              ? 'In Progress'
+              : isManual
+                ? 'Pending'
+                : 'Auto';
 
         return {
             key: st.key,
             label: st.label,
+            width: st.width,
             done,
             inProgress,
-            statusLabel,
-            date,
+            isManual,
+            statusText,
+            dateTime,
         };
     });
 }
@@ -152,13 +179,13 @@ function matchesFilter(article, filterKey) {
 }
 
 function hasNextActionableStep(article) {
-    return MANUAL_STEP_KEYS.some((key) => !article[key]);
+    return Array.from(MANUAL_STEP_KEYS).some((key) => !article[key]);
 }
 
 function NeedsAction({ article }) {
     if (article.overallStatus === 'done' || !hasNextActionableStep(article)) return null;
     return (
-        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, mb: 0.4 }}>
+        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, mb: 0.35 }}>
             <Box
                 sx={{
                     width: 6,
@@ -180,7 +207,7 @@ function NeedsAction({ article }) {
             />
             <Typography
                 sx={{
-                    fontSize: 10,
+                    fontSize: 9.5,
                     fontWeight: 600,
                     letterSpacing: '0.06em',
                     textTransform: 'uppercase',
@@ -193,6 +220,154 @@ function NeedsAction({ article }) {
     );
 }
 
+function EnterpriseStepCell({ step, isPending, disabled, onToggle }) {
+    const { done, inProgress, isManual, label, statusText, dateTime } = step;
+
+    return (
+        <Box
+            sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 0.45,
+                py: 0.5,
+                px: 0.75,
+                borderRadius: '8px',
+                bgcolor: done
+                    ? tokens.surfaceMuted
+                    : inProgress
+                      ? tokens.bg
+                      : 'transparent',
+                border: `1px solid ${
+                    done || inProgress ? tokens.line : 'transparent'
+                }`,
+            }}
+        >
+            <Stack direction="row" spacing={0.7} alignItems="center" justifyContent="center">
+                {isManual ? (
+                    <Tooltip
+                        disableInteractive
+                        placement="top"
+                        title={done ? `Undo ${label}` : `Mark ${label} done`}
+                    >
+                        <span>
+                            <IconButton
+                                size="small"
+                                type="button"
+                                disabled={disabled}
+                                onClick={onToggle}
+                                aria-label={done ? `Mark ${label} pending` : `Mark ${label} done`}
+                                sx={{
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: '50%',
+                                    p: 0,
+                                    bgcolor: done ? tokens.accent : tokens.paper,
+                                    color: done ? '#FAFAFA' : tokens.inkSoft,
+                                    border: `1px solid ${done ? tokens.accent : tokens.lineStrong || tokens.line}`,
+                                    transition: 'background-color 150ms ease, border-color 150ms ease, transform 140ms ease',
+                                    '&:hover': {
+                                        bgcolor: done ? tokens.accentHover : tokens.surfaceMuted,
+                                        borderColor: tokens.accent,
+                                        transform: 'scale(1.06)',
+                                    },
+                                    '&:active': {
+                                        transform: 'scale(0.94)',
+                                    },
+                                }}
+                            >
+                                {isPending ? (
+                                    <CircularProgress size={11} color="inherit" />
+                                ) : (
+                                    <CheckIcon sx={{ fontSize: 12, strokeWidth: 2.5 }} />
+                                )}
+                            </IconButton>
+                        </span>
+                    </Tooltip>
+                ) : (
+                    <Box
+                        sx={{
+                            width: 22,
+                            height: 22,
+                            borderRadius: '50%',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            bgcolor: done ? tokens.accent : tokens.paper,
+                            color: done ? '#FAFAFA' : tokens.inkSoft,
+                            border: `1px solid ${done ? tokens.accent : tokens.line}`,
+                        }}
+                    >
+                        {done ? (
+                            <CheckIcon sx={{ fontSize: 12, strokeWidth: 2.5 }} />
+                        ) : (
+                            <Box
+                                sx={{
+                                    width: 5,
+                                    height: 5,
+                                    borderRadius: '50%',
+                                    bgcolor: inProgress ? tokens.ink : '#BDBDBD',
+                                }}
+                            />
+                        )}
+                    </Box>
+                )}
+
+                <Typography
+                    noWrap
+                    sx={{
+                        fontSize: 11,
+                        fontWeight: done || inProgress ? 600 : 500,
+                        color: done ? tokens.ink : tokens.inkSoft,
+                    }}
+                >
+                    {statusText}
+                </Typography>
+            </Stack>
+
+            {dateTime ? (
+                <Box sx={{ textAlign: 'center', lineHeight: 1.2 }}>
+                    <Typography
+                        noWrap
+                        sx={{
+                            fontSize: 10.5,
+                            fontWeight: 500,
+                            color: tokens.ink,
+                            fontVariantNumeric: 'tabular-nums',
+                        }}
+                    >
+                        {dateTime.date}
+                    </Typography>
+                    {dateTime.time && (
+                        <Typography
+                            noWrap
+                            sx={{
+                                fontSize: 10,
+                                color: tokens.inkSoft,
+                                fontVariantNumeric: 'tabular-nums',
+                            }}
+                        >
+                            {dateTime.time}
+                        </Typography>
+                    )}
+                </Box>
+            ) : (
+                <Typography
+                    sx={{
+                        fontSize: 10.5,
+                        color: tokens.inkSoft,
+                        lineHeight: 1.2,
+                        fontVariantNumeric: 'tabular-nums',
+                    }}
+                >
+                    No timestamp
+                </Typography>
+            )}
+        </Box>
+    );
+}
+
 export default function ArticlesPage() {
     const [search, setSearch] = useState('');
     const [activeFilter, setActiveFilter] = useState('all');
@@ -201,6 +376,8 @@ export default function ArticlesPage() {
     const [openCreate, setOpenCreate] = useState(false);
     const [form, setForm] = useState(INITIAL_FORM);
     const [selectedArticleId, setSelectedArticleId] = useState(null);
+    const [updatingKey, setUpdatingKey] = useState(null);
+    const [stepError, setStepError] = useState('');
 
     const queryParams = useMemo(() => {
         const p = {};
@@ -208,8 +385,9 @@ export default function ArticlesPage() {
         return p;
     }, [search]);
 
-    const { articles, isLoading, isError, error } = useArticles(queryParams);
+    const { articles = [], isLoading, isError, error } = useArticles(queryParams);
     const createMutation = useCreateArticle();
+    const updateStepMutation = useUpdateArticleStep();
 
     const filteredArticles = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -247,11 +425,30 @@ export default function ArticlesPage() {
         setOpenCreate(false);
     };
 
+    const handleToggleStep = async (article, stepKey) => {
+        if (!article?.id || !MANUAL_STEP_KEYS.has(stepKey) || updatingKey) return;
+        const lockId = `${article.id}:${stepKey}`;
+        const nextVal = !Boolean(article[stepKey]);
+
+        setStepError('');
+        setUpdatingKey(lockId);
+        try {
+            await updateStepMutation.mutateAsync({
+                id: article.id,
+                payload: { [stepKey]: nextVal },
+            });
+        } catch (err) {
+            setStepError(err?.message || 'Could not update article step.');
+        } finally {
+            setUpdatingKey(null);
+        }
+    };
+
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
                 title="Articles"
-                subtitle="Track article milestones, step dates, and linked work orders."
+                subtitle="Track all 6 lifecycle steps with timestamps and linked work orders."
                 action={
                     <Button
                         variant="contained"
@@ -266,10 +463,7 @@ export default function ArticlesPage() {
                             fontSize: 13,
                             fontWeight: 500,
                             boxShadow: 'none',
-                            '&:hover': {
-                                bgcolor: tokens.accentHover,
-                                boxShadow: 'none',
-                            },
+                            '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
                         }}
                     >
                         New Article
@@ -277,9 +471,9 @@ export default function ArticlesPage() {
                 }
             />
 
-            {isError && (
+            {(isError || stepError) && (
                 <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
-                    {error?.message || 'Failed to load articles.'}
+                    {stepError || error?.message || 'Failed to load articles.'}
                 </Alert>
             )}
 
@@ -378,7 +572,7 @@ export default function ArticlesPage() {
                 </Stack>
             </Paper>
 
-            {/* Symmetrical 4-Column Table: Article | Current Status | # Orders | View */}
+            {/* Symmetrical Enterprise Table */}
             <Paper
                 elevation={0}
                 sx={{
@@ -389,55 +583,74 @@ export default function ArticlesPage() {
                 }}
             >
                 <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 760, tableLayout: 'fixed' }}>
+                    <Table sx={{ minWidth: 1290, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
                                 <TableCell
+                                    align="left"
                                     sx={{
-                                        width: '25%',
-                                        fontSize: 12,
+                                        width: 210,
+                                        px: 2,
+                                        py: 1.5,
+                                        fontSize: 11.5,
                                         fontWeight: 600,
                                         color: tokens.ink,
                                         borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
+                                        borderRight: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
                                     }}
                                 >
                                     Article
                                 </TableCell>
-                                <TableCell
-                                    sx={{
-                                        width: '47%',
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
-                                    }}
-                                >
-                                    Current Status
-                                </TableCell>
+
+                                {ARTICLE_STEPS.map((st) => (
+                                    <TableCell
+                                        key={st.key}
+                                        align="center"
+                                        sx={{
+                                            width: st.width,
+                                            px: 1,
+                                            py: 1.5,
+                                            fontSize: 11.5,
+                                            fontWeight: 600,
+                                            color: tokens.ink,
+                                            borderBottom: `1px solid ${tokens.line}`,
+                                            borderRight: `1px solid ${tokens.line}`,
+                                            whiteSpace: 'nowrap',
+                                        }}
+                                    >
+                                        {st.label}
+                                    </TableCell>
+                                ))}
+
                                 <TableCell
                                     align="center"
                                     sx={{
-                                        width: '14%',
-                                        fontSize: 12,
+                                        width: 90,
+                                        px: 1,
+                                        py: 1.5,
+                                        fontSize: 11.5,
                                         fontWeight: 600,
                                         color: tokens.ink,
                                         borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
+                                        borderRight: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
                                     }}
                                 >
                                     # Orders
                                 </TableCell>
+
                                 <TableCell
-                                    align="right"
+                                    align="center"
                                     sx={{
-                                        width: '14%',
-                                        fontSize: 12,
+                                        width: 80,
+                                        px: 1,
+                                        py: 1.5,
+                                        fontSize: 11.5,
                                         fontWeight: 600,
                                         color: tokens.ink,
                                         borderBottom: `1px solid ${tokens.line}`,
-                                        py: 1.5,
+                                        whiteSpace: 'nowrap',
                                     }}
                                 >
                                     View
@@ -448,13 +661,13 @@ export default function ArticlesPage() {
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={4} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={9} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         Loading articles...
                                     </TableCell>
                                 </TableRow>
                             ) : paginatedArticles.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={4} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={9} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         No articles match the current filters.
                                     </TableCell>
                                 </TableRow>
@@ -472,17 +685,19 @@ export default function ArticlesPage() {
                                                 '& td': {
                                                     borderBottom: `1px solid ${tokens.line}`,
                                                     verticalAlign: 'middle',
-                                                    py: 1.5,
+                                                    py: 1.2,
                                                 },
                                             }}
                                         >
-                                            {/* Column 1: Article */}
-                                            <TableCell>
+                                            <TableCell
+                                                align="left"
+                                                sx={{ px: 2, borderRight: `1px solid ${tokens.line}` }}
+                                            >
                                                 <NeedsAction article={row} />
                                                 <Typography
                                                     noWrap
                                                     sx={{
-                                                        fontSize: 13.5,
+                                                        fontSize: 13,
                                                         fontWeight: 600,
                                                         color: tokens.ink,
                                                         fontVariantNumeric: 'tabular-nums',
@@ -490,82 +705,33 @@ export default function ArticlesPage() {
                                                 >
                                                     {row.skuCode}
                                                 </Typography>
-                                                <Typography
-                                                    noWrap
-                                                    sx={{
-                                                        fontSize: 12.5,
-                                                        color: tokens.inkSoft,
-                                                        mt: 0.2,
-                                                    }}
-                                                >
-                                                    {row.name || '—'}
+                                                <Typography noWrap sx={{ fontSize: 12, color: tokens.inkSoft, mt: 0.15 }}>
+                                                    {row.name || 'No article name'}
                                                 </Typography>
                                             </TableCell>
 
-                                            {/* Column 2: Current Status (Every step detail + date) */}
-                                            <TableCell>
-                                                <Stack spacing={0.55}>
-                                                    {steps.map((st) => (
-                                                        <Box
-                                                            key={st.key}
-                                                            sx={{
-                                                                display: 'flex',
-                                                                alignItems: 'center',
-                                                                justifyContent: 'space-between',
-                                                                gap: 1.5,
-                                                                px: 1,
-                                                                py: 0.4,
-                                                                borderRadius: '6px',
-                                                                bgcolor: st.done || st.inProgress ? tokens.surfaceMuted : 'transparent',
-                                                                border: `1px solid ${st.done || st.inProgress ? tokens.line : 'transparent'}`,
-                                                            }}
-                                                        >
-                                                            <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                                                                <Box
-                                                                    sx={{
-                                                                        width: 7,
-                                                                        height: 7,
-                                                                        borderRadius: '50%',
-                                                                        flexShrink: 0,
-                                                                        bgcolor: st.done
-                                                                            ? tokens.accent
-                                                                            : st.inProgress
-                                                                                ? tokens.inkSoft
-                                                                                : '#BDBDBD',
-                                                                    }}
-                                                                />
-                                                                <Typography
-                                                                    noWrap
-                                                                    sx={{
-                                                                        fontSize: 12,
-                                                                        fontWeight: st.done || st.inProgress ? 600 : 400,
-                                                                        color: st.done || st.inProgress ? tokens.ink : tokens.inkSoft,
-                                                                    }}
-                                                                >
-                                                                    {st.label}
-                                                                </Typography>
-                                                                <Typography sx={{ fontSize: 11, color: tokens.inkSoft }}>
-                                                                    · {st.statusLabel}
-                                                                </Typography>
-                                                            </Stack>
+                                            {steps.map((st) => {
+                                                const stepLockId = `${row.id}:${st.key}`;
+                                                return (
+                                                    <TableCell
+                                                        key={st.key}
+                                                        align="center"
+                                                        sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}
+                                                    >
+                                                        <EnterpriseStepCell
+                                                            step={st}
+                                                            isPending={updatingKey === stepLockId}
+                                                            disabled={Boolean(updatingKey)}
+                                                            onToggle={() => handleToggleStep(row, st.key)}
+                                                        />
+                                                    </TableCell>
+                                                );
+                                            })}
 
-                                                            <Typography
-                                                                sx={{
-                                                                    fontSize: 11,
-                                                                    color: st.date ? tokens.ink : tokens.inkSoft,
-                                                                    fontVariantNumeric: 'tabular-nums',
-                                                                    flexShrink: 0,
-                                                                }}
-                                                            >
-                                                                {st.date || '—'}
-                                                            </Typography>
-                                                        </Box>
-                                                    ))}
-                                                </Stack>
-                                            </TableCell>
-
-                                            {/* Column 3: # Orders */}
-                                            <TableCell align="center">
+                                            <TableCell
+                                                align="center"
+                                                sx={{ px: 1, borderRight: `1px solid ${tokens.line}` }}
+                                            >
                                                 <Box
                                                     component="span"
                                                     sx={{
@@ -585,31 +751,30 @@ export default function ArticlesPage() {
                                                 </Box>
                                             </TableCell>
 
-                                            {/* Column 4: View */}
-                                            <TableCell align="right">
-                                                <Button
-                                                    size="small"
-                                                    variant="outlined"
-                                                    startIcon={<VisibilityOutlinedIcon sx={{ fontSize: 15 }} />}
-                                                    onClick={() => setSelectedArticleId(row.id)}
-                                                    sx={{
-                                                        borderColor: tokens.line,
-                                                        color: tokens.ink,
-                                                        bgcolor: tokens.paper,
-                                                        borderRadius: '8px',
-                                                        px: 1.35,
-                                                        py: 0.55,
-                                                        fontSize: 12,
-                                                        fontWeight: 500,
-                                                        '&:hover': {
-                                                            bgcolor: tokens.accent,
-                                                            borderColor: tokens.accent,
-                                                            color: '#FAFAFA',
-                                                        },
-                                                    }}
-                                                >
-                                                    View
-                                                </Button>
+                                            <TableCell align="center" sx={{ px: 1 }}>
+                                                <Tooltip disableInteractive title="View details & work orders" placement="top">
+                                                    <IconButton
+                                                        size="small"
+                                                        type="button"
+                                                        onClick={() => setSelectedArticleId(row.id)}
+                                                        aria-label="View article details"
+                                                        sx={{
+                                                            width: 30,
+                                                            height: 30,
+                                                            borderRadius: '8px',
+                                                            border: `1px solid ${tokens.line}`,
+                                                            bgcolor: tokens.paper,
+                                                            color: tokens.ink,
+                                                            '&:hover': {
+                                                                bgcolor: tokens.accent,
+                                                                borderColor: tokens.accent,
+                                                                color: '#FAFAFA',
+                                                            },
+                                                        }}
+                                                    >
+                                                        <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
+                                                    </IconButton>
+                                                </Tooltip>
                                             </TableCell>
                                         </TableRow>
                                     );
@@ -639,7 +804,6 @@ export default function ArticlesPage() {
                 />
             </Paper>
 
-            {/* Create Article Modal */}
             <Dialog
                 open={openCreate}
                 onClose={() => setOpenCreate(false)}

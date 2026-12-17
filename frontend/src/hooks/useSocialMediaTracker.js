@@ -7,9 +7,9 @@ export function useSocialMediaTracker() {
         queryFn: () => socialMediaTrackerApi.list(),
     });
 
-    const data = query.data;
-    const rows = Array.isArray(data?.rows) ? data.rows : [];
-    const columns = Array.isArray(data?.columns) ? data.columns : [];
+    const payload = query.data?.data ?? query.data ?? {};
+    const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+    const columns = Array.isArray(payload?.columns) ? payload.columns : [];
 
     return { ...query, rows, columns };
 }
