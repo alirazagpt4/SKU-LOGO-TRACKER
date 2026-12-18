@@ -158,6 +158,33 @@ export function findAgencySummaryById(agencyId) {
     });
 }
 
+export function findAgencyWithRatesById(agencyId) {
+    return prisma.agency.findUnique({
+        where: { id: agencyId },
+        select: {
+            id: true,
+            name: true,
+            active: true,
+            shootRates: {
+                select: {
+                    id: true,
+                    shootType: true,
+                    enabled: true,
+                    price: true,
+                },
+            },
+            contentRates: {
+                select: {
+                    id: true,
+                    contentTypeId: true,
+                    enabled: true,
+                    price: true,
+                },
+            },
+        },
+    });
+}
+
 export function createWorkOrder(data) {
     return prisma.workOrder.create({
         data,

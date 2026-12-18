@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
+import { prisma } from '../../config/db.js';
 import {
     createWorkOrder,
     deleteWorkOrder,
     findAgencySummaryById,
+    findAgencyWithRatesById,
     findArticleSummaryById,
     findWorkOrderByCode,
     findWorkOrderById,
@@ -93,6 +95,44 @@ function buildQaAuditFields(qaStatus, actorId) {
     };
 }
 
+function buildAgencyRateMaps(agency) {
+    const shootRateMap = new Map(
+        (agency?.shootRates || []).map((rate) => [rate.shootType, rate]),
+    );
+    const contentRateMap = new Map(
+        (agency?.contentRates || []).map((rate) => [rate.contentTypeId, rate]),
+    );
+    return { shootRateMap, contentRateMap };
+}
+
+function resolveItemPrice({ rate, overridePrice, label, strict = false }) {
+    const hasEnabledCardPrice =
+        rate?.enabled && rate.price !== null && rate.price !== undefined;
+
+    if (hasEnabledCardPrice) {
+        return Number(rate.price);
+    }
+
+    if (strict) {
+        throw createHttpError(
+            400,
+            'RATE_DISABLED',
+            `${label} is not enabled on this agency's rate card`,
+        );
+    }
+
+    if (overridePrice === undefined || overridePrice === null || overridePrice === '') {
+        return null;
+    }
+
+    const parsed = Number(overridePrice);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+        throw createHttpError(400, 'VALIDATION_ERROR', `Invalid price for ${label}`);
+    }
+
+    return parsed;
+}
+
 function buildListWhere(filters, actor) {
     const where = {};
 
@@ -179,10 +219,46 @@ export async function createNewWorkOrder(input, actor) {
         throw createHttpError(400, 'VALIDATION_ERROR', 'agencyId is required');
     }
 
-    const agency = await findAgencySummaryById(resolvedAgencyId);
+    const agency = await findAgencyWithRatesById(resolvedAgencyId);
     if (!agency) {
         throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
     }
+
+    const { shootRateMap, contentRateMap } = buildAgencyRateMaps(agency);
+    const strictRates = Boolean(input.strictRates);
+
+    const socialCreate = Array.isArray(input.socialItems) && input.socialItems.length > 0
+        ? input.socialItems.map((item) => ({
+            articleId: item.articleId || input.articleId,
+            contentTypeId: item.contentTypeId,
+            agencyId: resolvedAgencyId,
+            size: item.size ?? null,
+            color: item.color ?? null,
+            postLink: item.postLink ?? null,
+            price: resolveItemPrice({
+                rate: contentRateMap.get(item.contentTypeId),
+                overridePrice: item.price,
+                label: 'Content type',
+                strict: strictRates,
+            }),
+        }))
+        : undefined;
+
+    const shootCreate = Array.isArray(input.shootItems) && input.shootItems.length > 0
+        ? input.shootItems.map((item) => ({
+            articleId: item.articleId || input.articleId,
+            agencyId: resolvedAgencyId,
+            shootType: item.shootType,
+            size: item.size ?? null,
+            color: item.color ?? null,
+            price: resolveItemPrice({
+                rate: shootRateMap.get(item.shootType),
+                overridePrice: item.price,
+                label: item.shootType || 'Shoot type',
+                strict: strictRates,
+            }),
+        }))
+        : undefined;
 
     const qaStatus = input.qaStatus ?? 'pending';
     const qaAudit = buildQaAuditFields(qaStatus, actor.id);
@@ -195,6 +271,8 @@ export async function createNewWorkOrder(input, actor) {
         qaStatus,
         ...qaAudit,
         createdById: actor.id,
+        ...(socialCreate ? { socialItems: { create: socialCreate } } : {}),
+        ...(shootCreate ? { shootItems: { create: shootCreate } } : {}),
     });
 }
 
@@ -213,6 +291,7 @@ export async function updateWorkOrderById(id, input, actor) {
     }
 
     const data = {};
+    let nextAgencyWithRates = null;
 
     if (input.category !== undefined) {
         data.category = input.category;
@@ -220,11 +299,12 @@ export async function updateWorkOrderById(id, input, actor) {
 
     if (input.agencyId !== undefined) {
         assertAgencyAccess(actor, input.agencyId);
-        const agency = await findAgencySummaryById(input.agencyId);
+        const agency = await findAgencyWithRatesById(input.agencyId);
         if (!agency) {
             throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
         }
         data.agencyId = input.agencyId;
+        nextAgencyWithRates = agency;
     }
 
     if (input.qaStatus !== undefined) {
@@ -232,7 +312,110 @@ export async function updateWorkOrderById(id, input, actor) {
         Object.assign(data, buildQaAuditFields(input.qaStatus, actor.id));
     }
 
-    return updateWorkOrderAndArticleStep(id, data, existing.articleId, null);
+    const agencyChanged =
+        input.agencyId !== undefined && input.agencyId !== existing.agencyId;
+
+    if (!agencyChanged) {
+        return updateWorkOrderAndArticleStep(id, data, existing.articleId, null);
+    }
+
+    const { shootRateMap, contentRateMap } = buildAgencyRateMaps(nextAgencyWithRates);
+    const strictRates = Boolean(input.strictRates);
+
+    return prisma.$transaction(async (tx) => {
+        await tx.workOrder.update({
+            where: { id },
+            data,
+        });
+
+        for (const item of existing.socialItems || []) {
+            const nextPrice = resolveItemPrice({
+                rate: contentRateMap.get(item.contentTypeId),
+                overridePrice: input.preserveManualPrices ? item.price : null,
+                label: item.contentType?.label || 'Content type',
+                strict: strictRates,
+            });
+            await tx.socialWorkOrderItem.update({
+                where: { id: item.id },
+                data: {
+                    agencyId: input.agencyId,
+                    price: nextPrice,
+                },
+            });
+        }
+
+        for (const item of existing.shootItems || []) {
+            const nextPrice = resolveItemPrice({
+                rate: shootRateMap.get(item.shootType),
+                overridePrice: input.preserveManualPrices ? item.price : null,
+                label: item.shootType || 'Shoot type',
+                strict: strictRates,
+            });
+            await tx.shootWorkOrderItem.update({
+                where: { id: item.id },
+                data: {
+                    agencyId: input.agencyId,
+                    price: nextPrice,
+                },
+            });
+        }
+
+        return tx.workOrder.findUnique({
+            where: { id },
+            include: {
+                article: {
+                    select: {
+                        id: true,
+                        skuCode: true,
+                        name: true,
+                        vendor: true,
+                        overallStatus: true,
+                        step6LiveOnShopify: true,
+                        articleQaDone: true,
+                        articleQaDoneAt: true,
+                    },
+                },
+                agency: {
+                    select: {
+                        id: true,
+                        name: true,
+                        active: true,
+                    },
+                },
+                createdBy: {
+                    select: {
+                        id: true,
+                        name: true,
+                        email: true,
+                        role: true,
+                    },
+                },
+                qaApprovedBy: {
+                    select: {
+                        id: true,
+                        name: true,
+                        email: true,
+                        role: true,
+                    },
+                },
+                socialItems: {
+                    include: {
+                        contentType: {
+                            select: { id: true, key: true, label: true, active: true, allowLiveLink: true, sortOrder: true },
+                        },
+                        agency: { select: { id: true, name: true } },
+                    },
+                    orderBy: { createdAt: 'asc' },
+                },
+                shootItems: {
+                    include: {
+                        agency: { select: { id: true, name: true } },
+                    },
+                    orderBy: { createdAt: 'asc' },
+                },
+            },
+        });
+    });
 }
 
 export async function removeWorkOrderById(id, actor) {

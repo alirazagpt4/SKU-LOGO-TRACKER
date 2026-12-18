@@ -5,11 +5,38 @@ export const workOrderCategoryEnum = z.enum([
     'web_shoot',
 ]);
 
+export const shootContentTypeEnum = z.enum([
+    'web_shoot',
+    'ai_shoot',
+]);
+
 export const workOrderQaStatusEnum = z.enum([
     'pending',
     'approved',
     'rejected',
 ]);
+
+const optionalPriceSchema = z.preprocess(
+    (v) => (v === '' ? null : v),
+    z.coerce.number().finite().min(0).nullable().optional(),
+);
+
+export const socialWorkOrderItemInputSchema = z.object({
+    articleId: z.string().trim().min(1).optional(),
+    contentTypeId: z.string().trim().min(1, 'contentTypeId is required'),
+    size: z.string().trim().max(100).nullable().optional(),
+    color: z.string().trim().max(100).nullable().optional(),
+    postLink: z.string().trim().max(500).nullable().optional(),
+    price: optionalPriceSchema,
+});
+
+export const shootWorkOrderItemInputSchema = z.object({
+    articleId: z.string().trim().min(1).optional(),
+    shootType: shootContentTypeEnum,
+    size: z.string().trim().max(100).nullable().optional(),
+    color: z.string().trim().max(100).nullable().optional(),
+    price: optionalPriceSchema,
+});
 
 export const workOrderIdParamSchema = z.object({
     id: z.string().trim().min(1, 'Work order id is required'),
@@ -29,6 +56,9 @@ export const createWorkOrderSchema = z.object({
     articleId: z.string().trim().min(1, 'articleId is required'),
     agencyId: z.string().trim().min(1).optional(),
     qaStatus: workOrderQaStatusEnum.optional(),
+    strictRates: z.boolean().optional(),
+    socialItems: z.array(socialWorkOrderItemInputSchema).optional(),
+    shootItems: z.array(shootWorkOrderItemInputSchema).optional(),
 });
 
 export const updateWorkOrderSchema = z
@@ -36,6 +66,8 @@ export const updateWorkOrderSchema = z
         category: workOrderCategoryEnum.optional(),
         agencyId: z.string().trim().min(1).optional(),
         qaStatus: workOrderQaStatusEnum.optional(),
+        strictRates: z.boolean().optional(),
+        preserveManualPrices: z.boolean().optional(),
     })
     .refine((data) => Object.keys(data).length > 0, {
         message: 'At least one field must be provided for update',

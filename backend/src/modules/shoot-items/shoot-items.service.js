@@ -1,8 +1,12 @@
 import { updateArticleById } from '../articles/articles.service.js';
+import { findAgencyWithRatesById } from '../work-orders/work-orders.repository.js';
+import {
+    buildAgencyRateMaps,
+    resolveItemPrice,
+} from '../work-orders/work-orders-pricing.js';
 import {
     createShootItem,
     deleteShootItem,
-    findAgencySummaryById,
     findArticleGateInfo,
     findShootItemById,
     findWorkOrderForShoot,
@@ -98,11 +102,20 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
     const resolvedAgencyId = input.agencyId ?? wo.agencyId;
     if (input.agencyId) {
         assertAgencyAccess(actor, input.agencyId);
-        const agency = await findAgencySummaryById(input.agencyId);
-        if (!agency) {
-            throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
-        }
     }
+
+    const agency = await findAgencyWithRatesById(resolvedAgencyId);
+    if (!agency) {
+        throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
+    }
+
+    const { shootRateMap } = buildAgencyRateMaps(agency);
+    const resolvedPrice = resolveItemPrice({
+        rate: shootRateMap.get(input.shootType),
+        overridePrice: input.price,
+        label: input.shootType || 'Shoot type',
+        strict: Boolean(input.strictRates),
+    });
 
     return createShootItem({
         workOrderId,
@@ -111,7 +124,7 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
         shootType: input.shootType,
         size: input.size,
         color: input.color ?? null,
-        price: input.price ?? null,
+        price: resolvedPrice,
         qaNote: input.qaNote ?? null,
     });
 }
@@ -140,13 +153,16 @@ export async function updateShootItemById(itemId, input, actor) {
         data.articleId = input.articleId;
     }
 
+    let nextAgencyWithRates = null;
+
     if (input.agencyId !== undefined) {
         assertAgencyAccess(actor, input.agencyId);
-        const agency = await findAgencySummaryById(input.agencyId);
+        const agency = await findAgencyWithRatesById(input.agencyId);
         if (!agency) {
             throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
         }
         data.agencyId = input.agencyId;
+        nextAgencyWithRates = agency;
     }
 
     if (input.shootType !== undefined) {
@@ -163,6 +179,19 @@ export async function updateShootItemById(itemId, input, actor) {
 
     if (input.price !== undefined) {
         data.price = input.price;
+    } else if (input.agencyId !== undefined || input.shootType !== undefined) {
+        const effectiveAgencyId = data.agencyId ?? existing.agencyId;
+        const effectiveShootType = data.shootType ?? existing.shootType;
+        const agency = nextAgencyWithRates ?? (await findAgencyWithRatesById(effectiveAgencyId));
+        if (agency) {
+            const { shootRateMap } = buildAgencyRateMaps(agency);
+            data.price = resolveItemPrice({
+                rate: shootRateMap.get(effectiveShootType),
+                overridePrice: input.preserveManualPrices ? existing.price : null,
+                label: effectiveShootType || 'Shoot type',
+                strict: Boolean(input.strictRates),
+            });
+        }
     }
 
     if (input.qaNote !== undefined) {

@@ -1,8 +1,12 @@
+import { findAgencyWithRatesById } from '../work-orders/work-orders.repository.js';
+import {
+    buildAgencyRateMaps,
+    resolveItemPrice,
+} from '../work-orders/work-orders-pricing.js';
 import {
     createSocialItem,
     deleteSocialItem,
     findActiveContentTypeById,
-    findAgencySummaryById,
     findArticleGateInfo,
     findSocialItemById,
     findWorkOrderForSocial,
@@ -106,11 +110,20 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
     const resolvedAgencyId = input.agencyId ?? wo.agencyId;
     if (input.agencyId) {
         assertAgencyAccess(actor, input.agencyId);
-        const agency = await findAgencySummaryById(input.agencyId);
-        if (!agency) {
-            throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
-        }
     }
+
+    const agency = await findAgencyWithRatesById(resolvedAgencyId);
+    if (!agency) {
+        throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
+    }
+
+    const { contentRateMap } = buildAgencyRateMaps(agency);
+    const resolvedPrice = resolveItemPrice({
+        rate: contentRateMap.get(input.contentTypeId),
+        overridePrice: input.price,
+        label: contentType.label || 'Content type',
+        strict: Boolean(input.strictRates),
+    });
 
     const parsedLiveAt = input.liveAt ? new Date(input.liveAt) : null;
     const effectiveLiveAt = parsedLiveAt ?? (input.postLink ? new Date() : null);
@@ -126,7 +139,7 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
         agencyId: resolvedAgencyId,
         size: input.size,
         color: input.color ?? null,
-        price: input.price ?? null,
+        price: resolvedPrice,
         postLink: input.postLink ?? null,
         liveAt: effectiveLiveAt,
         qaNote: input.qaNote ?? null,
@@ -157,13 +170,17 @@ export async function updateSocialItemById(itemId, input, actor) {
         data.articleId = input.articleId;
     }
 
+    let nextAgencyWithRates = null;
+    let nextContentType = null;
+
     if (input.agencyId !== undefined) {
         assertAgencyAccess(actor, input.agencyId);
-        const agency = await findAgencySummaryById(input.agencyId);
+        const agency = await findAgencyWithRatesById(input.agencyId);
         if (!agency) {
             throw createHttpError(404, 'NOT_FOUND', 'Referenced agency not found');
         }
         data.agencyId = input.agencyId;
+        nextAgencyWithRates = agency;
     }
 
     if (input.contentTypeId !== undefined) {
@@ -175,6 +192,7 @@ export async function updateSocialItemById(itemId, input, actor) {
             throw createHttpError(400, 'INACTIVE_CONTENT_TYPE', 'Selected content type is inactive');
         }
         data.contentTypeId = input.contentTypeId;
+        nextContentType = ct;
     }
 
     if (input.size !== undefined) {
@@ -187,6 +205,19 @@ export async function updateSocialItemById(itemId, input, actor) {
 
     if (input.price !== undefined) {
         data.price = input.price;
+    } else if (input.agencyId !== undefined || input.contentTypeId !== undefined) {
+        const effectiveAgencyId = data.agencyId ?? existing.agencyId;
+        const effectiveContentTypeId = data.contentTypeId ?? existing.contentTypeId;
+        const agency = nextAgencyWithRates ?? (await findAgencyWithRatesById(effectiveAgencyId));
+        if (agency) {
+            const { contentRateMap } = buildAgencyRateMaps(agency);
+            data.price = resolveItemPrice({
+                rate: contentRateMap.get(effectiveContentTypeId),
+                overridePrice: input.preserveManualPrices ? existing.price : null,
+                label: nextContentType?.label || existing.contentType?.label || 'Content type',
+                strict: Boolean(input.strictRates),
+            });
+        }
     }
 
     if (input.qaNote !== undefined) {
