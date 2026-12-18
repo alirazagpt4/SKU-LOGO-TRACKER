@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import StatusToggle from '../components/StatusToggle';
 import { useQuery } from '@tanstack/react-query';
 import {
     Alert,
@@ -642,7 +643,7 @@ export default function AgenciesPage() {
                                     Orders
                                 </TableCell>
                                 <TableCell
-                                    align="right"
+                                    align="center"
                                     sx={{
                                         width: '14%',
                                         fontSize: 12,
@@ -653,7 +654,7 @@ export default function AgenciesPage() {
                                         whiteSpace: 'nowrap',
                                     }}
                                 >
-                                    Status & Actions
+                                    Actions
                                 </TableCell>
                             </TableRow>
                         </TableHead>
@@ -791,21 +792,23 @@ export default function AgenciesPage() {
                                                                     type="button"
                                                                     onClick={() => handleOpenEdit(row)}
                                                                     sx={{
+                                                                        width: 24,
+                                                                        height: 24,
                                                                         border: `1px solid ${tokens.line}`,
-                                                                        borderRadius: '8px',
+                                                                        borderRadius: '7px',
                                                                         color: tokens.inkSoft,
                                                                         '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
                                                                     }}
                                                                 >
-                                                                    <EditOutlinedIcon fontSize="small" />
+                                                                    <EditOutlinedIcon sx={{ fontSize: 14 }} />
                                                                 </IconButton>
                                                             </Tooltip>
                                                         )}
-                                                        <StatusTickToggle
-                                                            isActive={isActive}
+                                                        <StatusToggle
+                                                            checked={isActive}
                                                             disabled={!isAdmin}
-                                                            isRowPending={togglingId === row.id}
-                                                            onClick={() => handleToggleActive(row)}
+                                                            pending={togglingId === row.id}
+                                                            onChange={() => handleToggleActive(row)}
                                                         />
                                                     </Stack>
                                                 </TableCell>

@@ -7,8 +7,8 @@ import { createTheme, keyframes } from '@mui/material/styles';
 // 10% Soft charcoal (#232629) for primary actions and high-contrast focus
 export const tokens = {
     // 10% primary accent (soft charcoal) & controlled semantic shades
-    accent: '#232629',
-    accentHover: '#34383D',
+    accent: '#4E5358',        // pehle '#232629' tha (already matches your tokens.slate)
+    accentHover: '#3A3E42',   // pehle '#34383D' tha
     charcoal: '#2B2E32',
     slate: '#4E5358',
     coral: '#B83A2D',
@@ -35,7 +35,7 @@ export const tokens = {
     mintTint: '#E9F2EF',
 
     // Kept for backward compatibility where a gradient string is referenced
-    gradient: 'linear-gradient(135deg, #2D3135, #232629)',
+    gradient: 'linear-gradient(135deg, #5C6166, #4E5358)',
 };
 
 // Button placed over dark/photo/banner headers

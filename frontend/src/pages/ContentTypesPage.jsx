@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import StatusToggle from '../components/StatusToggle';
 import {
     Alert,
     Box,
@@ -426,7 +427,7 @@ export default function ContentTypesPage() {
                                                         display: 'flex',
                                                         alignItems: 'center',
                                                         justifyContent: 'center',
-                                                        gap: 1.25,
+                                                        gap: 0.75,
                                                         width: '100%',
                                                     }}
                                                 >
@@ -437,27 +438,27 @@ export default function ContentTypesPage() {
                                                             onClick={() => openEditDialog(ct)}
                                                             aria-label="Edit content type"
                                                             sx={{
-                                                                width: 28,
-                                                                height: 28,
-                                                                borderRadius: '8px',
+                                                                width: 24,
+                                                                height: 24,
+                                                                borderRadius: '7px',
                                                                 border: `1px solid ${tokens.line}`,
                                                                 bgcolor: tokens.paper,
-                                                                color: tokens.ink,
+                                                                color: tokens.inkSoft,
                                                                 '&:hover': {
-                                                                    bgcolor: tokens.accent,
-                                                                    borderColor: tokens.accent,
-                                                                    color: '#FAFAFA',
+                                                                    bgcolor: tokens.surfaceMuted,
+                                                                    borderColor: tokens.inkSoft,
+                                                                    color: tokens.ink,
                                                                 },
                                                             }}
                                                         >
-                                                            <EditOutlinedIcon sx={{ fontSize: 15 }} />
+                                                            <EditOutlinedIcon sx={{ fontSize: 14 }} />
                                                         </IconButton>
                                                     </Tooltip>
 
-                                                    <ActiveTickToggle
-                                                        isActive={isActive}
-                                                        isRowPending={togglingId === ct.id}
-                                                        onClick={() => handleToggleActive(ct)}
+                                                    <StatusToggle
+                                                        checked={isActive}
+                                                        pending={togglingId === ct.id}
+                                                        onChange={() => handleToggleActive(ct)}
                                                     />
                                                 </Box>
                                             </TableCell>
