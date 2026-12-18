@@ -6,6 +6,12 @@ export const workOrdersApi = {
     getById: (id) => apiClient.get(`/work-orders/${id}`),
     create: (payload) => apiClient.post('/work-orders', payload),
     update: (id, payload) => apiClient.patch(`/work-orders/${id}`, payload),
+    switchAgency: (id, { agencyId, strictRates = true, preserveManualPrices = false }) =>
+        apiClient.patch(`/work-orders/${id}`, {
+            agencyId,
+            strictRates,
+            preserveManualPrices,
+        }),
     remove: (id) => apiClient.delete(`/work-orders/${id}`),
     getContentTypes: (params) => apiClient.get('/content-types', params),
     createContentType: (payload) => apiClient.post('/content-types', payload),

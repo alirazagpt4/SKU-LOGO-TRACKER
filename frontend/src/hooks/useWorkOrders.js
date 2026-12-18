@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { workOrdersApi } from '../api/workOrders.api';
 import { agenciesApi } from '../api/agencies.api';
@@ -7,6 +8,25 @@ function extractList(data, key) {
     if (Array.isArray(data?.[key])) return data[key];
     if (Array.isArray(data?.data)) return data.data;
     return [];
+}
+
+export function buildAgencyRateMaps(agency) {
+    const shootRateMap = new Map();
+    const contentRateMap = new Map();
+
+    for (const rate of agency?.shootRates ?? []) {
+        if (rate?.shootType) {
+            shootRateMap.set(rate.shootType, rate);
+        }
+    }
+
+    for (const rate of agency?.contentRates ?? []) {
+        if (rate?.contentTypeId) {
+            contentRateMap.set(rate.contentTypeId, rate);
+        }
+    }
+
+    return { shootRateMap, contentRateMap };
 }
 
 export function useWorkOrders(params = {}) {
@@ -33,6 +53,24 @@ export function useAgenciesList() {
     };
 }
 
+export function useAgencyRateMaps(agencyId) {
+    const { agencies, isLoading, error } = useAgenciesList();
+
+    const maps = useMemo(() => {
+        const agency = agencies.find((item) => item.id === agencyId) ?? null;
+        return {
+            agency,
+            ...buildAgencyRateMaps(agency),
+        };
+    }, [agencies, agencyId]);
+
+    return {
+        ...maps,
+        isLoading,
+        error,
+    };
+}
+
 export function useCreateWorkOrder() {
     const queryClient = useQueryClient();
 
@@ -41,6 +79,7 @@ export function useCreateWorkOrder() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
@@ -53,15 +92,16 @@ export function useUpdateWorkOrder() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
 
-
 export function useContentTypes({ includeInactive = false } = {}) {
     const query = useQuery({
         queryKey: ['content-types', { includeInactive }],
-        queryFn: () => workOrdersApi.getContentTypes(includeInactive ? { includeInactive: true } : undefined),
+        queryFn: () =>
+            workOrdersApi.getContentTypes(includeInactive ? { includeInactive: true } : undefined),
     });
 
     return {
@@ -124,9 +164,6 @@ export function useUpdateSocialItem() {
         mutationFn: ({ itemId, payload }) => workOrdersApi.updateSocialItem(itemId, payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
-            // Social Media Tracker reads from its own query key, not 'work-orders' —
-            // without this, Approve/Reject/Mark Live on that page never refreshed
-            // automatically and needed a manual page reload.
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
         },
     });
@@ -173,6 +210,18 @@ export function useUpdateShootItem() {
 
     return useMutation({
         mutationFn: ({ itemId, payload }) => workOrdersApi.updateShootItem(itemId, payload),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['articles'] });
+        },
+    });
+}
+
+export function useRemoveShootItem() {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: ({ itemId }) => workOrdersApi.removeShootItem(itemId),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
