@@ -1,10 +1,11 @@
 ﻿import { prisma } from '../../config/db.js';
 
-export async function findUserByEmail(email) {
+export async function findUserByUsername(username) {
   return prisma.user.findUnique({
-    where: { email },
+    where: { username },
     select: {
       id: true,
+      username: true,
       email: true,
       passwordHash: true,
       name: true,
@@ -20,6 +21,7 @@ export async function findUserById(id) {
     where: { id },
     select: {
       id: true,
+      username: true,
       email: true,
       name: true,
       role: true,

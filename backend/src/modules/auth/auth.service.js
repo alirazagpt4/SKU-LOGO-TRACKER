@@ -4,15 +4,16 @@ import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
 import * as repo from './auth.repository.js';
 
-export async function login({ email, password }) {
-  const user = await repo.findUserByEmail(email);
+export async function login({ username, password }) {
+  const normalizedUsername = username.trim().toLowerCase();
+  const user = await repo.findUserByUsername(normalizedUsername);
   if (!user) {
-    throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+    throw new AppError('Invalid username or password', 401, 'INVALID_CREDENTIALS');
   }
 
   const isMatch = await bcrypt.compare(password, user.passwordHash);
   if (!isMatch) {
-    throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+    throw new AppError('Invalid username or password', 401, 'INVALID_CREDENTIALS');
   }
 
   if (!user.active) {
@@ -33,6 +34,7 @@ export async function login({ email, password }) {
     accessToken,
     user: {
       id: user.id,
+      username: user.username,
       email: user.email,
       name: user.name,
       role: user.role,
