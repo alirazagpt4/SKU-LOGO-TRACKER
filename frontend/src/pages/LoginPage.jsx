@@ -38,7 +38,7 @@ function getLoginErrorMessage(err) {
 export default function LoginPage() {
     const navigate = useNavigate();
     const { setSession } = useAuth();
-    const [email, setEmail] = useState('');
+    const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [errorMsg, setErrorMsg] = useState('');
@@ -50,7 +50,10 @@ export default function LoginPage() {
         setErrorMsg('');
         setLoading(true);
         try {
-            const res = await authApi.login({ email: email.trim(), password });
+            const res = await authApi.login({
+                username: username.trim().toLowerCase(),
+                password,
+            });
             const session = extractSession(res);
             setSession(session);
             navigate('/articles', { replace: true });
@@ -124,14 +127,15 @@ export default function LoginPage() {
                     sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
                 >
                     <TextField
-                        label="Email"
-                        type="email"
+                        label="Username"
+                        type="text"
                         size="small"
                         required
                         autoFocus
+                        autoComplete="username"
                         disabled={loading}
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
                         sx={{
                             '& .MuiOutlinedInput-root': {
                                 bgcolor: tokens.bg,
@@ -148,6 +152,7 @@ export default function LoginPage() {
                         type="password"
                         size="small"
                         required
+                        autoComplete="current-password"
                         disabled={loading}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
