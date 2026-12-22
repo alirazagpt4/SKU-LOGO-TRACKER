@@ -51,10 +51,45 @@ function resolveBooleanFlag(obj, fieldName) {
     return typeof val === 'boolean' ? val : null;
 }
 
+function toMs(value) {
+    if (!value) return null;
+    const ms = new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : null;
+}
+
 function isNewerItem(candidate, current) {
-    const candidateTime = candidate?.updatedAt ? new Date(candidate.updatedAt).getTime() : 0;
-    const currentTime = current?.updatedAt ? new Date(current.updatedAt).getTime() : 0;
+    const candidateTime = toMs(candidate?.updatedAt) ?? 0;
+    const currentTime = toMs(current?.updatedAt) ?? 0;
     return candidateTime >= currentTime;
+}
+
+function computeWorkOrderCompletedAt(wo, columnEntries) {
+    const activeEntries = columnEntries.filter(([, cell]) => cell?.itemId || cell?.status !== 'pending');
+    if (activeEntries.length === 0) return null;
+
+    const allDone = activeEntries.every(([, cell]) =>
+        cell.status === 'approved' || cell.status === 'live',
+    );
+    if (!allDone) return null;
+
+    const assignedMs = toMs(wo?.createdAt);
+    const candidates = [
+        wo?.qaApprovedAt,
+        ...activeEntries.map(([, cell]) => cell.liveAt || cell.approvedAt || cell.updatedAt),
+    ]
+        .map((v) => ({ raw: v, ms: toMs(v) }))
+        .filter((x) => x.ms !== null);
+
+    if (candidates.length === 0) return null;
+
+    candidates.sort((a, b) => b.ms - a.ms);
+    const latest = candidates[0];
+
+    if (assignedMs !== null && latest.ms < assignedMs) {
+        return wo?.createdAt ?? null;
+    }
+
+    return latest.raw;
 }
 
 export async function getTrackerRows(actor) {
@@ -111,22 +146,25 @@ export async function getTrackerRows(actor) {
         const article = group.article ?? null;
         const resolvedAgency = wo?.agency ?? group.agency ?? null;
 
+        const columnEntries = columns.map((ct) => [
+            ct.key,
+            toColumn(group.byType[ct.key], Boolean(ct.allowLiveLink)),
+        ]);
+
         return {
             article,
             workOrderId: wo?.id ?? null,
             workOrderCode: wo?.workOrderCode ?? null,
             agency: resolvedAgency,
             assignedAt: wo?.createdAt ?? null,
-            completedAt: wo?.qaApprovedAt ?? null,
+            completedAt: computeWorkOrderCompletedAt(wo, columnEntries),
             webShoot: resolveBooleanFlag(article, 'step2WebShootReceived'),
             webShootAssignedAt: wo?.createdAt ?? null,
             webShootCompletedAt: article?.step2WebShootReceivedAt ?? null,
             aiShoot: resolveBooleanFlag(article, 'step3AiShootReceived'),
             aiShootAssignedAt: wo?.createdAt ?? null,
             aiShootCompletedAt: article?.step3AiShootReceivedAt ?? null,
-            columns: Object.fromEntries(
-                columns.map((ct) => [ct.key, toColumn(group.byType[ct.key], Boolean(ct.allowLiveLink))])
-            ),
+            columns: Object.fromEntries(columnEntries),
         };
     });
 

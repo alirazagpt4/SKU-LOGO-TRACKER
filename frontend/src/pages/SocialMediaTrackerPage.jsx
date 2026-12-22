@@ -94,6 +94,25 @@ function formatDateTimeInline(isoString) {
     return parts.time ? `${parts.date} · ${parts.time}` : parts.date;
 }
 
+function formatAgencyPoc(agency) {
+    const rawParts = [agency?.pocName, agency?.pocPhone]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+
+    if (rawParts.length === 0) return '—';
+
+    const seen = new Set();
+    const unique = [];
+    for (const part of rawParts) {
+        const key = part.toLowerCase();
+        if (!seen.has(key)) {
+            seen.add(key);
+            unique.push(part);
+        }
+    }
+    return unique.join(' · ');
+}
+
 function resolveShootValue(row, rowKey, articleKey) {
     if (typeof row?.[rowKey] === 'boolean') return row[rowKey];
     if (typeof row?.article?.[articleKey] === 'boolean') return row.article[articleKey];
@@ -153,19 +172,23 @@ function MetaInfoCard({ label, value, monospace = false, lines = [], children })
             <Typography sx={{ fontSize: 11, color: tokens.inkSoft, mb: children ? 0.5 : 0.25 }}>
                 {label}
             </Typography>
+
             {children ?? (
-                <>
-                    <Typography
-                        noWrap
-                        sx={{
-                            fontSize: 13.5,
-                            fontWeight: 600,
-                            color: tokens.ink,
-                            ...(monospace ? { fontVariantNumeric: 'tabular-nums' } : {}),
-                        }}
-                    >
-                        {value || '—'}
-                    </Typography>
+                <Typography
+                    noWrap
+                    sx={{
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        color: tokens.ink,
+                        ...(monospace ? { fontVariantNumeric: 'tabular-nums' } : {}),
+                    }}
+                >
+                    {value || '—'}
+                </Typography>
+            )}
+
+            {lines.length > 0 && (
+                <Stack spacing={0.25} sx={{ mt: 0.6 }}>
                     {lines.map((line) => (
                         <Typography
                             key={line.label}
@@ -173,7 +196,6 @@ function MetaInfoCard({ label, value, monospace = false, lines = [], children })
                             sx={{
                                 fontSize: 11,
                                 color: tokens.inkSoft,
-                                mt: 0.35,
                                 fontVariantNumeric: 'tabular-nums',
                             }}
                         >
@@ -183,7 +205,7 @@ function MetaInfoCard({ label, value, monospace = false, lines = [], children })
                             </Box>
                         </Typography>
                     ))}
-                </>
+                </Stack>
             )}
         </Box>
     );
@@ -218,9 +240,8 @@ function TrackerTickCell({ done, isPending = false, statusText, dateTime, isReje
                         justifyContent: 'center',
                         bgcolor: done ? tokens.accent : tokens.paper,
                         color: done ? '#FAFAFA' : isRejected ? tokens.coralText : tokens.inkSoft,
-                        border: `1px solid ${
-                            done ? tokens.accent : isRejected ? tokens.coralText : tokens.line
-                        }`,
+                        border: `1px solid ${done ? tokens.accent : isRejected ? tokens.coralText : tokens.line
+                            }`,
                         flexShrink: 0,
                     }}
                 >
@@ -313,6 +334,19 @@ export default function SocialMediaTrackerPage() {
         return rows.find((row, idx) => getRowKey(row, idx) === selectedRowKey) || null;
     }, [rows, selectedRowKey]);
 
+    const orderedModalColumns = useMemo(() => {
+        if (!detailsRow) return columns;
+        const active = [];
+        const inactive = [];
+        for (const col of columns) {
+            const cell = detailsRow.columns?.[col.key];
+            const isActive = Boolean(cell?.itemId) || (cell?.status && cell.status !== 'pending');
+            if (isActive) active.push(col);
+            else inactive.push(col);
+        }
+        return [...active, ...inactive];
+    }, [columns, detailsRow]);
+
     const totalColumnCount = 3 + columns.length + 1;
     const computedMinWidth =
         COL_WIDTHS.article +
@@ -337,40 +371,21 @@ export default function SocialMediaTrackerPage() {
     const detailsWebShoot = resolveShootValue(detailsRow, 'webShoot', 'step2WebShootReceived');
     const detailsAiShoot = resolveShootValue(detailsRow, 'aiShoot', 'step3AiShootReceived');
 
-    const woAssignedAt = firstIso(detailsRow, [
-        'assignedAt',
-        'assignDate',
-        'workOrderAssignedAt',
-        'createdAt',
-    ]);
-    const woCompletedAt = firstIso(detailsRow, [
-        'completedAt',
-        'completionDate',
-        'workOrderCompletedAt',
-        'closedAt',
-    ]);
+    const woAssignedAt = firstIso(detailsRow, ['assignedAt', 'createdAt']);
+    const woCompletedAt = firstIso(detailsRow, ['completedAt']);
 
-    const webAssignedAt = firstIso(detailsRow, [
-        'webShootAssignedAt',
-        'webAssignedAt',
-        'assignedAt',
-        'createdAt',
-    ]);
     const webCompletedAt =
-        firstIso(detailsRow, ['webShootCompletedAt', 'webCompletedAt', 'webShootAt']) ||
+        firstIso(detailsRow, ['webShootCompletedAt']) ||
         detailsRow?.article?.step2WebShootReceivedAt ||
         null;
 
-    const aiAssignedAt = firstIso(detailsRow, [
-        'aiShootAssignedAt',
-        'aiAssignedAt',
-        'assignedAt',
-        'createdAt',
-    ]);
     const aiCompletedAt =
-        firstIso(detailsRow, ['aiShootCompletedAt', 'aiCompletedAt', 'aiShootAt']) ||
+        firstIso(detailsRow, ['aiShootCompletedAt']) ||
         detailsRow?.article?.step3AiShootReceivedAt ||
         null;
+
+    const agencyContact = formatAgencyPoc(detailsRow?.agency);
+    const articleTitle = detailsRow?.article?.name?.trim() || '—';
 
     return (
         <Box sx={{ width: '100%' }}>
@@ -577,7 +592,7 @@ export default function SocialMediaTrackerPage() {
                                                     noWrap
                                                     sx={{ fontSize: 12, color: tokens.inkSoft, mt: 0.15 }}
                                                 >
-                                                    {row.article?.name || 'No article name'}
+                                                    {row.article?.name?.trim() || 'No article name'}
                                                 </Typography>
                                             </TableCell>
 
@@ -594,7 +609,7 @@ export default function SocialMediaTrackerPage() {
                                                                 : 'Pending'
                                                             : 'N/A'
                                                     }
-                                                    dateTime={row.webShootAt || row.article?.step2WebShootReceivedAt}
+                                                    dateTime={row.webShootCompletedAt || row.article?.step2WebShootReceivedAt}
                                                 />
                                             </TableCell>
 
@@ -611,7 +626,7 @@ export default function SocialMediaTrackerPage() {
                                                                 : 'Pending'
                                                             : 'N/A'
                                                     }
-                                                    dateTime={row.aiShootAt || row.article?.step3AiShootReceivedAt}
+                                                    dateTime={row.aiShootCompletedAt || row.article?.step3AiShootReceivedAt}
                                                 />
                                             </TableCell>
 
@@ -711,7 +726,7 @@ export default function SocialMediaTrackerPage() {
                                 color: tokens.ink,
                             }}
                         >
-                            {detailsRow?.article?.skuCode || '—'} — {detailsRow?.article?.name || '—'}
+                            {detailsRow?.article?.skuCode || '—'} — {articleTitle}
                         </Typography>
                         <Typography noWrap sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.25 }}>
                             Work Order: {detailsRow?.workOrderCode || '—'} · Agency: {detailsRow?.agency?.name || '—'}
@@ -754,13 +769,13 @@ export default function SocialMediaTrackerPage() {
                             label="Agency"
                             value={detailsRow?.agency?.name}
                             lines={[
-                                { label: 'Contact', value: detailsRow?.agency?.email || detailsRow?.agency?.phone || '—' },
+                                { label: 'POC', value: agencyContact },
                             ]}
                         />
                         <MetaInfoCard
                             label="Web Shoot"
                             lines={[
-                                { label: 'Assigned', value: formatDateTimeInline(webAssignedAt) },
+                                { label: 'WO Assigned', value: formatDateTimeInline(woAssignedAt) },
                                 { label: 'Completed', value: formatDateTimeInline(webCompletedAt) },
                             ]}
                         >
@@ -769,7 +784,7 @@ export default function SocialMediaTrackerPage() {
                         <MetaInfoCard
                             label="AI Shoot"
                             lines={[
-                                { label: 'Assigned', value: formatDateTimeInline(aiAssignedAt) },
+                                { label: 'WO Assigned', value: formatDateTimeInline(woAssignedAt) },
                                 { label: 'Completed', value: formatDateTimeInline(aiCompletedAt) },
                             ]}
                         >
@@ -778,34 +793,22 @@ export default function SocialMediaTrackerPage() {
                     </Box>
 
                     <Stack spacing={1.5}>
-                        {columns.map(({ key, label }) => {
+                        {orderedModalColumns.map(({ key, label }) => {
                             const col = detailsRow?.columns?.[key];
                             if (!col) return null;
 
-                            const submittedAt = firstIso(col, [
-                                'submittedAt',
-                                'uploadedAt',
-                                'createdAt',
-                            ]);
-                            const approvedAt = firstIso(col, [
-                                'approvedAt',
-                                'qaApprovedAt',
-                                'reviewedAt',
-                            ]);
-                            const linkAddedAt = firstIso(col, [
-                                'linkAddedAt',
-                                'postLinkUpdatedAt',
-                                'linkUpdatedAt',
-                            ]);
-                            const liveFormatted = formatDateTimeInline(col.liveAt);
-                            const hasQaNote = Boolean(col.qaNote && String(col.qaNote).trim());
-
                             const timelineRows = [
-                                { label: 'Submitted', value: formatDateTimeInline(submittedAt) },
-                                { label: 'Approved / QA', value: formatDateTimeInline(approvedAt) },
-                                { label: 'Posted / Live', value: liveFormatted },
-                                { label: 'Link added', value: formatDateTimeInline(linkAddedAt) },
+                                { label: 'Submitted', value: formatDateTimeInline(col.submittedAt) },
+                                { label: 'Approved / QA', value: formatDateTimeInline(col.approvedAt) },
+                                { label: 'Rejected', value: formatDateTimeInline(col.rejectedAt) },
+                                { label: 'Posted / Live', value: formatDateTimeInline(col.liveAt) },
+                                {
+                                    label: 'Link added',
+                                    value: col.postLink ? formatDateTimeInline(col.updatedAt) : null,
+                                },
                             ].filter((item) => Boolean(item.value));
+
+                            const hasQaNote = Boolean(col.qaNote && String(col.qaNote).trim());
 
                             return (
                                 <Paper
