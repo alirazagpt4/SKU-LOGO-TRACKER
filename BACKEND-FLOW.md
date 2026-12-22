@@ -6,6 +6,23 @@
 >
 > Padhne ka tareeqa: Part 1 → 3 concept banate hain, Part 4 → 7 code ka naqsha,
 > Part 8 → 11 asal flows (end-to-end), Part 12 reference tables.
+>
+> **Aakhri baar code se milaya gaya: 2026-12-22** (commit `39c4e45`).
+>
+> Is round mein do baatein ahem hain:
+>
+> 1. **Login ab email ke bajaye `username` se hota hai** (Part 5.1), aur `users`
+>    table ka shape badal gaya (Part 3.3). Yeh tabdeeli **sirf login ke raaste par
+>    mukammal hai** — `users` module, seed aur `authenticate` abhi bhi email par
+>    hain (Part 14).
+> 2. **`schema.prisma` aur `prisma/migrations/` ek doosre se alag ho chuke hain.**
+>    Aakhri migration 2026-12-08 ki hai; us ke baad do tables (rate cards) aur
+>    chaar columns sirf schema mein add hue hain. Fresh DB par yeh code chalega hi
+>    nahi. Yeh is waqt project ka sab se bara masla hai — Part 14 ka pehla section.
+>
+> Live database is baar reachable nahi tha (`127.0.0.1:5433` down), to jo baat
+> sirf DB mein hai woh `ProjectStatus.md` ke 2026-12-09 wale check se li gayi hai —
+> yahan aisi har baat par nishan laga hai.
 
 ---
 
@@ -30,7 +47,7 @@ Har backend sirf 5 sawalon ka jawab hai. Baaki sab in 5 ki packaging hai.
 
 | # | Sawal | Aapke project mein jawab |
 |---|-------|--------------------------|
-| 1 | **Data kahan rehta hai?** | PostgreSQL — 8 tables, Prisma ke zariye |
+| 1 | **Data kahan rehta hai?** | PostgreSQL — 9 tables, Prisma ke zariye |
 | 2 | **Baat kaun kar raha hai?** | JWT token mein user ka `id`, `role`, `agencyId` |
 | 3 | **Usey kya karne ka haq hai?** | `authorize('admin','editor')` + agency scoping |
 | 4 | **Jo bheja woh sahi shakal mein hai?** | Zod schemas — shape check |
@@ -103,7 +120,7 @@ Yeh pointer ek taraf chalta hai — isi ko **dependency direction** kehte hain.
 
 # PART 3 — DATABASE: data kaise arrange hai
 
-## 3.1 — 8 tables, 3 families
+## 3.1 — 9 tables, 3 families
 
 ```
 IDENTITY FAMILY            CATALOG FAMILY           WORK FAMILY
@@ -166,6 +183,43 @@ agencyId = null  → INTERNAL user   → sab kuch dekh sakta (role ke mutabiq)
 agencyId = <id>  → AGENCY user     → sirf apni agency ka data
 ```
 
+**Identity ka naya shape (2026-12-22 ki tabdeeli):**
+
+```prisma
+username     String   @unique      ← ab yahi LOGIN identity hai (lazmi)
+email        String?  @unique      ← ab sirf contact info (optional)
+passwordHash String
+```
+
+Pehle `email` lazmi aur login identity thi. Ab `username` ne woh jagah le li hai
+aur `email` optional ho gaya. Wajah seedhi hai: **internal staff ko login ke liye
+email dena zaroori nahi** — ek chhota `username` kaafi hai. Email ab ek attribute
+hai, identity nahi.
+
+> ⚠️ **Yeh tabdeeli abhi adhoori hai — char sire khule hain.** Code padhte waqt
+> yeh zehn mein rakhein, warna "schema to username kehta hai, phir yeh email
+> kyun?" par waqt zaya hoga:
+>
+> 1. **Migration bani hi nahi.** `prisma/migrations/` mein aakhri migration
+>    2026-12-08 ki hai; `users` table abhi bhi `email TEXT NOT NULL UNIQUE` par
+>    khadi hai aur `username` column **kisi migration mein nahi**. Yani fresh DB
+>    par `prisma migrate deploy` chalane se jo DB banega usmein `username` hoga
+>    hi nahi → login DB level par fail karega.
+> 2. **`users` module abhi poora email-based hai.** `createUserSchema` mein
+>    `username` field hai hi nahi, `users.service.createNewUser` sirf
+>    `findByEmail` se duplicate check karta hai, aur `publicUserSelect` mein
+>    `username` shaamil nahi. Matlab `POST /api/v1/users` se banne wale user ke
+>    paas `username` hoga hi nahi — Prisma required field maang kar error degi.
+> 3. **`authenticate` middleware `username` select nahi karta** — `req.user` mein
+>    ab bhi `{ id, email, name, role, agencyId }` hai (Part 5.2).
+> 4. **`prisma/seed.js` ab bhi email par chalta hai** (`user.upsert({ where: { email } })`,
+>    `ensureUser({ email, ... })`) — yani seed naye schema ke saath nahi chalega.
+>
+> Sirf **login ka raasta** mukammal badla hai: `auth.schema.js` → `auth.service.js`
+> → `auth.repository.findUserByUsername`. Frontend bhi wahi bhejta hai
+> (`LoginPage.jsx` → `{ username, password }`), par `UsersPage.jsx` ka
+> create-user form abhi bhi `email` bhejta hai.
+
 ### `articles` — system ka dil
 Har SKU ki ek row. Khaas baat: **6 steps ka pattern**. Har step ke 2 columns:
 
@@ -214,6 +268,11 @@ rate ho sakti hai. Isi `@@unique` ki wajah se `upsert` kaam karta hai
 **`enabled` aur `price` do alag cheez kyun?**
 - `enabled: false` → "yeh agency yeh kaam karti hi nahi"
 - `enabled: true, price: null` → "karti hai par rate tay nahi"
+
+> 🔴 **Yeh dono tables kisi migration mein nahi hain.** Schema mein 2026-12-18 ko
+> add hui thin, par `prisma/migrations/` 2026-12-08 par ruki hui hai. Fresh DB par
+> `agency_shoot_rates` / `agency_content_rates` exist hi nahi karengi → agencies,
+> work orders aur pricing sab fail. Part 14 ka pehla section dekhein.
 
 ### `work_orders` — kaam ka lifafa (envelope)
 ```
@@ -373,28 +432,45 @@ tafseel server log mein jaati hai.
 ## 5.1 — Login (sirf yahi route khula hai)
 
 ```
-POST /api/v1/auth/login   { email, password }
+POST /api/v1/auth/login   { username, password }      ← 2026-12-22: email NAHI
    │
    ├─ validate({ body: loginSchema })      ← yeh wahid route hai jo
-   │  email trim+lowercase, password req     `middlewares/validate.js`
-   │  → req.validated.body                   use karta hai
+   │  username trim + toLowerCase            `middlewares/validate.js`
+   │  password min 1                         use karta hai
+   │  → req.validated.body
    │
    ├─ auth.controller.login
    │
    ├─ auth.service.login
-   │   ├─ repo.findUserByEmail(email)       ← passwordHash bhi select
+   │   ├─ username.trim().toLowerCase()     ← Zod ke baad DOBARA normalize
+   │   │                                      (defensive — service akele bhi
+   │   │                                       bulaya jaye to shape ek rahe)
+   │   ├─ repo.findUserByUsername(username) ← passwordHash bhi select
    │   ├─ !user          → 401 INVALID_CREDENTIALS
    │   ├─ bcrypt.compare(password, hash)
    │   │   └─ galat      → 401 INVALID_CREDENTIALS  ← wahi message!
    │   ├─ !user.active   → 403 ACCOUNT_INACTIVE
    │   └─ jwt.sign({ sub, role, agencyId }, secret, { expiresIn: '12h' })
    │
-   └─ 200 { accessToken, user: {id,email,name,role,agencyId} }
+   └─ 200 { accessToken, user: {id,username,email,name,role,agencyId} }
 ```
 
-**"Invalid email or password" dono cases mein ek jaisa kyun?** Agar alag hota
-("email nahi mila" vs "password galat") to hamlawar email enumerate kar sakta.
-Yeh deliberate hai.
+**`toLowerCase()` kyun?** Taaki `Ahmad`, `ahmad` aur `AHMAD` ek hi account hon.
+Username case-insensitive hona chahiye warna user ko yaad rakhna padta ke usne
+sign-up kis case mein kiya tha. Normalize **do jagah** hota hai — Zod schema mein
+(`.toLowerCase()`) aur service ke pehle line par. Zod shape ki guarantee hai,
+service ki apni; service kisi aur raaste se bhi bulayi ja sakti hai (jaise seed),
+isliye woh apni guarantee khud rakhti hai.
+
+**"Invalid username or password" dono cases mein ek jaisa kyun?** Agar alag hota
+("username nahi mila" vs "password galat") to hamlawar usernames enumerate kar
+sakta. Yeh deliberate hai.
+
+> ⚠️ Ek nukta: `!user.active` ka check **bcrypt.compare ke baad** hai. Yani
+> inactive user ko bhi pehle password verify karna padta hai. Security ke lihaz
+> se yeh theek hai (inactive account ka pata password jaane bagair nahi chalta),
+> par order ka matlab samajh lein: galat password = 401, sahi password magar
+> band account = 403.
 
 **Password kabhi plain store nahi hota** — `bcrypt.hash(password, 10)`.
 bcrypt one-way hai: hash se password wapas nahi nikal sakta, sirf compare kar
@@ -416,7 +492,14 @@ authenticate (middlewares/authenticate.js)
         ├─ prisma.user.findUnique({ id: payload.sub })   ← DB HIT
         ├─ user nahi ya !active                  → 401 UNAUTHORIZED
         └─ req.user = { id, email, name, role, agencyId }
+                            ↑ dhyan: `username` yahan NAHI hai. Login ke baad
+                              baqi pura system ab bhi `email` hi carry karta hai
+                              (authenticate ka select update nahi hua).
 ```
+
+**Token mein kya hai aur kya nahi:** payload sirf `{ sub, role, agencyId }` hai —
+na username, na email. Identity ka asal source DB hai, token sirf *kis row ko
+dekhna hai* batata hai. Isi liye username badalne se purane token nahi tootte.
 
 **Har request par DB kyun check karte hain jab token mein pehle se role hai?**
 Kyunki token 12 ghante chalta hai. Agar beech mein admin ne kisi ko deactivate
@@ -447,6 +530,14 @@ data par*. Ek agency ka editor edit to kar sakta hai, par sirf apne kaam ko.
 Yeh scoping `work-orders.service.js`, `social-items.service.js`,
 `shoot-items.service.js`, aur `social-media-tracker.service.js` — chaaron mein
 alag-alag likhi gayi hai (duplicate logic, par kaam ek hi).
+
+> 🔴 **Jahan yeh scoping NAHI hai: `articles`.** `articles.service.getAllArticles(filters)`
+> `actor` leta hi nahi, aur `articles.routes.js` `viewer` ko bhi list/detail dono
+> par allow karta hai. Matlab Agency A ka viewer `GET /api/v1/articles` se
+> **har SKU** padh sakta hai, aur `GET /articles/:id` se kisi bhi article ki
+> tafseel. Parat 1 (role) lagi hui hai, Parat 2 (agency scope) nahi. Agar agency
+> users asal mein bahar ke vendor hain to yeh data leak hai, bug nahi. Tafseel aur
+> fix ka tareeqa: `ProjectStatus.md` §4.3.
 
 ---
 
@@ -543,8 +634,13 @@ include: { article: {...}, agency: {...}, socialItems: {...} }
 ```
 
 Dono ka maqsad ek hi hai: **jitna chahiye utna hi laao.** `SELECT *` kabhi nahi.
-Khas kar `passwordHash` — woh sirf `auth.repository.findUserByEmail` mein select
-hota hai, kahin aur nahi. Baqi har jagah `publicUserSelect` jaisa safe shape.
+Khas kar `passwordHash` — woh sirf `auth.repository.findUserByUsername` mein
+select hota hai, kahin aur nahi. Baqi har jagah `publicUserSelect` jaisa safe
+shape. (`auth.repository.js` mein ek `findUserById` bhi hai jo `passwordHash`
+select **nahi** karta — aur usey filhaal koi bulata nahi; woh `GET /auth/me` ke
+liye likha gaya tha jo abhi tak exist nahi karta, dekho Part 14. Isey
+`users.repository.findUserById` se confuse na karein — woh alag file ka alag
+function hai aur `users.service` usey istemaal karta hai.)
 
 ## 7.2 — Shared select objects (DRY)
 
@@ -555,6 +651,7 @@ export const articleSelect = { ... }      // har article query yahi use karti ha
 // users.repository.js
 const publicUserSelect = { id, email, name, role, active, agencyId, createdAt }
 // ↑ passwordHash GAYAB hai — yahi iska maqsad hai
+//   (par `username` bhi gayab hai — yeh bhool hai, Part 14 dekhein)
 
 // work-orders.repository.js
 const workOrderInclude = { article, agency, createdBy, qaApprovedBy,
@@ -869,6 +966,9 @@ service.addSocialItemToWorkOrder:
  6. resolvedAgencyId = input.agencyId ?? wo.agencyId
     (input.agencyId diya to uska bhi scope check)
  7. findAgencyWithRatesById → contentRateMap → resolveItemPrice
+    ⚠️ service `strict: Boolean(input.strictRates)` padhti hai, par
+       createSocialItemSchema mein yeh field hai hi nahi → Zod usey gira
+       deta hai → item level par strictRates HAMESHA false (Part 14)
  8. LIVE LINK RULE:
       parsedLiveAt    = input.liveAt ? new Date(input.liveAt) : null
       effectiveLiveAt = parsedLiveAt ?? (input.postLink ? new Date() : null)
@@ -1264,9 +1364,9 @@ Agar `/:id` upar hota, to `/social/eligible-articles` ko Express
 |--------|------|-------|------|
 | GET | `/api/v1/health` | — | Liveness (uptime) |
 | GET | `/api/v1/health/ready` | — | DB ping + memory (503 if down) |
-| POST | `/api/v1/auth/login` | — | Token lo |
+| POST | `/api/v1/auth/login` | — | Token lo — body `{ username, password }` |
 | GET | `/api/v1/users` | admin | Sab users |
-| POST | `/api/v1/users` | admin | Naya user |
+| POST | `/api/v1/users` | admin | Naya user — 🔴 abhi toota hua (username field nahi, Part 14) |
 | PATCH | `/api/v1/users/:id/status` | admin | Active/inactive |
 | GET | `/api/v1/articles` | sab | List (`?overallStatus&vendor&q`) |
 | GET | `/api/v1/articles/:id` | sab | Ek article + uske items |
@@ -1313,13 +1413,26 @@ Agar `/:id` upar hota, to `/social/eligible-articles` ko Express
 | `SELF_DEACTIVATION_NOT_ALLOWED` | 400 | admin khud ko band kare |
 | `UNAUTHORIZED` | 401 | header nahi / user inactive |
 | `INVALID_TOKEN` | 401 | expired / tampered JWT |
-| `INVALID_CREDENTIALS` | 401 | email ya password galat |
+| `INVALID_CREDENTIALS` | 401 | username ya password galat |
 | `ACCOUNT_INACTIVE` | 403 | login par active=false |
 | `FORBIDDEN` | 403 | role ya agency scope |
 | `NOT_FOUND` | 404 | record nahi / route nahi |
 | `CONFLICT` | 409 | duplicate (ya Prisma P2002) |
 | `PAYLOAD_TOO_LARGE` | 413 | body > 100kb |
 | `INTERNAL_ERROR` | 500 | unhandled |
+
+> ⚠️ **Ek gotcha: `agencies` module apne errors par `code` set nahi karta.**
+> `agencies.service.js` ka `createHttpError(statusCode, message)` sirf do argument
+> leta hai (baqi 4 modules teen lete hain: `statusCode, code, message`). Code set
+> na hone se `errorHandler` ka `err.code || 'INTERNAL_ERROR'` chalta hai. Natija:
+>
+> ```jsonc
+> // GET /api/v1/agencies/<ghalat-id>  → 404, lekin:
+> { "error": { "code": "INTERNAL_ERROR", "message": "Agency not found" } }
+> ```
+>
+> Status code sahi hai, `code` galat. Jo frontend `error.code` par branch karta
+> hai woh agencies ke liye kaam nahi karega — sirf `message` par chalega.
 
 ## 12.3 — Prisma error codes jo handle hue hain
 
@@ -1342,6 +1455,21 @@ editor@skulogo.local      / Editor@12345    (editor, internal)
 alpha.viewer@skulogo.local/ Agency@12345    (viewer, Creative Pixel Agency)
 beta.viewer@skulogo.local / Agency@12345    (viewer, BrightWave Media)
 ```
+
+> 🔴 **Yeh credentials ab login nahi karwa sakte.** Seed users ko **email** se
+> banata hai (`prisma.user.upsert({ where: { email } })` aur `ensureUser({ email })`),
+> par login ab **username** maangta hai aur schema mein `username` required hai.
+> Do natije:
+>
+> - Naye schema ke saath `node prisma/seed.js` chalega hi nahi — Prisma
+>   `username` ki kami par create reject karegi.
+> - Jo rows purane seed se pehle se maujood hain, unka `username` khali hai, to
+>   `findUserByUsername` unhein dhoond nahi payega → har login 401.
+>
+> Seed ko theek karne ke liye teen cheezein ek saath chahiye: username wali
+> migration, `users` module mein `username` field, aur seed ke har
+> `ensureUser`/`ensureAdmin` call mein `username`. Tab tak login ke liye user
+> haath se banana padega (DB mein seedha, ya users module theek karne ke baad).
 
 Seed ka tareeqa khud sikhane wala hai: woh `prisma.create` seedha nahi chalata,
 balki **services ke zariye** data banata hai (`createNewArticle`,
@@ -1405,29 +1533,69 @@ Data ulta-sidha?           → repository ka select/include dekho
 
 Yeh jaanna bhi utna hi zaroori hai ke kya nahi hai:
 
+### Sab se bara masla: SCHEMA aur MIGRATIONS alag ho chuke hain
+
+`prisma/migrations/` ki aakhri migration **2026-12-08** ki hai. Uske baad
+`schema.prisma` do baar badla hai, aur **ek bhi migration nahi bani**. Jo cheezein
+sirf schema mein hain, DB mein nahi:
+
+| Schema mein hai, migration mein nahi | Is par chalne wala code |
+|---|---|
+| table `agency_shoot_rates` | `findAgencyWithRatesById`, `upsertAgencyPriceList`, pura `work-orders-pricing.js` |
+| table `agency_content_rates` | wahi, plus `ContentType.agencyRates` |
+| `agencies.poc_name`, `poc_phone` | `agencySelect`, agencies create/update |
+| `users.username` (NOT NULL, unique) | pura login ka raasta |
+| `users.email` → nullable | `createUserSchema` abhi bhi required maangta hai |
+
+**Matlab:** fresh machine par `prisma migrate deploy` chala kar jo DB banegi, us par
+agencies, work orders, items aur login — **sab SQL level par fail karenge**. Jo dev
+DB chal rahi hai woh shayad `prisma db push` se bani thi, aur uska koi record nahi.
+
+Theek karne ka tareeqa: `prisma migrate dev --create-only` → generated SQL **padhein**
+(`username` ko `NOT NULL UNIQUE` ek hi step mein add nahi kiya ja sakta agar rows
+pehle se hain — pehle nullable add karein, phir backfill, phir constraint) → commit
+karein → scratch DB par `prisma migrate reset` chala kar app boot karke dekhein.
+
+### Username switch ke adhoore sire (2026-12-22)
+
 | Cheez | Haalat |
 |-------|--------|
-| **Pagination** | Koi list paginate nahi hoti. 10,000 articles aaye to sab ek saath. `take`/`skip` kahin nahi. |
+| **Username ki migration** | 🔴 Upar wali table dekhein — `username` column kisi migration mein nahi. |
+| **`users` module** | 🔴 `createUserSchema`, `createNewUser`, `publicUserSelect` — teenon abhi email-only hain. `POST /api/v1/users` naya user bana hi nahi sakta (required `username` missing). |
+| **`prisma/seed.js`** | 🔴 Email par chalta hai, naye schema ke saath fail karega (Part 12.4). |
+| **`req.user.username`** | 🟠 `authenticate` middleware `username` select nahi karta, to login ke baad pura system ab bhi `email` carry karta hai. |
+| **Frontend ka create-user form** | 🟠 `UsersPage.jsx` abhi `{ name, email, password, role }` bhejta hai — username ka field hai hi nahi. (Login wala form theek hai.) |
+
+### Purani kamiyan (abhi tak waise hi)
+
+| Cheez | Haalat |
+|-------|--------|
+| **Pagination** | Koi list paginate nahi hoti. 10,000 articles aaye to sab ek saath. `take`/`skip` kahin nahi (`grep` se 0 natije). |
 | **Rate limiting** | `express-rate-limit` package install hai par **kahin use nahi hua**. Login brute-force se khula hai. |
 | **Refresh token** | Sirf 12-ghante ka access token. Expire hone par dobara login. |
-| **`GET /auth/me`** | Frontend `authApi.me()` call karta hai par **backend par yeh route hai hi nahi** → 404 aayega. |
-| **`articleQaDone`** | Schema aur `select` mein hai par **koi code isey set nahi karta** — hamesha `false`. |
+| **`GET /auth/me`** | Frontend `authApi.me()` call karta hai par **backend par yeh route hai hi nahi** → 404 aayega. (`auth.repository.findUserById` is route ke liye taiyar pada hai, bas route/controller/service nahi.) |
+| **`articleQaDone`** | Schema mein hai aur 5 queries isey select karti hain (work-orders, social-items), par **backend code mein koi isey likhta nahi** — iska likhne wala ek DB trigger tha jo kisi migration mein mojood nahi (dekho `ProjectStatus.md` §4.2). `articles.repository.articleSelect` ne ab isey select karna bhi chhod diya hai, to `GET /articles` ke response mein yeh field aati hi nahi. |
 | **`delayed` status** | Enum mein hai, `deriveOverallStatus` kabhi return nahi karta. |
 | **`WorkOrder.qaStatus`** | Create par set hota hai, phir items aane ke baad kabhi reflect nahi karta — asal QA per-item hai. |
-| **Tests** | Sirf 2 files: health + error format, aur validate middleware ka unit test. Business logic (pricing, gates, derive) untested. |
+| **Tests** | Sirf 2 files, 7 tests (sab pass — 2026-12-22 par chala kar dekha). Health + error format + validate middleware. Business logic (pricing, gates, derive, scoping) poori untested. |
+| **Articles ki agency scoping** | 🔴 Nahi hai — Part 5.3 ka warning box dekhein. |
 | **Audit log** | `createdBy`/`updatedBy` hai, par "kya badla" ki history nahi. |
 | **`validate` middleware** | 1 route par (auth), baqi 7 modules controller mein parse karte hain. |
 | **Pricing duplication** | `resolveItemPrice` + `buildAgencyRateMaps` `work-orders-pricing.js` mein bhi hain **aur** `work-orders.service.js` mein dobara likhe hain. |
 | **Shoot QA + step sync atomicity** | Do alag writes, ek transaction mein nahi. |
+| **Lint saaf nahi** | `npm run lint` par **1 error**: `work-orders.service.js:6` mein `findAgencySummaryById` import hua par istemaal nahi hua (pricing `work-orders-pricing.js` mein shift hone ke baad bacha hua). Plus 14 `no-console` warnings (sab `seed.js` mein — wahan theek hai, eslint override chahiye). |
+| **`strictRates` / `preserveManualPrices` items par** | `social-items.schema.js` aur `shoot-items.schema.js` mein yeh fields **hain hi nahi**, par service unhein `input.strictRates` / `input.preserveManualPrices` se padhti hai. Zod unknown keys chup chaap gira deta hai (`.strict()` nahi lagaya gaya), to item-level par yeh dono hamesha `undefined` → `false` rehte hain. Sirf work-order level par kaam karte hain. |
 
 ---
 
 # EK SAFHE KA KHULASA
 
 ```
-DB                PostgreSQL · 8 tables · Prisma · UUID keys · snake_case @map
+DB                PostgreSQL · 9 tables · Prisma · UUID keys · snake_case @map
+LOGIN             username + password (email nahi — 2026-12-22 se)
 IDENTITY          JWT (12h) → { sub, role, agencyId } → har request par DB verify
 PERMISSION        role (authorize middleware) × agencyId (service scoping)
+                  ⚠️ articles par scoping laga hi nahi — Part 5.3
 VALIDATION        Zod — shape only (schema.js) · env bhi Zod se, fail-fast
 BUSINESS          Service layer — step gates, rate cards, QA fields, derived status
 DATA ACCESS       Repository — shared select/include · $transaction jahan zaroori
