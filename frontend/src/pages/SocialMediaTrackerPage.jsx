@@ -94,6 +94,15 @@ function formatDateTimeInline(isoString) {
     return parts.time ? `${parts.date} · ${parts.time}` : parts.date;
 }
 
+function isDistinctTimestamp(candidateIso, referenceIso) {
+    if (!candidateIso) return false;
+    if (!referenceIso) return true;
+    const a = new Date(candidateIso).getTime();
+    const b = new Date(referenceIso).getTime();
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return candidateIso !== referenceIso;
+    return Math.abs(a - b) > 1000;
+}
+
 function formatAgencyPoc(agency) {
     const rawParts = [agency?.pocName, agency?.pocPhone]
         .map((v) => String(v || '').trim())
@@ -167,28 +176,34 @@ function MetaInfoCard({ label, value, monospace = false, lines = [], children })
                 bgcolor: tokens.paper,
                 border: `1px solid ${tokens.line}`,
                 minWidth: 0,
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
             }}
         >
-            <Typography sx={{ fontSize: 11, color: tokens.inkSoft, mb: children ? 0.5 : 0.25 }}>
-                {label}
-            </Typography>
-
-            {children ?? (
-                <Typography
-                    noWrap
-                    sx={{
-                        fontSize: 13.5,
-                        fontWeight: 600,
-                        color: tokens.ink,
-                        ...(monospace ? { fontVariantNumeric: 'tabular-nums' } : {}),
-                    }}
-                >
-                    {value || '—'}
+            <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontSize: 11, color: tokens.inkSoft, mb: children ? 0.55 : 0.25 }}>
+                    {label}
                 </Typography>
-            )}
+
+                {children ?? (
+                    <Typography
+                        noWrap
+                        sx={{
+                            fontSize: 13.5,
+                            fontWeight: 600,
+                            color: tokens.ink,
+                            ...(monospace ? { fontVariantNumeric: 'tabular-nums' } : {}),
+                        }}
+                    >
+                        {value || '—'}
+                    </Typography>
+                )}
+            </Box>
 
             {lines.length > 0 && (
-                <Stack spacing={0.25} sx={{ mt: 0.6 }}>
+                <Stack spacing={0.3} sx={{ mt: 0.85 }}>
                     {lines.map((line) => (
                         <Typography
                             key={line.label}
@@ -240,8 +255,9 @@ function TrackerTickCell({ done, isPending = false, statusText, dateTime, isReje
                         justifyContent: 'center',
                         bgcolor: done ? tokens.accent : tokens.paper,
                         color: done ? '#FAFAFA' : isRejected ? tokens.coralText : tokens.inkSoft,
-                        border: `1px solid ${done ? tokens.accent : isRejected ? tokens.coralText : tokens.line
-                            }`,
+                        border: `1px solid ${
+                            done ? tokens.accent : isRejected ? tokens.coralText : tokens.line
+                        }`,
                         flexShrink: 0,
                     }}
                 >
@@ -385,7 +401,9 @@ export default function SocialMediaTrackerPage() {
         null;
 
     const agencyContact = formatAgencyPoc(detailsRow?.agency);
-    const articleTitle = detailsRow?.article?.name?.trim() || '—';
+    const skuCode = detailsRow?.article?.skuCode?.trim() || '—';
+    const articleName = detailsRow?.article?.name?.trim() || '';
+    const modalTitle = articleName ? `${skuCode} — ${articleName}` : skuCode;
 
     return (
         <Box sx={{ width: '100%' }}>
@@ -726,7 +744,7 @@ export default function SocialMediaTrackerPage() {
                                 color: tokens.ink,
                             }}
                         >
-                            {detailsRow?.article?.skuCode || '—'} — {articleTitle}
+                            {modalTitle}
                         </Typography>
                         <Typography noWrap sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.25 }}>
                             Work Order: {detailsRow?.workOrderCode || '—'} · Agency: {detailsRow?.agency?.name || '—'}
@@ -752,6 +770,7 @@ export default function SocialMediaTrackerPage() {
                         sx={{
                             display: 'grid',
                             gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                            gridAutoRows: '1fr',
                             gap: 1.25,
                             mb: 2,
                         }}
@@ -775,8 +794,10 @@ export default function SocialMediaTrackerPage() {
                         <MetaInfoCard
                             label="Web Shoot"
                             lines={[
-                                { label: 'WO Assigned', value: formatDateTimeInline(woAssignedAt) },
-                                { label: 'Completed', value: formatDateTimeInline(webCompletedAt) },
+                                {
+                                    label: detailsWebShoot ? 'Received' : 'Status',
+                                    value: detailsWebShoot ? formatDateTimeInline(webCompletedAt) : 'Pending',
+                                }
                             ]}
                         >
                             <ShootFlagBadge value={detailsWebShoot} />
@@ -784,8 +805,11 @@ export default function SocialMediaTrackerPage() {
                         <MetaInfoCard
                             label="AI Shoot"
                             lines={[
-                                { label: 'WO Assigned', value: formatDateTimeInline(woAssignedAt) },
-                                { label: 'Completed', value: formatDateTimeInline(aiCompletedAt) },
+                                {
+                                    label: detailsAiShoot ? 'Received' : 'Status',
+                                    value: detailsAiShoot ? formatDateTimeInline(aiCompletedAt) : 'Pending',
+                                }
+                                
                             ]}
                         >
                             <ShootFlagBadge value={detailsAiShoot} />
@@ -797,14 +821,18 @@ export default function SocialMediaTrackerPage() {
                             const col = detailsRow?.columns?.[key];
                             if (!col) return null;
 
+                            const showLinkUpdated =
+                                Boolean(col.postLink) &&
+                                isDistinctTimestamp(col.updatedAt, col.liveAt || col.approvedAt || col.submittedAt);
+
                             const timelineRows = [
                                 { label: 'Submitted', value: formatDateTimeInline(col.submittedAt) },
                                 { label: 'Approved / QA', value: formatDateTimeInline(col.approvedAt) },
                                 { label: 'Rejected', value: formatDateTimeInline(col.rejectedAt) },
                                 { label: 'Posted / Live', value: formatDateTimeInline(col.liveAt) },
                                 {
-                                    label: 'Link added',
-                                    value: col.postLink ? formatDateTimeInline(col.updatedAt) : null,
+                                    label: 'Link updated',
+                                    value: showLinkUpdated ? formatDateTimeInline(col.updatedAt) : null,
                                 },
                             ].filter((item) => Boolean(item.value));
 

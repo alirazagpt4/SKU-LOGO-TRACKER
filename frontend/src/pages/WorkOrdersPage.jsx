@@ -176,25 +176,6 @@ function getRateWarning(rateEntry, label) {
     return '';
 }
 
-function QaBadge({ status }) {
-    const key = status || 'pending';
-    const st = QA_STYLE[key] || QA_STYLE.pending;
-    return (
-        <Chip
-            size="small"
-            label={st.label}
-            sx={{
-                bgcolor: st.bg,
-                color: st.color,
-                border: `1px solid ${tokens.line}`,
-                fontWeight: 600,
-                fontSize: 11.5,
-                ...(key === 'needs_qa' ? qaAttentionSx : {}),
-            }}
-        />
-    );
-}
-
 export default function WorkOrdersPage() {
     const { isAgencyScoped, agencyId } = useAuth();
     const [search, setSearch] = useState('');
@@ -284,11 +265,6 @@ export default function WorkOrdersPage() {
     const addTargetRateMaps = useMemo(
         () => buildAgencyRateMaps(agenciesById.get(addTargetAgencyId)),
         [agenciesById, addTargetAgencyId],
-    );
-
-    const editRateMaps = useMemo(
-        () => buildAgencyRateMaps(agenciesById.get(editForm?.agencyId)),
-        [agenciesById, editForm?.agencyId],
     );
 
     const contentTypesById = useMemo(() => {
@@ -509,7 +485,6 @@ export default function WorkOrdersPage() {
             size: item.size || '',
             color: item.color || '',
             price: item.price != null ? String(item.price) : '',
-            priceSource: 'manual',
             strictRates: true,
         });
     };
@@ -520,13 +495,12 @@ export default function WorkOrdersPage() {
     };
 
     const saveEditItem = async () => {
-        if (!editForm.size.trim()) return;
+        if (!editForm?.size?.trim()) return;
         const payload = {
             articleId: editForm.articleId,
             agencyId: editForm.agencyId,
             size: editForm.size.trim(),
             color: editForm.color.trim() || null,
-            price: editForm.price.trim() ? Number(editForm.price) : null,
             strictRates: editForm.strictRates,
         };
         if (activeViewWo?.category === 'web_shoot') {
@@ -1030,7 +1004,6 @@ export default function WorkOrdersPage() {
                         </TableBody>
                     </Table>
                 </TableContainer>
-
 
                 <TablePagination
                     component="div"
@@ -1641,10 +1614,11 @@ export default function WorkOrdersPage() {
                                                     <TextField size="small" label="Color" value={editForm.color} onChange={(e) => setEditForm((f) => ({ ...f, color: e.target.value }))} />
                                                     <TextField
                                                         size="small"
-                                                        label="Price"
+                                                        label="Price (locked)"
                                                         type="number"
+                                                        disabled
                                                         value={editForm.price}
-                                                        onChange={(e) => setEditForm((f) => ({ ...f, price: e.target.value, priceSource: 'manual' }))}
+                                                        InputProps={{ readOnly: true }}
                                                     />
                                                 </Stack>
                                                 <Stack direction="row" spacing={1} justifyContent="flex-end">
@@ -1674,3 +1648,4 @@ export default function WorkOrdersPage() {
         </Box>
     );
 }
+
