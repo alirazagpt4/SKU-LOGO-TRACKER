@@ -8,9 +8,8 @@ import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import ArticlesPage from './pages/ArticlesPage';
 import WorkOrdersPage from './pages/WorkOrdersPage';
-import AgenciesPage from './pages/AgenciesPage';
 import SocialMediaTrackerPage from './pages/SocialMediaTrackerPage';
-import ContentTypesPage from './pages/ContentTypesPage';
+import MasterDataPage from './pages/MasterDataPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -42,8 +41,9 @@ export default function App() {
                   <Route path="/articles" element={<ArticlesPage />} />
                   <Route path="/social-media-tracker" element={<SocialMediaTrackerPage />} />
                   <Route path="/work-orders" element={<WorkOrdersPage />} />
-                  <Route path="/agencies" element={<AgenciesPage />} />
-                  <Route path="/content-types" element={<ContentTypesPage />} />
+                  <Route path="/master-data" element={<MasterDataPage />} />
+                  <Route path="/agencies" element={<Navigate to="/master-data" replace />} />
+                  <Route path="/content-types" element={<Navigate to="/master-data?tab=content-types" replace />} />
                 </Route>
               </Route>
 

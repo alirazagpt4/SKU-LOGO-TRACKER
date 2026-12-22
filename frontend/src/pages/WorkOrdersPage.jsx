@@ -57,7 +57,6 @@ import {
     useEligibleSocialArticles,
     useUpdateShootItem,
     useUpdateSocialItem,
-    useUpdateWorkOrder,
     useWorkOrders,
 } from '../hooks/useWorkOrders';
 
@@ -97,16 +96,39 @@ function getShootItems(row) {
 }
 
 function getRowItems(row) {
-    return row?.category === 'web_shoot' ? getShootItems(row) : getSocialItems(row);
+    if (row?.category === 'web_shoot') {
+        const items = getShootItems(row);
+        return items.length ? items : Array.isArray(row?.items) ? row.items : [];
+    }
+    const items = getSocialItems(row);
+    return items.length ? items : Array.isArray(row?.items) ? row.items : [];
 }
 
-function getDistinctItemArticles(items) {
-    const map = new Map();
+function getArticleCount(row) {
+    const items = getRowItems(row);
+    const keys = new Set();
+
     for (const item of items) {
-        const sku = item?.article?.skuCode;
-        if (sku && !map.has(sku)) map.set(sku, item.article);
+        const key = item?.articleId || item?.article?.id || item?.article?.skuCode;
+        if (key) keys.add(String(key));
     }
-    return Array.from(map.values());
+
+    if (keys.size > 0) return keys.size;
+    if (typeof row?._count?.articles === 'number') return row._count.articles;
+    if (typeof row?.articleCount === 'number') return row.articleCount;
+    if (row?.articleId) return 1;
+    return 0;
+}
+
+function formatShortDate(value) {
+    if (!value) return '—';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value);
+    return d.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    });
 }
 
 function getContentTypeLabel(item, contentTypesById) {
@@ -200,9 +222,8 @@ export default function WorkOrdersPage() {
         strictRates: true,
     });
 
-    const [viewItemsWo, setViewItemsWo] = useState(null);
-    const [switchAgencyId, setSwitchAgencyId] = useState('');
-    const [preserveManualOnSwitch, setPreserveManualOnSwitch] = useState(false);
+    const [viewItemsWoId, setViewItemsWoId] = useState(null);
+    const [viewItemsWoSnapshot, setViewItemsWoSnapshot] = useState(null);
     const [editingItemId, setEditingItemId] = useState(null);
     const [editForm, setEditForm] = useState(null);
     const [rejectingItemId, setRejectingItemId] = useState(null);
@@ -227,11 +248,23 @@ export default function WorkOrdersPage() {
     const { articles = [] } = useArticles();
     const { agencies = [] } = useAgenciesList();
     const createMutation = useCreateWorkOrder();
-    const updateMutation = useUpdateWorkOrder();
     const addSocialItemMutation = useAddSocialItem();
     const addShootItemMutation = useAddShootItem();
     const updateSocialItemMutation = useUpdateSocialItem();
     const updateShootItemMutation = useUpdateShootItem();
+
+    const activeViewWo = useMemo(() => {
+        if (!viewItemsWoId) return null;
+        return workOrders.find((w) => w.id === viewItemsWoId) || viewItemsWoSnapshot;
+    }, [workOrders, viewItemsWoId, viewItemsWoSnapshot]);
+
+    const articlesById = useMemo(() => {
+        const map = new Map();
+        for (const a of articles) {
+            if (a?.id) map.set(a.id, a);
+        }
+        return map;
+    }, [articles]);
 
     const agenciesById = useMemo(() => {
         const map = new Map();
@@ -273,9 +306,8 @@ export default function WorkOrdersPage() {
 
     const addItemMutation = isSocial ? addSocialItemMutation : addShootItemMutation;
     const activeUpdateMutation =
-        viewItemsWo?.category === 'web_shoot' ? updateShootItemMutation : updateSocialItemMutation;
+        activeViewWo?.category === 'web_shoot' ? updateShootItemMutation : updateSocialItemMutation;
 
-    // Re-sync auto-filled rate_card prices when agency changes in create dialog.
     useEffect(() => {
         if (!openCreate || !activeCreateAgencyId) return;
         setItemSelections((prev) => {
@@ -422,25 +454,6 @@ export default function WorkOrdersPage() {
         },
     ];
 
-    const handleOpenAddItemModal = (row) => {
-        addSocialItemMutation.reset();
-        addShootItemMutation.reset();
-        setAddTargetWo(row);
-        const defaultTypeKey =
-            row.category === 'web_shoot' ? 'web_shoot' : contentTypes[0]?.id || '';
-        const maps = buildAgencyRateMaps(agenciesById.get(row.agencyId || row.agency?.id));
-        const rateEntry = lookupRateEntry(row.category, defaultTypeKey, maps);
-        setAddItemForm({
-            articleId: row.articleId || row.article?.id || '',
-            typeKey: defaultTypeKey,
-            size: '',
-            color: '',
-            price: rateEntry?.enabled && rateEntry?.price != null ? String(rateEntry.price) : '',
-            priceSource: 'rate_card',
-            strictRates: true,
-        });
-    };
-
     const handleCloseAddItemModal = () => {
         if (addSocialItemMutation.isPending || addShootItemMutation.isPending) return;
         setAddTargetWo(null);
@@ -490,7 +503,7 @@ export default function WorkOrdersPage() {
             articleId: item.articleId || item.article?.id || '',
             agencyId: item.agencyId || item.agency?.id || '',
             typeKey:
-                viewItemsWo?.category === 'web_shoot'
+                activeViewWo?.category === 'web_shoot'
                     ? item.shootType
                     : item.contentTypeId || item.contentType?.id || '',
             size: item.size || '',
@@ -516,7 +529,7 @@ export default function WorkOrdersPage() {
             price: editForm.price.trim() ? Number(editForm.price) : null,
             strictRates: editForm.strictRates,
         };
-        if (viewItemsWo?.category === 'web_shoot') {
+        if (activeViewWo?.category === 'web_shoot') {
             payload.shootType = editForm.typeKey;
         } else {
             payload.contentTypeId = editForm.typeKey;
@@ -525,22 +538,8 @@ export default function WorkOrdersPage() {
         cancelEditItem();
     };
 
-    const handleSwitchWorkOrderAgency = async () => {
-        if (!viewItemsWo?.id || !switchAgencyId) return;
-        const res = await updateMutation.mutateAsync({
-            id: viewItemsWo.id,
-            payload: {
-                agencyId: switchAgencyId,
-                strictRates: true,
-                preserveManualPrices: preserveManualOnSwitch,
-            },
-        });
-        const updatedWo = res?.workOrder ?? res;
-        if (updatedWo?.id) setViewItemsWo(updatedWo);
-    };
-
-    const handleItemApprove = (itemId) => {
-        activeUpdateMutation.mutate({ itemId, payload: { qaStatus: 'approved' } });
+    const handleItemApprove = async (itemId) => {
+        await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'approved' } });
     };
 
     const handleItemRejectStart = (itemId) => {
@@ -563,21 +562,18 @@ export default function WorkOrdersPage() {
         setRejectReason('');
     };
 
-    const handleItemSendBack = (itemId) => {
-        activeUpdateMutation.mutate({ itemId, payload: { qaStatus: 'pending' } });
+    const handleItemSendBack = async (itemId) => {
+        await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'pending' } });
     };
 
     const openViewItemsDialog = (row) => {
-        updateMutation.reset();
-        setViewItemsWo(row);
-        setSwitchAgencyId(row?.agencyId || row?.agency?.id || '');
-        setPreserveManualOnSwitch(false);
+        setViewItemsWoId(row.id);
+        setViewItemsWoSnapshot(row);
     };
 
     const closeViewItemsDialog = () => {
-        setViewItemsWo(null);
-        setSwitchAgencyId('');
-        setPreserveManualOnSwitch(false);
+        setViewItemsWoId(null);
+        setViewItemsWoSnapshot(null);
         setEditingItemId(null);
         setEditForm(null);
         setRejectingItemId(null);
@@ -691,8 +687,43 @@ export default function WorkOrdersPage() {
         setPage(0);
     };
 
-    const viewedItems = viewItemsWo ? getRowItems(viewItemsWo) : [];
-    const isViewingSocial = viewItemsWo?.category === 'social_media';
+    const viewedItems = activeViewWo ? getRowItems(activeViewWo) : [];
+    const isViewingSocial = activeViewWo?.category === 'social_media';
+
+    const groupedViewedItems = useMemo(() => {
+        const map = new Map();
+        for (const item of viewedItems) {
+            const linkedArt = item?.article || articlesById.get(item?.articleId) || null;
+            const sku = linkedArt?.skuCode || item?.skuCode || item?.articleId || 'Unknown SKU';
+            const name = linkedArt?.name || item?.articleName || '';
+            const key = `${sku}::${name}`;
+
+            if (!map.has(key)) {
+                map.set(key, {
+                    key,
+                    sku,
+                    name,
+                    requestedAt:
+                        item?.createdAt ||
+                        item?.requestedAt ||
+                        activeViewWo?.createdAt ||
+                        null,
+                    items: [],
+                });
+            }
+            const group = map.get(key);
+            const itemDate = item?.createdAt || item?.requestedAt || activeViewWo?.createdAt;
+            if (itemDate && (!group.requestedAt || new Date(itemDate) < new Date(group.requestedAt))) {
+                group.requestedAt = itemDate;
+            }
+            group.items.push({
+                ...item,
+                _resolvedSku: sku,
+                _resolvedName: name,
+            });
+        }
+        return Array.from(map.values());
+    }, [viewedItems, activeViewWo, articlesById]);
 
     const filteredRows = workOrders.filter((row) => {
         if (filters.category !== 'all' && row.category !== filters.category) return false;
@@ -731,9 +762,9 @@ export default function WorkOrdersPage() {
                 }
             />
 
-            {(isError || updateMutation.isError) && (
+            {isError && (
                 <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
-                    {error?.message || updateMutation.error?.message || 'Work order request failed.'}
+                    {error?.message || 'Work order request failed.'}
                 </Alert>
             )}
 
@@ -837,19 +868,83 @@ export default function WorkOrdersPage() {
                     <Table sx={{ minWidth: 740, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ width: '19%', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, py: 1.5 }}>
+                                <TableCell
+                                    align="left"
+                                    sx={{
+                                        width: '19%',
+                                        px: 1.75,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        borderRight: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
                                     WO#
                                 </TableCell>
-                                <TableCell align="center" sx={{ width: '17%', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, py: 1.5 }}>
+                                <TableCell
+                                    align="center"
+                                    sx={{
+                                        width: '17%',
+                                        px: 1.5,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        borderRight: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
                                     Type
                                 </TableCell>
-                                <TableCell sx={{ width: '24%', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, py: 1.5 }}>
+                                <TableCell
+                                    align="left"
+                                    sx={{
+                                        width: '24%',
+                                        px: 1.75,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        borderRight: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
                                     Agency
                                 </TableCell>
-                                <TableCell align="center" sx={{ width: '15%', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, py: 1.5 }}>
+                                <TableCell
+                                    align="center"
+                                    sx={{
+                                        width: '15%',
+                                        px: 1.5,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        borderRight: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
                                     # Articles
                                 </TableCell>
-                                <TableCell align="center" sx={{ width: '25%', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, py: 1.5 }}>
+                                <TableCell
+                                    align="center"
+                                    sx={{
+                                        width: '25%',
+                                        px: 1.5,
+                                        py: 1.5,
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        whiteSpace: 'nowrap',
+                                    }}
+                                >
                                     Action
                                 </TableCell>
                             </TableRow>
@@ -870,7 +965,7 @@ export default function WorkOrdersPage() {
                                 </TableRow>
                             ) : (
                                 paginatedRows.map((row) => {
-                                    const distinctArticles = getDistinctItemArticles(getRowItems(row));
+                                    const articleCount = getArticleCount(row);
                                     const typeLabel = CATEGORY_META[row.category]?.label || row.category;
 
                                     return (
@@ -882,49 +977,51 @@ export default function WorkOrdersPage() {
                                                 '& td': {
                                                     borderBottom: `1px solid ${tokens.line}`,
                                                     verticalAlign: 'middle',
-                                                    py: 1.5,
+                                                    py: 1.4,
                                                 },
                                             }}
                                         >
-                                            <TableCell>
+                                            <TableCell align="left" sx={{ px: 1.75, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
                                                     {row.workOrderCode || '—'}
                                                 </Typography>
                                             </TableCell>
-                                            <TableCell align="center">
-                                                <Box component="span" sx={{ display: 'inline-block', px: 1.2, py: 0.4, borderRadius: '6px', bgcolor: tokens.surfaceMuted, border: `1px solid ${tokens.line}`, color: tokens.ink, fontSize: 12, fontWeight: 600 }}>
+                                            <TableCell align="center" sx={{ px: 1.5, borderRight: `1px solid ${tokens.line}` }}>
+                                                <Box component="span" sx={{ display: 'inline-block', minWidth: 96, px: 1.2, py: 0.35, borderRadius: '6px', bgcolor: tokens.surfaceMuted, border: `1px solid ${tokens.line}`, color: tokens.ink, fontSize: 12, fontWeight: 600 }}>
                                                     {typeLabel}
                                                 </Box>
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell align="left" sx={{ px: 1.75, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography noWrap sx={{ fontSize: 13, color: tokens.ink }}>
                                                     {getRowAgencyLabel(row)}
                                                 </Typography>
                                             </TableCell>
-                                            <TableCell align="center">
-                                                <Box component="span" sx={{ display: 'inline-block', px: 1.2, py: 0.35, borderRadius: '6px', bgcolor: tokens.surfaceMuted, border: `1px solid ${tokens.line}`, fontSize: 12, fontWeight: 600, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
-                                                    {distinctArticles.length}
+                                            <TableCell align="center" sx={{ px: 1.5, borderRight: `1px solid ${tokens.line}` }}>
+                                                <Box component="span" sx={{ display: 'inline-block', minWidth: 44, px: 1.2, py: 0.35, borderRadius: '6px', bgcolor: tokens.surfaceMuted, border: `1px solid ${tokens.line}`, fontSize: 12, fontWeight: 600, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
+                                                    {articleCount}
                                                 </Box>
                                             </TableCell>
-                                            <TableCell align="center">
-                                                <Tooltip title="View work order details">
-                                                    <IconButton
-                                                        size="small"
-                                                        onClick={() => openViewItemsDialog(row)}
-                                                        aria-label="View work order details"
-                                                        sx={{
-                                                            width: 32,
-                                                            height: 32,
-                                                            borderRadius: '8px',
-                                                            border: `1px solid ${tokens.line}`,
-                                                            bgcolor: tokens.paper,
-                                                            color: tokens.ink,
-                                                            '&:hover': { bgcolor: tokens.accent, borderColor: tokens.accent, color: '#FAFAFA' },
-                                                        }}
-                                                    >
-                                                        <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
-                                                    </IconButton>
-                                                </Tooltip>
+                                            <TableCell align="center" sx={{ px: 1.5 }}>
+                                                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                    <Tooltip title="View work order details">
+                                                        <IconButton
+                                                            size="small"
+                                                            onClick={() => openViewItemsDialog(row)}
+                                                            aria-label="View work order details"
+                                                            sx={{
+                                                                width: 30,
+                                                                height: 30,
+                                                                borderRadius: '8px',
+                                                                border: `1px solid ${tokens.line}`,
+                                                                bgcolor: tokens.paper,
+                                                                color: tokens.ink,
+                                                                '&:hover': { bgcolor: tokens.accent, borderColor: tokens.accent, color: '#FAFAFA' },
+                                                            }}
+                                                        >
+                                                            <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                </Box>
                                             </TableCell>
                                         </TableRow>
                                     );
@@ -933,6 +1030,7 @@ export default function WorkOrdersPage() {
                         </TableBody>
                     </Table>
                 </TableContainer>
+
 
                 <TablePagination
                     component="div"
@@ -1242,101 +1340,302 @@ export default function WorkOrdersPage() {
                 </Box>
             </Dialog>
 
-            {/* View Work Order Items, Agency Switch & QA Modal */}
-            <Dialog open={Boolean(viewItemsWo)} onClose={closeViewItemsDialog} fullWidth maxWidth="sm">
-                <DialogTitle sx={{ px: 3, py: 2, borderBottom: `1px solid ${tokens.line}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
-                    <Box sx={{ minWidth: 0 }}>
-                        <Typography noWrap sx={{ fontFamily: '"Cormorant Garamond", "Georgia", serif', fontSize: 28, fontWeight: 700, lineHeight: 1.15, color: tokens.ink }}>
-                            {viewItemsWo?.workOrderCode || 'Work Order'}
-                        </Typography>
-                        <Typography noWrap sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.25 }}>
-                            {CATEGORY_META[viewItemsWo?.category]?.label || viewItemsWo?.category} · {viewItemsWo ? getRowAgencyLabel(viewItemsWo) : '—'}
-                        </Typography>
-                    </Box>
+            {/* View Work Order Details Modal */}
+            <Dialog open={Boolean(activeViewWo)} onClose={closeViewItemsDialog} fullWidth maxWidth="md">
+                <Box
+                    sx={{
+                        px: 3,
+                        py: 1.75,
+                        bgcolor: tokens.surfaceMuted,
+                        borderBottom: `1px solid ${tokens.line}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 2,
+                    }}
+                >
+                    <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
+                        Work order details
+                    </Typography>
+                    <IconButton
+                        size="small"
+                        onClick={closeViewItemsDialog}
+                        aria-label="Close"
+                        sx={{ color: tokens.inkSoft }}
+                    >
+                        <CloseIcon fontSize="small" />
+                    </IconButton>
+                </Box>
 
-                    <Stack direction="row" spacing={1} alignItems="center">
-                        <Button size="small" variant="outlined" startIcon={<AddIcon fontSize="small" />} onClick={() => handleOpenAddItemModal(viewItemsWo)} sx={{ borderRadius: '8px', fontSize: 12 }}>
-                            Add Item
-                        </Button>
-                        <IconButton size="small" onClick={closeViewItemsDialog} sx={{ border: `1px solid ${tokens.line}`, borderRadius: '8px', color: tokens.inkSoft }}>
-                            <CloseIcon fontSize="small" />
-                        </IconButton>
+                <Box
+                    sx={{
+                        px: 3,
+                        py: 2,
+                        bgcolor: tokens.paper,
+                        borderBottom: `1px solid ${tokens.line}`,
+                        display: 'flex',
+                        flexDirection: { xs: 'column', sm: 'row' },
+                        alignItems: { xs: 'flex-start', sm: 'baseline' },
+                        justifyContent: 'space-between',
+                        gap: 1.5,
+                    }}
+                >
+                    <Typography
+                        sx={{
+                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
+                            fontSize: 30,
+                            fontWeight: 700,
+                            lineHeight: 1.1,
+                            color: tokens.ink,
+                        }}
+                    >
+                        {activeViewWo?.workOrderCode || 'Work Order'}
+                    </Typography>
+
+                    <Stack direction="row" spacing={2.5} flexWrap="wrap" alignItems="center">
+                        <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                            Agency:{' '}
+                            <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
+                                {activeViewWo ? getRowAgencyLabel(activeViewWo) : '—'}
+                            </Box>
+                        </Typography>
+                        <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                            Articles:{' '}
+                            <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
+                                {groupedViewedItems.length}
+                            </Box>
+                        </Typography>
                     </Stack>
-                </DialogTitle>
+                </Box>
 
                 <DialogContent sx={{ px: 3, py: 2.5, bgcolor: tokens.bg }}>
-                    {!isAgencyScoped && viewItemsWo && (
-                        <Paper elevation={0} sx={{ p: 1.75, mb: 2, borderRadius: '10px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
-                            <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink, mb: 1 }}>
-                                Agency & Rate Sync
-                            </Typography>
-                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems="center">
-                                <FormControl size="small" fullWidth>
-                                    <InputLabel>Switch Agency</InputLabel>
-                                    <Select
-                                        label="Switch Agency"
-                                        value={switchAgencyId}
-                                        onChange={(e) => setSwitchAgencyId(e.target.value)}
-                                    >
-                                        {agencies.map((ag) => (
-                                            <MenuItem key={ag.id} value={ag.id}>
-                                                {ag.name}
-                                            </MenuItem>
-                                        ))}
-                                    </Select>
-                                </FormControl>
-                                <Button
-                                    size="small"
-                                    variant="contained"
-                                    disabled={updateMutation.isPending || !switchAgencyId}
-                                    onClick={handleSwitchWorkOrderAgency}
-                                    sx={{ bgcolor: tokens.accent, color: '#FAFAFA', whiteSpace: 'nowrap', '&:hover': { bgcolor: tokens.accentHover } }}
-                                >
-                                    Sync Rates
-                                </Button>
-                            </Stack>
-                            <FormControlLabel
-                                sx={{ mt: 0.75 }}
-                                control={
-                                    <Checkbox
-                                        size="small"
-                                        checked={preserveManualOnSwitch}
-                                        onChange={(e) => setPreserveManualOnSwitch(e.target.checked)}
-                                    />
-                                }
-                                label={<Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>Preserve manual item prices on agency switch</Typography>}
-                            />
-                        </Paper>
-                    )}
+                    <Typography
+                        sx={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            letterSpacing: '0.07em',
+                            textTransform: 'uppercase',
+                            color: tokens.inkSoft,
+                            mb: 1.5,
+                        }}
+                    >
+                        Articles in this work order
+                    </Typography>
 
-                    {viewedItems.length === 0 ? (
-                        <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>No items added to this work order yet.</Typography>
+                    {groupedViewedItems.length === 0 ? (
+                        <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>
+                            No items added to this work order yet.
+                        </Typography>
                     ) : (
-                        <Stack spacing={1.5}>
-                            {viewedItems.map((item) => {
-                                const isEditing = editingItemId === item.id;
-                                const isRejecting = rejectingItemId === item.id;
-                                const typeLabel = getItemTypeLabel(item, viewItemsWo?.category, contentTypesById);
+                        <Stack spacing={1.75}>
+                            {groupedViewedItems.map((group, idx) => {
+                                const completedDates = group.items
+                                    .map((it) => it?.liveAt || it?.qaApprovedAt || it?.completedAt)
+                                    .filter(Boolean)
+                                    .map((v) => new Date(v).getTime())
+                                    .filter((t) => !Number.isNaN(t));
+                                const latestCompleted =
+                                    completedDates.length > 0 ? new Date(Math.max(...completedDates)) : null;
+
+                                const activeEditItem = group.items.find((it) => it.id === editingItemId);
 
                                 return (
-                                    <Paper key={item.id} elevation={0} sx={{ p: 2, borderRadius: '10px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
-                                        <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} flexWrap="wrap" sx={{ mb: 1 }}>
-                                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                                                <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>
-                                                    {item.article?.skuCode || 'Article'} — {typeLabel}
-                                                </Typography>
-                                                <QaBadge status={item.qaStatus} />
-                                            </Stack>
+                                    <Paper
+                                        key={group.key}
+                                        elevation={0}
+                                        sx={{
+                                            p: 2,
+                                            borderRadius: '10px',
+                                            border: `1px solid ${tokens.line}`,
+                                            bgcolor: tokens.paper,
+                                        }}
+                                    >
+                                        <Typography sx={{ fontSize: 14, fontWeight: 700, color: tokens.ink, mb: 1.25 }}>
+                                            <Box component="span" sx={{ color: tokens.inkSoft, mr: 0.75, fontWeight: 500 }}>
+                                                {idx + 1}.
+                                            </Box>
+                                            {group.sku}
+                                            {group.name ? ` — ${group.name}` : ''}
+                                        </Typography>
 
-                                            {!isEditing && (
-                                                <Button size="small" onClick={() => startEditItem(item)} sx={{ fontSize: 12 }}>
-                                                    Edit
-                                                </Button>
-                                            )}
+                                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+                                            {group.items.map((item) => {
+                                                const typeLabel = getItemTypeLabel(
+                                                    item,
+                                                    activeViewWo?.category,
+                                                    contentTypesById
+                                                );
+                                                const statusKey = item.qaStatus || 'pending';
+                                                const statusLabel =
+                                                    item.liveAt || item.postLink
+                                                        ? 'Live'
+                                                        : QA_STYLE[statusKey]?.label || 'Pending';
+                                                const isRejected = statusKey === 'rejected';
+
+                                                const parts = [item._resolvedSku, typeLabel];
+                                                if (item.size) parts.push(`Size ${item.size}`);
+                                                if (item.color) parts.push(item.color);
+                                                if (item.price != null) parts.push(`Rs ${Number(item.price).toFixed(2)}`);
+                                                parts.push(statusLabel);
+
+                                                return (
+                                                    <Chip
+                                                        key={item.id}
+                                                        size="small"
+                                                        label={`• ${parts.join(' · ')}`}
+                                                        sx={{
+                                                            bgcolor: isRejected ? tokens.coralTint : tokens.surfaceMuted,
+                                                            color: isRejected ? tokens.coralText : tokens.ink,
+                                                            border: `1px solid ${tokens.line}`,
+                                                            fontWeight: 500,
+                                                            fontSize: 12,
+                                                            borderRadius: '999px',
+                                                            px: 0.5,
+                                                        }}
+                                                    />
+                                                );
+                                            })}
                                         </Stack>
 
-                                        {isEditing && editForm ? (
-                                            <Stack spacing={1.25} sx={{ mt: 1 }}>
+                                        <Stack direction="row" spacing={3} flexWrap="wrap" sx={{ mb: 1.25 }}>
+                                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
+                                                Request date:{' '}
+                                                <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
+                                                    {formatShortDate(group.requestedAt)}
+                                                </Box>
+                                            </Typography>
+                                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
+                                                Completed date:{' '}
+                                                <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
+                                                    {latestCompleted ? formatShortDate(latestCompleted) : 'Pending'}
+                                                </Box>
+                                            </Typography>
+                                        </Stack>
+
+                                        <Divider sx={{ borderColor: tokens.line, mb: 1.25 }} />
+
+                                        <Stack spacing={1}>
+                                            {group.items.map((item) => {
+                                                const isRejecting = rejectingItemId === item.id;
+                                                const typeLabel = getItemTypeLabel(
+                                                    item,
+                                                    activeViewWo?.category,
+                                                    contentTypesById
+                                                );
+
+                                                return (
+                                                    <Box
+                                                        key={item.id}
+                                                        sx={{
+                                                            display: 'flex',
+                                                            flexDirection: { xs: 'column', sm: 'row' },
+                                                            alignItems: { xs: 'stretch', sm: 'center' },
+                                                            justifyContent: 'space-between',
+                                                            gap: 1,
+                                                        }}
+                                                    >
+                                                        <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}>
+                                                            {item._resolvedSku} — {typeLabel}
+                                                            {item.qaNote && item.qaStatus === 'rejected' && (
+                                                                <Box component="span" sx={{ fontWeight: 400, color: tokens.inkSoft, ml: 1 }}>
+                                                                    “{item.qaNote}”
+                                                                </Box>
+                                                            )}
+                                                        </Typography>
+
+                                                        {isRejecting ? (
+                                                            <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: 1, maxWidth: 460 }}>
+                                                                <TextField
+                                                                    size="small"
+                                                                    label="Reason for rejection"
+                                                                    fullWidth
+                                                                    value={rejectReason}
+                                                                    onChange={(e) => setRejectReason(e.target.value)}
+                                                                />
+                                                                <Button size="small" variant="contained" color="error" onClick={() => handleItemRejectConfirm(item.id)}>
+                                                                    Confirm
+                                                                </Button>
+                                                                <Button size="small" onClick={handleItemRejectCancel}>
+                                                                    Cancel
+                                                                </Button>
+                                                            </Stack>
+                                                        ) : item.qaStatus === 'approved' ? (
+                                                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                                                                <Button size="small" onClick={() => handleItemSendBack(item.id)}>
+                                                                    Send back
+                                                                </Button>
+                                                                {isViewingSocial &&
+                                                                    (item.postLink ? (
+                                                                        <Link
+                                                                            href={item.postLink}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            underline="hover"
+                                                                            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: 12, fontWeight: 600, color: tokens.ink }}
+                                                                        >
+                                                                            View live post <OpenInNewIcon fontSize="inherit" />
+                                                                        </Link>
+                                                                    ) : (
+                                                                        <>
+                                                                            <TextField
+                                                                                size="small"
+                                                                                placeholder="Paste post link"
+                                                                                type="url"
+                                                                                value={liveLinkDrafts[item.id] || ''}
+                                                                                onChange={(e) =>
+                                                                                    setLiveLinkDrafts((prev) => ({
+                                                                                        ...prev,
+                                                                                        [item.id]: e.target.value,
+                                                                                    }))
+                                                                                }
+                                                                                sx={{ width: 200 }}
+                                                                            />
+                                                                            <Button
+                                                                                size="small"
+                                                                                variant="contained"
+                                                                                onClick={() => handleMarkLive(item.id)}
+                                                                                sx={{ bgcolor: tokens.accent, color: '#FAFAFA', '&:hover': { bgcolor: tokens.accentHover } }}
+                                                                            >
+                                                                                Mark live
+                                                                            </Button>
+                                                                        </>
+                                                                    ))}
+                                                                <Button size="small" onClick={() => startEditItem(item)}>
+                                                                    Edit
+                                                                </Button>
+                                                            </Stack>
+                                                        ) : (
+                                                            <Stack direction="row" spacing={1} alignItems="center">
+                                                                {item.qaStatus === 'rejected' ? (
+                                                                    <Button size="small" onClick={() => handleItemSendBack(item.id)}>
+                                                                        Send back
+                                                                    </Button>
+                                                                ) : (
+                                                                    <>
+                                                                        <Button
+                                                                            size="small"
+                                                                            onClick={() => handleItemApprove(item.id)}
+                                                                            sx={{ bgcolor: tokens.accent, color: '#FAFAFA', borderRadius: '8px', px: 1.5, fontSize: 12, '&:hover': { bgcolor: tokens.accentHover } }}
+                                                                        >
+                                                                            Approve
+                                                                        </Button>
+                                                                        <Button size="small" color="error" onClick={() => handleItemRejectStart(item.id)}>
+                                                                            Reject
+                                                                        </Button>
+                                                                    </>
+                                                                )}
+                                                                <Button size="small" onClick={() => startEditItem(item)}>
+                                                                    Edit
+                                                                </Button>
+                                                            </Stack>
+                                                        )}
+                                                    </Box>
+                                                );
+                                            })}
+                                        </Stack>
+
+                                        {activeEditItem && editForm && (
+                                            <Stack spacing={1.25} sx={{ mt: 1.5, pt: 1.25, borderTop: `1px solid ${tokens.line}` }}>
                                                 <Stack direction="row" spacing={1}>
                                                     <TextField size="small" label="Size" value={editForm.size} onChange={(e) => setEditForm((f) => ({ ...f, size: e.target.value }))} />
                                                     <TextField size="small" label="Color" value={editForm.color} onChange={(e) => setEditForm((f) => ({ ...f, color: e.target.value }))} />
@@ -1348,15 +1647,6 @@ export default function WorkOrdersPage() {
                                                         onChange={(e) => setEditForm((f) => ({ ...f, price: e.target.value, priceSource: 'manual' }))}
                                                     />
                                                 </Stack>
-                                                {(() => {
-                                                    const rateEntry = lookupRateEntry(viewItemsWo?.category, editForm.typeKey, editRateMaps);
-                                                    const warn = getRateWarning(rateEntry, typeLabel);
-                                                    return warn ? (
-                                                        <Alert severity="warning" sx={{ py: 0.25, fontSize: 12 }}>
-                                                            {warn}
-                                                        </Alert>
-                                                    ) : null;
-                                                })()}
                                                 <Stack direction="row" spacing={1} justifyContent="flex-end">
                                                     <Button size="small" onClick={cancelEditItem}>Cancel</Button>
                                                     <Button size="small" variant="contained" onClick={saveEditItem} sx={{ bgcolor: tokens.accent, color: '#FAFAFA', '&:hover': { bgcolor: tokens.accentHover } }}>
@@ -1364,66 +1654,6 @@ export default function WorkOrdersPage() {
                                                     </Button>
                                                 </Stack>
                                             </Stack>
-                                        ) : (
-                                            <>
-                                                <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mb: 1.25 }}>
-                                                    {item.size && <Chip size="small" variant="outlined" label={`Size: ${item.size}`} />}
-                                                    {item.color && <Chip size="small" variant="outlined" label={item.color} />}
-                                                    {item.price != null && <Chip size="small" variant="outlined" label={`Rs ${item.price}`} />}
-                                                </Stack>
-
-                                                <Divider sx={{ borderColor: tokens.line, mb: 1.25 }} />
-
-                                                {isRejecting ? (
-                                                    <Stack direction="row" spacing={1} alignItems="center">
-                                                        <TextField size="small" label="Reason for rejection" fullWidth value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
-                                                        <Button size="small" variant="contained" color="error" onClick={() => handleItemRejectConfirm(item.id)}>Confirm</Button>
-                                                        <Button size="small" onClick={handleItemRejectCancel}>Cancel</Button>
-                                                    </Stack>
-                                                ) : item.qaStatus === 'approved' ? (
-                                                    <Stack spacing={1}>
-                                                        <Stack direction="row" spacing={1} alignItems="center">
-                                                            <Button size="small" onClick={() => handleItemSendBack(item.id)}>Send back</Button>
-                                                        </Stack>
-
-                                                        {isViewingSocial && (
-                                                            item.postLink ? (
-                                                                <Link href={item.postLink} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: 12.5, fontWeight: 600, color: tokens.ink }}>
-                                                                    View live post <OpenInNewIcon fontSize="inherit" />
-                                                                </Link>
-                                                            ) : (
-                                                                <Stack direction="row" spacing={1} alignItems="center">
-                                                                    <TextField
-                                                                        size="small"
-                                                                        label="Paste post link"
-                                                                        type="url"
-                                                                        fullWidth
-                                                                        value={liveLinkDrafts[item.id] || ''}
-                                                                        onChange={(e) => setLiveLinkDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                                                                    />
-                                                                    <Button size="small" variant="contained" onClick={() => handleMarkLive(item.id)} sx={{ bgcolor: tokens.accent, color: '#FAFAFA', '&:hover': { bgcolor: tokens.accentHover } }}>
-                                                                        Mark live
-                                                                    </Button>
-                                                                </Stack>
-                                                            )
-                                                        )}
-                                                    </Stack>
-                                                ) : item.qaStatus === 'rejected' ? (
-                                                    <Stack spacing={0.5}>
-                                                        <Button size="small" onClick={() => handleItemSendBack(item.id)}>Send back</Button>
-                                                        {item.qaNote && <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>“{item.qaNote}”</Typography>}
-                                                    </Stack>
-                                                ) : (
-                                                    <Stack direction="row" spacing={1} alignItems="center">
-                                                        <Button size="small" onClick={() => handleItemApprove(item.id)} sx={{ bgcolor: tokens.accent, color: '#FAFAFA', borderRadius: '8px', px: 1.5, fontSize: 12, '&:hover': { bgcolor: tokens.accentHover } }}>
-                                                            Approve
-                                                        </Button>
-                                                        <Button size="small" color="error" onClick={() => handleItemRejectStart(item.id)}>
-                                                            Reject
-                                                        </Button>
-                                                    </Stack>
-                                                )}
-                                            </>
                                         )}
                                     </Paper>
                                 );
@@ -1433,7 +1663,10 @@ export default function WorkOrdersPage() {
                 </DialogContent>
 
                 <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
-                    <Button onClick={closeViewItemsDialog} sx={{ bgcolor: tokens.accent, color: '#FAFAFA', borderRadius: '8px', px: 2.25, py: 0.7, fontSize: 12.5, fontWeight: 500, '&:hover': { bgcolor: tokens.accentHover } }}>
+                    <Button
+                        onClick={closeViewItemsDialog}
+                        sx={{ bgcolor: tokens.accent, color: '#FAFAFA', borderRadius: '8px', px: 2.25, py: 0.7, fontSize: 12.5, fontWeight: 500, '&:hover': { bgcolor: tokens.accentHover } }}
+                    >
                         Close
                     </Button>
                 </DialogActions>

@@ -26,13 +26,6 @@ const STEPS_SUMMARY = [
     { key: 'step6LiveOnShopify', label: 'Live on Website', dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'] },
 ];
 
-function extractWorkOrders(data) {
-    if (Array.isArray(data)) return data;
-    if (Array.isArray(data?.workOrders)) return data.workOrders;
-    if (Array.isArray(data?.data)) return data.data;
-    return [];
-}
-
 function formatDateTime(value) {
     if (!value) return '—';
     const d = new Date(value);
@@ -58,27 +51,68 @@ function getStepDateText(article, dateKeys = []) {
     return '—';
 }
 
-function getShootTypeLabel(wo) {
+function formatQaStatus(qaStatus, article) {
+    const normalized = String(qaStatus || '').toLowerCase();
+    if (normalized === 'approved' || normalized === 'done') {
+        return article?.step6LiveOnShopify ? 'Approved · Live' : 'Completed';
+    }
+    if (normalized === 'rejected') return 'Rejected';
+    if (article?.step6LiveOnShopify) return 'Live';
+    return 'In Progress';
+}
+
+function getTypeLabel(item, fallbackCategory) {
     const raw = String(
-        wo?.shootType ||
-            wo?.type ||
-            wo?.category ||
-            wo?.contentType?.key ||
-            wo?.contentType?.slug ||
-            wo?.contentType?.label ||
-            wo?.contentTypeName ||
-            ''
+        item?.shootType ||
+        fallbackCategory ||
+        item?.workOrder?.category ||
+        ''
     ).toLowerCase();
 
     if (raw.includes('ai')) return 'AI Shoot';
     if (raw.includes('web')) return 'Web Shoot';
-    return (
-        wo?.contentType?.label ||
-        wo?.contentTypeName ||
-        wo?.shootType ||
-        wo?.type ||
-        'Work Order'
-    );
+    if (raw.includes('social')) return 'Social Media';
+    return item?.shootType || item?.workOrder?.category || 'Work Order';
+}
+
+function normalizeWorkOrderItems(article, fallbackList) {
+    const rows = [];
+
+    const pushItems = (items, defaultCategory) => {
+        if (!Array.isArray(items)) return;
+        for (const item of items) {
+            const wo = item?.workOrder || item;
+            const code =
+                wo?.workOrderCode ||
+                wo?.workOrderNumber ||
+                wo?.orderNumber ||
+                wo?.code ||
+                `WO-${wo?.id || item?.id}`;
+            const completedAt =
+                item?.qaApprovedAt ||
+                (article?.step6LiveOnShopify ? article?.step6LiveOnShopifyAt : null);
+
+            rows.push({
+                id: `${defaultCategory}-${item?.id || wo?.id || code}`,
+                code,
+                typeLabel: getTypeLabel(item, defaultCategory),
+                agencyName: wo?.agency?.name || wo?.agencyName || '—',
+                assignedAt: wo?.assignedAt || wo?.createdAt || null,
+                completedAt,
+                statusLabel: formatQaStatus(item?.qaStatus, article),
+                isCompleted: Boolean(completedAt) || String(item?.qaStatus || '').toLowerCase() === 'approved',
+            });
+        }
+    };
+
+    pushItems(article?.shootWorkOrderItems, 'shoot');
+    pushItems(article?.socialWorkOrderItems, 'social');
+
+    if (rows.length === 0 && Array.isArray(fallbackList)) {
+        pushItems(fallbackList, 'work_order');
+    }
+
+    return rows;
 }
 
 export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClose }) {
@@ -102,16 +136,23 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
     const article =
         detailQuery.data?.article || detailQuery.data?.data || detailQuery.data || null;
 
-    const linkedWorkOrders = Array.isArray(embeddedWorkOrders)
+    const fallbackList = Array.isArray(embeddedWorkOrders)
         ? embeddedWorkOrders
-        : extractWorkOrders(workOrdersQuery.data);
+        : Array.isArray(workOrdersQuery.data?.workOrders)
+            ? workOrdersQuery.data.workOrders
+            : Array.isArray(workOrdersQuery.data?.data)
+                ? workOrdersQuery.data.data
+                : Array.isArray(workOrdersQuery.data)
+                    ? workOrdersQuery.data
+                    : [];
+
+    const currentArticle = article || fallbackArticle;
+    const workOrderRows = normalizeWorkOrderItems(currentArticle, fallbackList);
 
     const isLoading =
         detailQuery.isLoading || (workOrdersQuery.isLoading && !Array.isArray(embeddedWorkOrders));
     const isError = detailQuery.isError || workOrdersQuery.isError;
     const error = detailQuery.error || workOrdersQuery.error;
-
-    const currentArticle = article || fallbackArticle;
 
     return (
         <Dialog
@@ -156,7 +197,6 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                     </Alert>
                 ) : (
                     <Stack spacing={2.5}>
-                        {/* Steps Status Overview */}
                         <Box>
                             <Typography
                                 sx={{
@@ -226,7 +266,6 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
 
                         <Divider sx={{ borderColor: tokens.line }} />
 
-                        {/* Bottom: Assigned Work Orders Detail */}
                         <Box>
                             <Typography
                                 sx={{
@@ -238,10 +277,10 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                                     mb: 1,
                                 }}
                             >
-                                Assigned Work Orders ({linkedWorkOrders.length})
+                                Work Orders ({workOrderRows.length})
                             </Typography>
 
-                            {linkedWorkOrders.length === 0 ? (
+                            {workOrderRows.length === 0 ? (
                                 <Paper
                                     elevation={0}
                                     sx={{
@@ -252,84 +291,98 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                                     }}
                                 >
                                     <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                                        No work orders assigned to this article.
+                                        No work orders linked to this article.
                                     </Typography>
                                 </Paper>
                             ) : (
                                 <Stack spacing={1}>
-                                    {linkedWorkOrders.map((wo) => {
-                                        const woNumber =
-                                            wo.workOrderNumber || wo.orderNumber || wo.code || `WO-${wo.id}`;
-                                        const shootType = getShootTypeLabel(wo);
-                                        const assignedDate = formatDateTime(
-                                            wo.assignedAt || wo.createdAt || wo.updatedAt
-                                        );
+                                    {workOrderRows.map((wo) => (
+                                        <Paper
+                                            key={wo.id}
+                                            elevation={0}
+                                            sx={{
+                                                p: 1.4,
+                                                borderRadius: '8px',
+                                                bgcolor: tokens.bg,
+                                                border: `1px solid ${tokens.line}`,
+                                                display: 'flex',
+                                                alignItems: 'flex-start',
+                                                justifyContent: 'space-between',
+                                                gap: 1.5,
+                                            }}
+                                        >
+                                            <Box sx={{ minWidth: 0 }}>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 13,
+                                                        fontWeight: 600,
+                                                        color: tokens.ink,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    {wo.code}
+                                                </Typography>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 11,
+                                                        color: tokens.inkSoft,
+                                                        mt: 0.3,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    Assigned: {formatDateTime(wo.assignedAt)}
+                                                </Typography>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 11,
+                                                        color: wo.isCompleted ? tokens.ink : tokens.inkSoft,
+                                                        fontWeight: wo.isCompleted ? 600 : 400,
+                                                        mt: 0.2,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : 'Pending'}
+                                                </Typography>
+                                            </Box>
 
-                                        return (
-                                            <Paper
-                                                key={wo.id}
-                                                elevation={0}
-                                                sx={{
-                                                    p: 1.4,
-                                                    borderRadius: '8px',
-                                                    bgcolor: tokens.bg,
-                                                    border: `1px solid ${tokens.line}`,
-                                                    display: 'flex',
-                                                    alignItems: 'flex-start',
-                                                    justifyContent: 'space-between',
-                                                    gap: 1.5,
-                                                }}
-                                            >
-                                                <Box sx={{ minWidth: 0 }}>
-                                                    <Typography
-                                                        noWrap
-                                                        sx={{
-                                                            fontSize: 13,
-                                                            fontWeight: 600,
-                                                            color: tokens.ink,
-                                                            fontVariantNumeric: 'tabular-nums',
-                                                        }}
-                                                    >
-                                                        {woNumber}
-                                                    </Typography>
-                                                    <Typography
-                                                        noWrap
-                                                        sx={{
-                                                            fontSize: 11,
-                                                            color: tokens.inkSoft,
-                                                            mt: 0.3,
-                                                            fontVariantNumeric: 'tabular-nums',
-                                                        }}
-                                                    >
-                                                        Assigned: {assignedDate}
-                                                    </Typography>
-                                                </Box>
-
-                                                <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
-                                                    <Typography
-                                                        noWrap
-                                                        sx={{
-                                                            fontSize: 12,
-                                                            fontWeight: 600,
-                                                            color: tokens.ink,
-                                                        }}
-                                                    >
-                                                        {shootType}
-                                                    </Typography>
-                                                    <Typography
-                                                        noWrap
-                                                        sx={{
-                                                            fontSize: 11,
-                                                            color: tokens.inkSoft,
-                                                            mt: 0.2,
-                                                        }}
-                                                    >
-                                                        {wo.agency?.name || wo.agencyName || '—'}
-                                                    </Typography>
-                                                </Box>
-                                            </Paper>
-                                        );
-                                    })}
+                                            <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 12,
+                                                        fontWeight: 600,
+                                                        color: tokens.ink,
+                                                    }}
+                                                >
+                                                    {wo.typeLabel}
+                                                </Typography>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 11,
+                                                        color: tokens.inkSoft,
+                                                        mt: 0.2,
+                                                    }}
+                                                >
+                                                    {wo.agencyName}
+                                                </Typography>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 10.5,
+                                                        fontWeight: 600,
+                                                        color: wo.isCompleted ? tokens.accent : tokens.inkSoft,
+                                                        mt: 0.25,
+                                                    }}
+                                                >
+                                                    {wo.statusLabel}
+                                                </Typography>
+                                            </Box>
+                                        </Paper>
+                                    ))}
                                 </Stack>
                             )}
                         </Box>

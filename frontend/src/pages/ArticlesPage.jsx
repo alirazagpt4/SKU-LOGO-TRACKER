@@ -447,7 +447,7 @@ export default function ArticlesPage() {
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
-                title="Articles"
+                title="Articles List"
                 subtitle="Track all 6 lifecycle steps with timestamps and linked work orders."
                 action={
                     <Button

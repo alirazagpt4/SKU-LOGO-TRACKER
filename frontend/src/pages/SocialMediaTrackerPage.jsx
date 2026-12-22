@@ -23,21 +23,21 @@ import {
     Tooltip,
     Typography,
 } from '@mui/material';
+import CheckIcon from '@mui/icons-material/Check';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { useSocialMediaTracker } from '../hooks/useSocialMediaTracker';
-import { useUpdateSocialItem } from '../hooks/useWorkOrders';
 import { tokens, qaAttentionSx } from '../theme/theme';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 
 const COL_WIDTHS = {
-    article: 240,
-    shoot: 120,
-    deliverable: 145,
-    workOrder: 185,
+    article: 220,
+    shoot: 145,
+    deliverable: 155,
+    view: 84,
 };
 
 const STATUS_META = {
@@ -61,19 +61,28 @@ function getRowKey(row, index = 0) {
     return `${articlePart}-${woPart}`;
 }
 
-function formatDateTime(isoString) {
+function formatDateTimeParts(isoString) {
     if (!isoString) return null;
     const d = new Date(isoString);
-    if (Number.isNaN(d.getTime())) return String(isoString);
-    return `${d.toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-    })} · ${d.toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true,
-    })}`;
+    if (Number.isNaN(d.getTime())) return { date: String(isoString), time: null };
+    return {
+        date: d.toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+        }),
+        time: d.toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+        }),
+    };
+}
+
+function formatDateTimeInline(isoString) {
+    const parts = formatDateTimeParts(isoString);
+    if (!parts) return null;
+    return parts.time ? `${parts.date} · ${parts.time}` : parts.date;
 }
 
 function resolveShootValue(row, rowKey, articleKey) {
@@ -152,16 +161,114 @@ function MetaInfoCard({ label, value, monospace = false, children }) {
     );
 }
 
+function TrackerTickCell({ done, isPending = false, statusText, dateTime, isRejected = false }) {
+    const dt = formatDateTimeParts(dateTime);
+
+    return (
+        <Box
+            sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 0.45,
+                py: 0.55,
+                px: 0.75,
+                borderRadius: '8px',
+                bgcolor: done ? tokens.surfaceMuted : isRejected ? tokens.coralTint : tokens.bg,
+                border: `1px solid ${isRejected ? tokens.coralText : tokens.line}`,
+            }}
+        >
+            <Stack direction="row" spacing={0.7} alignItems="center" justifyContent="center">
+                <Box
+                    sx={{
+                        width: 22,
+                        height: 22,
+                        borderRadius: '50%',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        bgcolor: done ? tokens.accent : tokens.paper,
+                        color: done ? '#FAFAFA' : isRejected ? tokens.coralText : tokens.inkSoft,
+                        border: `1px solid ${
+                            done ? tokens.accent : isRejected ? tokens.coralText : tokens.line
+                        }`,
+                        flexShrink: 0,
+                    }}
+                >
+                    {done ? (
+                        <CheckIcon sx={{ fontSize: 12, strokeWidth: 2.5 }} />
+                    ) : (
+                        <Box
+                            sx={{
+                                width: 5,
+                                height: 5,
+                                borderRadius: '50%',
+                                bgcolor: isPending ? tokens.ink : '#BDBDBD',
+                            }}
+                        />
+                    )}
+                </Box>
+
+                <Typography
+                    noWrap
+                    sx={{
+                        fontSize: 11,
+                        fontWeight: done || isPending ? 600 : 500,
+                        color: isRejected ? tokens.coralText : done ? tokens.ink : tokens.inkSoft,
+                    }}
+                >
+                    {statusText}
+                </Typography>
+            </Stack>
+
+            {dt ? (
+                <Box sx={{ textAlign: 'center', lineHeight: 1.2 }}>
+                    <Typography
+                        noWrap
+                        sx={{
+                            fontSize: 10.5,
+                            fontWeight: 500,
+                            color: tokens.ink,
+                            fontVariantNumeric: 'tabular-nums',
+                        }}
+                    >
+                        {dt.date}
+                    </Typography>
+                    {dt.time && (
+                        <Typography
+                            noWrap
+                            sx={{
+                                fontSize: 10,
+                                color: tokens.inkSoft,
+                                fontVariantNumeric: 'tabular-nums',
+                            }}
+                        >
+                            {dt.time}
+                        </Typography>
+                    )}
+                </Box>
+            ) : (
+                <Typography
+                    sx={{
+                        fontSize: 10.5,
+                        color: tokens.inkSoft,
+                        lineHeight: 1.2,
+                        fontVariantNumeric: 'tabular-nums',
+                    }}
+                >
+                    No timestamp
+                </Typography>
+            )}
+        </Box>
+    );
+}
+
 export default function SocialMediaTrackerPage() {
     const [search, setSearch] = useState('');
     const [selectedRowKey, setSelectedRowKey] = useState(null);
-    const [rejectingKey, setRejectingKey] = useState(null);
-    const [rejectReason, setRejectReason] = useState('');
-    const [liveLinkDrafts, setLiveLinkDrafts] = useState({});
-    const [actionError, setActionError] = useState('');
 
     const { rows = [], columns = [], isLoading, isError, error } = useSocialMediaTracker();
-    const updateSocialItemMutation = useUpdateSocialItem();
 
     const filteredRows = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -183,93 +290,19 @@ export default function SocialMediaTrackerPage() {
         COL_WIDTHS.article +
         COL_WIDTHS.shoot * 2 +
         columns.length * COL_WIDTHS.deliverable +
-        COL_WIDTHS.workOrder;
+        COL_WIDTHS.view;
 
-    const resetTransientDialogState = () => {
-        setRejectingKey(null);
-        setRejectReason('');
-        setActionError('');
-    };
-
-    const closeDetails = () => {
-        setSelectedRowKey(null);
-        setLiveLinkDrafts({});
-        resetTransientDialogState();
-    };
-
-    const openDetails = (row, idx) => {
-        resetTransientDialogState();
-        setSelectedRowKey(getRowKey(row, idx));
-    };
-
-    const handleApprove = async (itemId) => {
-        if (!itemId) return;
-        setActionError('');
-        try {
-            await updateSocialItemMutation.mutateAsync({
-                itemId,
-                payload: { qaStatus: 'approved' },
-            });
-        } catch (err) {
-            setActionError(err?.message || 'Could not approve item.');
-        }
-    };
-
-    const handleRejectStart = (key) => {
-        setActionError('');
-        setRejectingKey(key);
-        setRejectReason('');
-    };
-
-    const handleRejectConfirm = async (itemId) => {
-        if (!itemId || !rejectReason.trim()) return;
-        setActionError('');
-        try {
-            await updateSocialItemMutation.mutateAsync({
-                itemId,
-                payload: { qaStatus: 'rejected', qaNote: rejectReason.trim() },
-            });
-            setRejectingKey(null);
-            setRejectReason('');
-        } catch (err) {
-            setActionError(err?.message || 'Could not reject item.');
-        }
-    };
-
-    const handleSendBack = async (itemId) => {
-        if (!itemId) return;
-        setActionError('');
-        try {
-            await updateSocialItemMutation.mutateAsync({
-                itemId,
-                payload: { qaStatus: 'pending' },
-            });
-        } catch (err) {
-            setActionError(err?.message || 'Could not update status.');
-        }
-    };
-
-    const handleMarkLive = async (itemId, key) => {
-        const link = (liveLinkDrafts[key] || '').trim();
-        if (!itemId || !link) return;
-        setActionError('');
-        try {
-            await updateSocialItemMutation.mutateAsync({
-                itemId,
-                payload: { postLink: link, liveAt: new Date().toISOString() },
-            });
-            setLiveLinkDrafts((prev) => ({ ...prev, [key]: '' }));
-        } catch (err) {
-            setActionError(err?.message || 'Could not mark item live.');
-        }
-    };
+    const closeDetails = () => setSelectedRowKey(null);
+    const openDetails = (row, idx) => setSelectedRowKey(getRowKey(row, idx));
 
     const headerCellSx = {
-        fontSize: 12,
+        px: 1.25,
+        py: 1.5,
+        fontSize: 11.5,
         fontWeight: 600,
         color: tokens.ink,
         borderBottom: `1px solid ${tokens.line}`,
-        py: 1.5,
+        borderRight: `1px solid ${tokens.line}`,
         whiteSpace: 'nowrap',
     };
 
@@ -278,7 +311,10 @@ export default function SocialMediaTrackerPage() {
 
     return (
         <Box sx={{ width: '100%' }}>
-            <PageHeaderBanner title="Social Media Tracker" />
+            <PageHeaderBanner
+                title="Social Media Tracker"
+                subtitle="Read-only overview of shoot readiness, QA statuses, and live posts."
+            />
 
             {isError && (
                 <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
@@ -379,18 +415,21 @@ export default function SocialMediaTrackerPage() {
                         },
                     }}
                 >
-                    <Table sx={{ minWidth: computedMinWidth }}>
+                    <Table sx={{ minWidth: computedMinWidth, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ ...headerCellSx, minWidth: COL_WIDTHS.article }}>
+                                <TableCell
+                                    align="left"
+                                    sx={{ ...headerCellSx, width: COL_WIDTHS.article, px: 2 }}
+                                >
                                     Article
                                 </TableCell>
 
-                                <TableCell align="center" sx={{ ...headerCellSx, minWidth: COL_WIDTHS.shoot }}>
+                                <TableCell align="center" sx={{ ...headerCellSx, width: COL_WIDTHS.shoot }}>
                                     Web Shoot
                                 </TableCell>
 
-                                <TableCell align="center" sx={{ ...headerCellSx, minWidth: COL_WIDTHS.shoot }}>
+                                <TableCell align="center" sx={{ ...headerCellSx, width: COL_WIDTHS.shoot }}>
                                     AI Shoot
                                 </TableCell>
 
@@ -398,14 +437,21 @@ export default function SocialMediaTrackerPage() {
                                     <TableCell
                                         key={col.key}
                                         align="center"
-                                        sx={{ ...headerCellSx, minWidth: COL_WIDTHS.deliverable }}
+                                        sx={{ ...headerCellSx, width: COL_WIDTHS.deliverable }}
                                     >
                                         {col.label}
                                     </TableCell>
                                 ))}
 
-                                <TableCell align="center" sx={{ ...headerCellSx, minWidth: COL_WIDTHS.workOrder }}>
-                                    Work Order
+                                <TableCell
+                                    align="center"
+                                    sx={{
+                                        ...headerCellSx,
+                                        width: COL_WIDTHS.view,
+                                        borderRight: 'none',
+                                    }}
+                                >
+                                    View
                                 </TableCell>
                             </TableRow>
                         </TableHead>
@@ -432,80 +478,115 @@ export default function SocialMediaTrackerPage() {
                                     </TableCell>
                                 </TableRow>
                             ) : (
-                                filteredRows.map((row, idx) => (
-                                    <TableRow
-                                        key={getRowKey(row, idx)}
-                                        hover
-                                        sx={{
-                                            '&:hover': { bgcolor: tokens.bg },
-                                            '& td': {
-                                                borderBottom: `1px solid ${tokens.line}`,
-                                                verticalAlign: 'middle',
-                                                py: 1.5,
-                                            },
-                                        }}
-                                    >
-                                        <TableCell sx={{ minWidth: COL_WIDTHS.article }}>
-                                            <Typography
-                                                noWrap
-                                                sx={{
-                                                    fontSize: 13.5,
-                                                    fontWeight: 600,
-                                                    color: tokens.ink,
-                                                    fontVariantNumeric: 'tabular-nums',
-                                                }}
-                                            >
-                                                {row.article?.skuCode || '—'}
-                                            </Typography>
-                                            <Typography
-                                                noWrap
-                                                sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.2 }}
-                                            >
-                                                {row.article?.name || '—'}
-                                            </Typography>
-                                        </TableCell>
+                                filteredRows.map((row, idx) => {
+                                    const webShoot = resolveShootValue(row, 'webShoot', 'step2WebShootReceived');
+                                    const aiShoot = resolveShootValue(row, 'aiShoot', 'step3AiShootReceived');
 
-                                        <TableCell align="center" sx={{ minWidth: COL_WIDTHS.shoot }}>
-                                            <ShootFlagBadge
-                                                value={resolveShootValue(row, 'webShoot', 'step2WebShootReceived')}
-                                            />
-                                        </TableCell>
-
-                                        <TableCell align="center" sx={{ minWidth: COL_WIDTHS.shoot }}>
-                                            <ShootFlagBadge
-                                                value={resolveShootValue(row, 'aiShoot', 'step3AiShootReceived')}
-                                            />
-                                        </TableCell>
-
-                                        {columns.map((col) => (
+                                    return (
+                                        <TableRow
+                                            key={getRowKey(row, idx)}
+                                            hover
+                                            sx={{
+                                                '&:hover': { bgcolor: tokens.bg },
+                                                '& td': {
+                                                    borderBottom: `1px solid ${tokens.line}`,
+                                                    verticalAlign: 'middle',
+                                                    py: 1.2,
+                                                },
+                                            }}
+                                        >
                                             <TableCell
-                                                key={col.key}
-                                                align="center"
-                                                sx={{ minWidth: COL_WIDTHS.deliverable }}
+                                                align="left"
+                                                sx={{ px: 2, borderRight: `1px solid ${tokens.line}` }}
                                             >
-                                                <StatusBadge status={row.columns?.[col.key]?.status} />
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 13,
+                                                        fontWeight: 600,
+                                                        color: tokens.ink,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    {row.article?.skuCode || '—'}
+                                                </Typography>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{ fontSize: 12, color: tokens.inkSoft, mt: 0.15 }}
+                                                >
+                                                    {row.article?.name || 'No article name'}
+                                                </Typography>
                                             </TableCell>
-                                        ))}
 
-                                        <TableCell align="center" sx={{ minWidth: COL_WIDTHS.workOrder }}>
-                                            <Box
-                                                sx={{
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: 1.5,
-                                                }}
+                                            <TableCell
+                                                align="center"
+                                                sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}
                                             >
-                                                
+                                                <TrackerTickCell
+                                                    done={Boolean(webShoot)}
+                                                    statusText={
+                                                        typeof webShoot === 'boolean'
+                                                            ? webShoot
+                                                                ? 'Done'
+                                                                : 'Pending'
+                                                            : 'N/A'
+                                                    }
+                                                    dateTime={row.webShootAt || row.article?.step2WebShootReceivedAt}
+                                                />
+                                            </TableCell>
 
-                                                <Tooltip title="View details">
+                                            <TableCell
+                                                align="center"
+                                                sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}
+                                            >
+                                                <TrackerTickCell
+                                                    done={Boolean(aiShoot)}
+                                                    statusText={
+                                                        typeof aiShoot === 'boolean'
+                                                            ? aiShoot
+                                                                ? 'Done'
+                                                                : 'Pending'
+                                                            : 'N/A'
+                                                    }
+                                                    dateTime={row.aiShootAt || row.article?.step3AiShootReceivedAt}
+                                                />
+                                            </TableCell>
+
+                                            {columns.map((col) => {
+                                                const cell = row.columns?.[col.key] || {};
+                                                const status = String(cell.status || 'pending').toLowerCase();
+                                                const isDone = status === 'approved' || status === 'live';
+                                                const isRejected = status === 'rejected';
+                                                const isPending = status === 'needs_qa';
+                                                const statusMeta = STATUS_META[status] || STATUS_META.pending;
+
+                                                return (
+                                                    <TableCell
+                                                        key={col.key}
+                                                        align="center"
+                                                        sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}
+                                                    >
+                                                        <TrackerTickCell
+                                                            done={isDone}
+                                                            isPending={isPending}
+                                                            isRejected={isRejected}
+                                                            statusText={statusMeta.label}
+                                                            dateTime={cell.liveAt || cell.updatedAt}
+                                                        />
+                                                    </TableCell>
+                                                );
+                                            })}
+
+                                            <TableCell align="center" sx={{ px: 1 }}>
+                                                <Tooltip disableInteractive title="View details" placement="top">
                                                     <IconButton
                                                         size="small"
+                                                        type="button"
                                                         onClick={() => openDetails(row, idx)}
                                                         aria-label="View work order details"
                                                         sx={{
                                                             width: 30,
                                                             height: 30,
-                                                            flexShrink: 0,
                                                             borderRadius: '8px',
                                                             border: `1px solid ${tokens.line}`,
                                                             bgcolor: tokens.paper,
@@ -517,13 +598,13 @@ export default function SocialMediaTrackerPage() {
                                                             },
                                                         }}
                                                     >
-                                                        <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                                                        <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
                                                     </IconButton>
                                                 </Tooltip>
-                                            </Box>
-                                        </TableCell>
-                                    </TableRow>
-                                ))
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
                             )}
                         </TableBody>
                     </Table>
@@ -577,6 +658,7 @@ export default function SocialMediaTrackerPage() {
                     <IconButton
                         size="small"
                         onClick={closeDetails}
+                        aria-label="Close details"
                         sx={{
                             color: tokens.inkSoft,
                             borderRadius: '8px',
@@ -588,12 +670,6 @@ export default function SocialMediaTrackerPage() {
                 </DialogTitle>
 
                 <DialogContent sx={{ px: 3, py: 2.5, bgcolor: tokens.bg }}>
-                    {actionError && (
-                        <Alert severity="error" sx={{ mb: 1.5, borderRadius: '8px' }}>
-                            {actionError}
-                        </Alert>
-                    )}
-
                     <Box
                         sx={{
                             display: 'grid',
@@ -613,11 +689,10 @@ export default function SocialMediaTrackerPage() {
                     </Box>
 
                     <Stack spacing={1.5}>
-                        {columns.map(({ key, label, allowLiveLink: liveEligible }) => {
+                        {columns.map(({ key, label }) => {
                             const col = detailsRow?.columns?.[key];
                             if (!col) return null;
-                            const isRejecting = rejectingKey === key;
-                            const liveFormatted = formatDateTime(col.liveAt);
+                            const liveFormatted = formatDateTimeInline(col.liveAt);
                             const hasQaNote = Boolean(col.qaNote && String(col.qaNote).trim());
 
                             return (
@@ -643,162 +718,51 @@ export default function SocialMediaTrackerPage() {
                                         )}
                                     </Stack>
 
-                                    {liveFormatted && (
-                                        <Typography
-                                            sx={{
-                                                fontSize: 11.5,
-                                                color: tokens.inkSoft,
-                                                mb: 1,
-                                                fontVariantNumeric: 'tabular-nums',
-                                            }}
-                                        >
-                                            Live at: {liveFormatted}
-                                        </Typography>
-                                    )}
-
                                     {!col.itemId ? (
                                         <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
                                             No {label.toLowerCase()} work has been added for this article yet.
                                         </Typography>
                                     ) : (
-                                        <>
-                                            <Box sx={{ mb: liveEligible ? 1.25 : 0 }}>
-                                                {isRejecting ? (
-                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                                        <TextField
-                                                            size="small"
-                                                            label="Reason for rejection"
-                                                            fullWidth
-                                                            value={rejectReason}
-                                                            onChange={(e) => setRejectReason(e.target.value)}
-                                                        />
-                                                        <Button
-                                                            size="small"
-                                                            variant="contained"
-                                                            color="error"
-                                                            disabled={updateSocialItemMutation.isPending}
-                                                            onClick={() => handleRejectConfirm(col.itemId)}
-                                                        >
-                                                            Confirm reject
-                                                        </Button>
-                                                        <Button size="small" onClick={() => setRejectingKey(null)}>
-                                                            Cancel
-                                                        </Button>
-                                                    </Stack>
-                                                ) : col.status === 'approved' || col.status === 'live' ? (
-                                                    <Chip
-                                                        size="small"
-                                                        label="Approved"
+                                        <Stack spacing={0.75}>
+                                            {liveFormatted && (
+                                                <Typography
+                                                    sx={{
+                                                        fontSize: 12,
+                                                        color: tokens.inkSoft,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    Live at: {liveFormatted}
+                                                </Typography>
+                                            )}
+
+                                            {hasQaNote && (
+                                                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                                                    QA note: “{col.qaNote}”
+                                                </Typography>
+                                            )}
+
+                                            {col.postLink && (
+                                                <Box>
+                                                    <Link
+                                                        href={col.postLink}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        underline="hover"
                                                         sx={{
-                                                            ...CHIP_BASE_SX,
-                                                            bgcolor: tokens.surfaceMuted,
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: 0.5,
+                                                            fontSize: 12.5,
+                                                            fontWeight: 600,
                                                             color: tokens.ink,
                                                         }}
-                                                    />
-                                                ) : col.status === 'rejected' ? (
-                                                    <Stack spacing={0.5}>
-                                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                                            <Button
-                                                                size="small"
-                                                                disabled={updateSocialItemMutation.isPending}
-                                                                onClick={() => handleSendBack(col.itemId)}
-                                                            >
-                                                                Send back
-                                                            </Button>
-                                                        </Stack>
-                                                        {hasQaNote && (
-                                                            <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                                                                “{col.qaNote}”
-                                                            </Typography>
-                                                        )}
-                                                    </Stack>
-                                                ) : (
-                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                                        <Button
-                                                            size="small"
-                                                            disabled={updateSocialItemMutation.isPending}
-                                                            onClick={() => handleApprove(col.itemId)}
-                                                            sx={{
-                                                                bgcolor: tokens.accent,
-                                                                color: '#FAFAFA',
-                                                                borderRadius: '8px',
-                                                                px: 1.5,
-                                                                fontSize: 12,
-                                                                '&:hover': { bgcolor: tokens.accentHover },
-                                                            }}
-                                                        >
-                                                            Approve
-                                                        </Button>
-                                                        <Button
-                                                            size="small"
-                                                            color="error"
-                                                            disabled={updateSocialItemMutation.isPending}
-                                                            onClick={() => handleRejectStart(key)}
-                                                        >
-                                                            Reject
-                                                        </Button>
-                                                    </Stack>
-                                                )}
-                                            </Box>
-
-                                            {liveEligible && (col.status === 'approved' || col.status === 'live') && (
-                                                <Box sx={{ pt: 1.25, borderTop: `1px solid ${tokens.line}` }}>
-                                                    {col.status === 'live' ? (
-                                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                                            <Chip
-                                                                size="small"
-                                                                sx={{ bgcolor: STATUS_META.live.bg, color: STATUS_META.live.color }}
-                                                                label="Live on social media"
-                                                            />
-                                                            {col.postLink && (
-                                                                <Link
-                                                                    href={col.postLink}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    underline="hover"
-                                                                    sx={{
-                                                                        display: 'inline-flex',
-                                                                        alignItems: 'center',
-                                                                        gap: 0.5,
-                                                                        fontSize: '0.8125rem',
-                                                                        fontWeight: 600,
-                                                                        color: tokens.ink,
-                                                                    }}
-                                                                >
-                                                                    View post <OpenInNewIcon fontSize="inherit" />
-                                                                </Link>
-                                                            )}
-                                                        </Stack>
-                                                    ) : (
-                                                        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                                                            <TextField
-                                                                size="small"
-                                                                label="Paste the post link"
-                                                                type="url"
-                                                                fullWidth
-                                                                value={liveLinkDrafts[key] || ''}
-                                                                onChange={(e) =>
-                                                                    setLiveLinkDrafts((prev) => ({ ...prev, [key]: e.target.value }))
-                                                                }
-                                                            />
-                                                            <Button
-                                                                size="small"
-                                                                variant="contained"
-                                                                disabled={updateSocialItemMutation.isPending}
-                                                                onClick={() => handleMarkLive(col.itemId, key)}
-                                                                sx={{
-                                                                    bgcolor: tokens.accent,
-                                                                    color: '#FAFAFA',
-                                                                    '&:hover': { bgcolor: tokens.accentHover },
-                                                                }}
-                                                            >
-                                                                Mark live
-                                                            </Button>
-                                                        </Stack>
-                                                    )}
+                                                    >
+                                                        View live post <OpenInNewIcon fontSize="inherit" />
+                                                    </Link>
                                                 </Box>
                                             )}
-                                        </>
+                                        </Stack>
                                     )}
                                 </Paper>
                             );
@@ -806,7 +770,7 @@ export default function SocialMediaTrackerPage() {
                     </Stack>
                 </DialogContent>
 
-                <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
+                <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
                     <Button
                         onClick={closeDetails}
                         sx={{

@@ -1,4 +1,3 @@
-// src/layout/Sidebar.jsx
 import {
     Box,
     Drawer,
@@ -13,12 +12,12 @@ import {
 } from '@mui/material';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import AssignmentIcon from '@mui/icons-material/Assignment';
-import BusinessIcon from '@mui/icons-material/Business';
+import SchemaIcon from '@mui/icons-material/Schema';
 import ShareIcon from '@mui/icons-material/Share';
-import TuneIcon from '@mui/icons-material/Tune';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { tokens } from '../theme/theme';
+import { Database } from 'lucide-react';
 
 const DRAWER_WIDTH = 240;
 const RAIL_WIDTH = 72;
@@ -27,8 +26,7 @@ const NAV_ITEMS = [
     { label: 'Articles', path: '/articles', icon: <Inventory2Icon fontSize="small" /> },
     { label: 'Social Media Tracker', path: '/social-media-tracker', icon: <ShareIcon fontSize="small" /> },
     { label: 'Work Orders', path: '/work-orders', icon: <AssignmentIcon fontSize="small" /> },
-    { label: 'Agencies', path: '/agencies', icon: <BusinessIcon fontSize="small" /> },
-    { label: 'Content Types', path: '/content-types', icon: <TuneIcon fontSize="small" />, adminOnly: true },
+    { label: 'Master Data', path: '/master-data', icon: <Database fontSize="small" /> },
 ];
 
 export default function Sidebar({ open, onClose }) {

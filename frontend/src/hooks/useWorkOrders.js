@@ -10,6 +10,48 @@ function extractList(data, key) {
     return [];
 }
 
+function patchWorkOrderItemInCache(queryClient, itemId, updatedItem, patchPayload) {
+    const queries = queryClient.getQueriesData({ queryKey: ['work-orders'] });
+
+    for (const [queryKey, data] of queries) {
+        if (!data) continue;
+
+        const patchList = (list) =>
+            list.map((wo) => {
+                const patchItems = (items) =>
+                    Array.isArray(items)
+                        ? items.map((it) => {
+                            if (it?.id !== itemId) return it;
+                            const serverItem = updatedItem?.item ?? updatedItem;
+                            if (
+                                serverItem &&
+                                typeof serverItem === 'object' &&
+                                serverItem.id === itemId
+                            ) {
+                                return { ...it, ...serverItem };
+                            }
+                            return { ...it, ...patchPayload };
+                        })
+                        : items;
+
+                return {
+                    ...wo,
+                    socialItems: patchItems(wo.socialItems),
+                    shootItems: patchItems(wo.shootItems),
+                    items: patchItems(wo.items),
+                };
+            });
+
+        if (Array.isArray(data)) {
+            queryClient.setQueryData(queryKey, patchList(data));
+        } else if (Array.isArray(data?.workOrders)) {
+            queryClient.setQueryData(queryKey, { ...data, workOrders: patchList(data.workOrders) });
+        } else if (Array.isArray(data?.data)) {
+            queryClient.setQueryData(queryKey, { ...data, data: patchList(data.data) });
+        }
+    }
+}
+
 export function buildAgencyRateMaps(agency) {
     const shootRateMap = new Map();
     const contentRateMap = new Map();
@@ -162,7 +204,8 @@ export function useUpdateSocialItem() {
 
     return useMutation({
         mutationFn: ({ itemId, payload }) => workOrdersApi.updateSocialItem(itemId, payload),
-        onSuccess: () => {
+        onSuccess: (res, { itemId, payload }) => {
+            patchWorkOrderItemInCache(queryClient, itemId, res, payload);
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
         },
@@ -210,7 +253,8 @@ export function useUpdateShootItem() {
 
     return useMutation({
         mutationFn: ({ itemId, payload }) => workOrdersApi.updateShootItem(itemId, payload),
-        onSuccess: () => {
+        onSuccess: (res, { itemId, payload }) => {
+            patchWorkOrderItemInCache(queryClient, itemId, res, payload);
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
         },

@@ -24,8 +24,6 @@ import {
     Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import CheckIcon from '@mui/icons-material/Check';
-import CloseIcon from '@mui/icons-material/Close';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SearchIcon from '@mui/icons-material/Search';
@@ -49,52 +47,6 @@ function formatDate(value) {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return '—';
     return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-function ActiveTickToggle({ isActive, isRowPending, onClick }) {
-    return (
-        <Tooltip disableInteractive title={isActive ? 'Active' : 'Inactive'} placement="top">
-            <IconButton
-                size="small"
-                type="button"
-                disabled={isRowPending}
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onClick();
-                }}
-                aria-label={isActive ? 'Active status, click to set inactive' : 'Inactive status, click to set active'}
-                sx={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: '50%',
-                    bgcolor: isActive ? tokens.accent : tokens.surfaceMuted,
-                    color: isActive ? '#FAFAFA' : tokens.inkSoft,
-                    border: `1px solid ${isActive ? tokens.accent : tokens.lineStrong}`,
-                    transition:
-                        'background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 160ms ease',
-                    '&:hover': {
-                        bgcolor: isActive ? tokens.accentHover : tokens.neutralTint,
-                        color: isActive ? '#FAFAFA' : tokens.ink,
-                        transform: 'scale(1.06)',
-                    },
-                    '&:active': {
-                        transform: 'scale(0.94)',
-                    },
-                    '&.Mui-disabled': {
-                        opacity: isRowPending ? 0.5 : isActive ? 0.85 : 0.65,
-                        bgcolor: isActive ? tokens.accent : tokens.surfaceMuted,
-                        color: isActive ? '#FAFAFA' : tokens.inkSoft,
-                    },
-                }}
-            >
-                {isActive ? (
-                    <CheckIcon sx={{ fontSize: 15, strokeWidth: 2.5 }} />
-                ) : (
-                    <CloseIcon sx={{ fontSize: 15, strokeWidth: 2.5 }} />
-                )}
-            </IconButton>
-        </Tooltip>
-    );
 }
 
 export default function ContentTypesPage() {
@@ -191,6 +143,17 @@ export default function ContentTypesPage() {
 
     const activeError = createMutation.error || updateMutation.error;
 
+    const headerCellSx = {
+        px: 2,
+        py: 1.5,
+        fontSize: 12,
+        fontWeight: 600,
+        color: tokens.ink,
+        borderBottom: `1px solid ${tokens.line}`,
+        borderRight: `1px solid ${tokens.line}`,
+        whiteSpace: 'nowrap',
+    };
+
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
@@ -240,7 +203,7 @@ export default function ContentTypesPage() {
                     flexWrap: 'wrap',
                 }}
             >
-                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, pl: 1 }}>
+                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, pl: 0.5 }}>
                     Showing{' '}
                     <Box
                         component="span"
@@ -312,54 +275,18 @@ export default function ContentTypesPage() {
                 }}
             >
                 <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 640, tableLayout: 'fixed' }}>
+                    <Table sx={{ minWidth: 680, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell
-                                    align="left"
-                                    sx={{
-                                        width: '44%',
-                                        textAlign: 'left',
-                                        px: 2,
-                                        py: 1.5,
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
+                                <TableCell align="left" sx={{ ...headerCellSx, width: '48%' }}>
                                     Content Type
                                 </TableCell>
-                                <TableCell
-                                    align="center"
-                                    sx={{
-                                        width: '28%',
-                                        textAlign: 'center',
-                                        px: 2,
-                                        py: 1.5,
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
+                                <TableCell align="center" sx={{ ...headerCellSx, width: '22%' }}>
                                     Created Date
                                 </TableCell>
                                 <TableCell
                                     align="center"
-                                    sx={{
-                                        width: '28%',
-                                        textAlign: 'center',
-                                        px: 2,
-                                        py: 1.5,
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        whiteSpace: 'nowrap',
-                                    }}
+                                    sx={{ ...headerCellSx, width: '30%', borderRight: 'none' }}
                                 >
                                     Actions
                                 </TableCell>
@@ -369,13 +296,13 @@ export default function ContentTypesPage() {
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={3} align="center" sx={{ textAlign: 'center', py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={3} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         Loading content types...
                                     </TableCell>
                                 </TableRow>
                             ) : paginatedTypes.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={3} align="center" sx={{ textAlign: 'center', py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={3} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         No content types yet.
                                     </TableCell>
                                 </TableRow>
@@ -392,12 +319,11 @@ export default function ContentTypesPage() {
                                                 '& td': {
                                                     borderBottom: `1px solid ${tokens.line}`,
                                                     verticalAlign: 'middle',
-                                                    px: 2,
-                                                    py: 1.5,
+                                                    py: 1.4,
                                                 },
                                             }}
                                         >
-                                            <TableCell align="left" sx={{ textAlign: 'left' }}>
+                                            <TableCell align="left" sx={{ px: 2, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>
                                                     {ct.label}
                                                 </Typography>
@@ -408,7 +334,7 @@ export default function ContentTypesPage() {
                                                 )}
                                             </TableCell>
 
-                                            <TableCell align="center" sx={{ textAlign: 'center' }}>
+                                            <TableCell align="center" sx={{ px: 2, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography
                                                     noWrap
                                                     sx={{
@@ -421,14 +347,15 @@ export default function ContentTypesPage() {
                                                 </Typography>
                                             </TableCell>
 
-                                            <TableCell align="center" sx={{ textAlign: 'center' }}>
+                                            <TableCell align="center" sx={{ px: 1.5 }}>
                                                 <Box
                                                     sx={{
-                                                        display: 'flex',
+                                                        display: 'grid',
+                                                        gridTemplateColumns: '30px 92px',
+                                                        gap: 0.75,
                                                         alignItems: 'center',
                                                         justifyContent: 'center',
-                                                        gap: 0.75,
-                                                        width: '100%',
+                                                        mx: 'auto',
                                                     }}
                                                 >
                                                     <Tooltip disableInteractive title="Edit content type" placement="top">
@@ -438,9 +365,9 @@ export default function ContentTypesPage() {
                                                             onClick={() => openEditDialog(ct)}
                                                             aria-label="Edit content type"
                                                             sx={{
-                                                                width: 24,
-                                                                height: 24,
-                                                                borderRadius: '7px',
+                                                                width: 30,
+                                                                height: 30,
+                                                                borderRadius: '8px',
                                                                 border: `1px solid ${tokens.line}`,
                                                                 bgcolor: tokens.paper,
                                                                 color: tokens.inkSoft,
@@ -451,15 +378,24 @@ export default function ContentTypesPage() {
                                                                 },
                                                             }}
                                                         >
-                                                            <EditOutlinedIcon sx={{ fontSize: 14 }} />
+                                                            <EditOutlinedIcon sx={{ fontSize: 15 }} />
                                                         </IconButton>
                                                     </Tooltip>
 
-                                                    <StatusToggle
-                                                        checked={isActive}
-                                                        pending={togglingId === ct.id}
-                                                        onChange={() => handleToggleActive(ct)}
-                                                    />
+                                                    <Box
+                                                        sx={{
+                                                            display: 'flex',
+                                                            justifyContent: 'center',
+                                                            alignItems: 'center',
+                                                            width: 92,
+                                                        }}
+                                                    >
+                                                        <StatusToggle
+                                                            checked={isActive}
+                                                            pending={togglingId === ct.id}
+                                                            onChange={() => handleToggleActive(ct)}
+                                                        />
+                                                    </Box>
                                                 </Box>
                                             </TableCell>
                                         </TableRow>
@@ -468,8 +404,6 @@ export default function ContentTypesPage() {
                             )}
                         </TableBody>
                     </Table>
-
-
                 </TableContainer>
 
                 <TablePagination
