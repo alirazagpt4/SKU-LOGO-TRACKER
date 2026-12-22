@@ -10,10 +10,21 @@ export function listTrackedSocialItems(where = {}) {
                     skuCode: true,
                     name: true,
                     step2WebShootReceived: true,
+                    step2WebShootReceivedAt: true,
                     step3AiShootReceived: true,
+                    step3AiShootReceivedAt: true,
+                    step6LiveOnShopify: true,
+                    step6LiveOnShopifyAt: true,
                 },
             },
-            agency: { select: { id: true, name: true } },
+            agency: {
+                select: {
+                    id: true,
+                    name: true,
+                    pocName: true,
+                    pocPhone: true,
+                },
+            },
             contentType: {
                 select: {
                     id: true,
@@ -28,7 +39,18 @@ export function listTrackedSocialItems(where = {}) {
                     id: true,
                     workOrderCode: true,
                     agencyId: true,
-                    agency: { select: { id: true, name: true } },
+                    qaStatus: true,
+                    qaApprovedAt: true,
+                    createdAt: true,
+                    updatedAt: true,
+                    agency: {
+                        select: {
+                            id: true,
+                            name: true,
+                            pocName: true,
+                            pocPhone: true,
+                        },
+                    },
                 },
             },
         },

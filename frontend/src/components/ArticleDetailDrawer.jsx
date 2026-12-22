@@ -51,17 +51,13 @@ function getStepDateText(article, dateKeys = []) {
     return '—';
 }
 
-function formatQaStatus(qaStatus, article) {
-    const normalized = String(qaStatus || '').toLowerCase();
-    if (normalized === 'approved' || normalized === 'done') {
-        return article?.step6LiveOnShopify ? 'Approved · Live' : 'Completed';
-    }
-    if (normalized === 'rejected') return 'Rejected';
-    if (article?.step6LiveOnShopify) return 'Live';
-    return 'In Progress';
+function maxDateIso(a, b) {
+    if (!a) return b || null;
+    if (!b) return a || null;
+    return new Date(a).getTime() >= new Date(b).getTime() ? a : b;
 }
 
-function getTypeLabel(item, fallbackCategory) {
+function getTypeFlag(item, fallbackCategory) {
     const raw = String(
         item?.shootType ||
         fallbackCategory ||
@@ -69,50 +65,117 @@ function getTypeLabel(item, fallbackCategory) {
         ''
     ).toLowerCase();
 
-    if (raw.includes('ai')) return 'AI Shoot';
-    if (raw.includes('web')) return 'Web Shoot';
-    if (raw.includes('social')) return 'Social Media';
-    return item?.shootType || item?.workOrder?.category || 'Work Order';
+    if (raw.includes('ai')) return 'ai';
+    if (raw.includes('web')) return 'web';
+    if (raw.includes('social')) return 'social';
+    return 'other';
+}
+
+function buildStatusLabel(flags, allApproved, article) {
+    if (allApproved) {
+        return article?.step6LiveOnShopify ? 'Approved · Live' : 'Completed';
+    }
+    if (article?.step6LiveOnShopify) return 'Live';
+    if (flags.has('social') && flags.size === 1) return 'In Progress';
+    return 'In Progress';
 }
 
 function normalizeWorkOrderItems(article, fallbackList) {
-    const rows = [];
+    const byOrderKey = new Map();
 
-    const pushItems = (items, defaultCategory) => {
+    const upsertItems = (items, defaultCategory) => {
         if (!Array.isArray(items)) return;
+
         for (const item of items) {
             const wo = item?.workOrder || item;
+            const orderKey =
+                wo?.id ||
+                item?.workOrderId ||
+                wo?.workOrderCode ||
+                wo?.workOrderNumber ||
+                wo?.orderNumber ||
+                wo?.code ||
+                item?.id;
+            if (!orderKey) continue;
+
             const code =
                 wo?.workOrderCode ||
                 wo?.workOrderNumber ||
                 wo?.orderNumber ||
                 wo?.code ||
-                `WO-${wo?.id || item?.id}`;
+                `WO-${orderKey}`;
+
+            const qaStatus = String(item?.qaStatus || wo?.status || '').toLowerCase();
+            const isApproved = qaStatus === 'approved' || qaStatus === 'done';
+            const isRejected = qaStatus === 'rejected';
             const completedAt =
                 item?.qaApprovedAt ||
-                (article?.step6LiveOnShopify ? article?.step6LiveOnShopifyAt : null);
+                wo?.completedAt ||
+                (isApproved && article?.step6LiveOnShopify ? article?.step6LiveOnShopifyAt : null);
 
-            rows.push({
-                id: `${defaultCategory}-${item?.id || wo?.id || code}`,
-                code,
-                typeLabel: getTypeLabel(item, defaultCategory),
-                agencyName: wo?.agency?.name || wo?.agencyName || '—',
-                assignedAt: wo?.assignedAt || wo?.createdAt || null,
-                completedAt,
-                statusLabel: formatQaStatus(item?.qaStatus, article),
-                isCompleted: Boolean(completedAt) || String(item?.qaStatus || '').toLowerCase() === 'approved',
-            });
+            const flag = getTypeFlag(item, defaultCategory);
+            const agencyName = wo?.agency?.name || wo?.agencyName || '—';
+            const assignedAt = wo?.assignedAt || wo?.createdAt || null;
+
+            const existing = byOrderKey.get(orderKey);
+            if (!existing) {
+                const flags = new Set(flag !== 'other' ? [flag] : []);
+                byOrderKey.set(orderKey, {
+                    id: String(orderKey),
+                    code,
+                    flags,
+                    fallbackType: item?.shootType || wo?.category || 'Work Order',
+                    agencyName,
+                    assignedAt,
+                    completedAt,
+                    hasRejected: isRejected,
+                    allApproved: isApproved,
+                    itemCount: 1,
+                });
+            } else {
+                existing.itemCount += 1;
+                if (flag !== 'other') existing.flags.add(flag);
+                existing.hasRejected = existing.hasRejected || isRejected;
+                existing.allApproved = existing.allApproved && isApproved;
+                existing.completedAt = maxDateIso(existing.completedAt, completedAt);
+                if (!existing.assignedAt && assignedAt) existing.assignedAt = assignedAt;
+                if (existing.agencyName === '—' && agencyName !== '—') {
+                    existing.agencyName = agencyName;
+                }
+            }
         }
     };
 
-    pushItems(article?.shootWorkOrderItems, 'shoot');
-    pushItems(article?.socialWorkOrderItems, 'social');
+    upsertItems(article?.shootWorkOrderItems, 'shoot');
+    upsertItems(article?.socialWorkOrderItems, 'social');
 
-    if (rows.length === 0 && Array.isArray(fallbackList)) {
-        pushItems(fallbackList, 'work_order');
+    if (byOrderKey.size === 0 && Array.isArray(fallbackList)) {
+        upsertItems(fallbackList, 'work_order');
     }
 
-    return rows;
+    return Array.from(byOrderKey.values()).map((entry) => {
+        const labels = [];
+        if (entry.flags.has('web')) labels.push('Web Shoot');
+        if (entry.flags.has('ai')) labels.push('AI Shoot');
+        if (entry.flags.has('social')) labels.push('Social Media');
+
+        const typeLabel = labels.length > 0 ? labels.join(' + ') : entry.fallbackType;
+        const isCompleted = entry.allApproved || Boolean(entry.completedAt && !entry.hasRejected);
+        const statusLabel = entry.hasRejected
+            ? 'Rejected'
+            : buildStatusLabel(entry.flags, entry.allApproved, article);
+
+        return {
+            id: entry.id,
+            code: entry.code,
+            typeLabel,
+            agencyName: entry.agencyName,
+            assignedAt: entry.assignedAt,
+            completedAt: entry.completedAt,
+            statusLabel,
+            isCompleted,
+        };
+    });
 }
 
 export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClose }) {

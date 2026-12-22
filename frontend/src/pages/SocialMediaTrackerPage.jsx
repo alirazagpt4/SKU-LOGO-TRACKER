@@ -61,6 +61,15 @@ function getRowKey(row, index = 0) {
     return `${articlePart}-${woPart}`;
 }
 
+function firstIso(obj, keys = []) {
+    if (!obj) return null;
+    for (const key of keys) {
+        const val = obj[key];
+        if (val) return val;
+    }
+    return null;
+}
+
 function formatDateTimeParts(isoString) {
     if (!isoString) return null;
     const d = new Date(isoString);
@@ -130,7 +139,7 @@ function ShootFlagBadge({ value }) {
     );
 }
 
-function MetaInfoCard({ label, value, monospace = false, children }) {
+function MetaInfoCard({ label, value, monospace = false, lines = [], children }) {
     return (
         <Box
             sx={{
@@ -145,17 +154,36 @@ function MetaInfoCard({ label, value, monospace = false, children }) {
                 {label}
             </Typography>
             {children ?? (
-                <Typography
-                    noWrap
-                    sx={{
-                        fontSize: 13.5,
-                        fontWeight: 600,
-                        color: tokens.ink,
-                        ...(monospace ? { fontVariantNumeric: 'tabular-nums' } : {}),
-                    }}
-                >
-                    {value || '—'}
-                </Typography>
+                <>
+                    <Typography
+                        noWrap
+                        sx={{
+                            fontSize: 13.5,
+                            fontWeight: 600,
+                            color: tokens.ink,
+                            ...(monospace ? { fontVariantNumeric: 'tabular-nums' } : {}),
+                        }}
+                    >
+                        {value || '—'}
+                    </Typography>
+                    {lines.map((line) => (
+                        <Typography
+                            key={line.label}
+                            noWrap
+                            sx={{
+                                fontSize: 11,
+                                color: tokens.inkSoft,
+                                mt: 0.35,
+                                fontVariantNumeric: 'tabular-nums',
+                            }}
+                        >
+                            {line.label}:{' '}
+                            <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>
+                                {line.value || 'Pending'}
+                            </Box>
+                        </Typography>
+                    ))}
+                </>
             )}
         </Box>
     );
@@ -308,6 +336,41 @@ export default function SocialMediaTrackerPage() {
 
     const detailsWebShoot = resolveShootValue(detailsRow, 'webShoot', 'step2WebShootReceived');
     const detailsAiShoot = resolveShootValue(detailsRow, 'aiShoot', 'step3AiShootReceived');
+
+    const woAssignedAt = firstIso(detailsRow, [
+        'assignedAt',
+        'assignDate',
+        'workOrderAssignedAt',
+        'createdAt',
+    ]);
+    const woCompletedAt = firstIso(detailsRow, [
+        'completedAt',
+        'completionDate',
+        'workOrderCompletedAt',
+        'closedAt',
+    ]);
+
+    const webAssignedAt = firstIso(detailsRow, [
+        'webShootAssignedAt',
+        'webAssignedAt',
+        'assignedAt',
+        'createdAt',
+    ]);
+    const webCompletedAt =
+        firstIso(detailsRow, ['webShootCompletedAt', 'webCompletedAt', 'webShootAt']) ||
+        detailsRow?.article?.step2WebShootReceivedAt ||
+        null;
+
+    const aiAssignedAt = firstIso(detailsRow, [
+        'aiShootAssignedAt',
+        'aiAssignedAt',
+        'assignedAt',
+        'createdAt',
+    ]);
+    const aiCompletedAt =
+        firstIso(detailsRow, ['aiShootCompletedAt', 'aiCompletedAt', 'aiShootAt']) ||
+        detailsRow?.article?.step3AiShootReceivedAt ||
+        null;
 
     return (
         <Box sx={{ width: '100%' }}>
@@ -678,12 +741,38 @@ export default function SocialMediaTrackerPage() {
                             mb: 2,
                         }}
                     >
-                        <MetaInfoCard label="Work Order" value={detailsRow?.workOrderCode} monospace />
-                        <MetaInfoCard label="Agency" value={detailsRow?.agency?.name} />
-                        <MetaInfoCard label="Web Shoot">
+                        <MetaInfoCard
+                            label="Work Order"
+                            value={detailsRow?.workOrderCode}
+                            monospace
+                            lines={[
+                                { label: 'Assigned', value: formatDateTimeInline(woAssignedAt) },
+                                { label: 'Completed', value: formatDateTimeInline(woCompletedAt) },
+                            ]}
+                        />
+                        <MetaInfoCard
+                            label="Agency"
+                            value={detailsRow?.agency?.name}
+                            lines={[
+                                { label: 'Contact', value: detailsRow?.agency?.email || detailsRow?.agency?.phone || '—' },
+                            ]}
+                        />
+                        <MetaInfoCard
+                            label="Web Shoot"
+                            lines={[
+                                { label: 'Assigned', value: formatDateTimeInline(webAssignedAt) },
+                                { label: 'Completed', value: formatDateTimeInline(webCompletedAt) },
+                            ]}
+                        >
                             <ShootFlagBadge value={detailsWebShoot} />
                         </MetaInfoCard>
-                        <MetaInfoCard label="AI Shoot">
+                        <MetaInfoCard
+                            label="AI Shoot"
+                            lines={[
+                                { label: 'Assigned', value: formatDateTimeInline(aiAssignedAt) },
+                                { label: 'Completed', value: formatDateTimeInline(aiCompletedAt) },
+                            ]}
+                        >
                             <ShootFlagBadge value={detailsAiShoot} />
                         </MetaInfoCard>
                     </Box>
@@ -692,8 +781,31 @@ export default function SocialMediaTrackerPage() {
                         {columns.map(({ key, label }) => {
                             const col = detailsRow?.columns?.[key];
                             if (!col) return null;
+
+                            const submittedAt = firstIso(col, [
+                                'submittedAt',
+                                'uploadedAt',
+                                'createdAt',
+                            ]);
+                            const approvedAt = firstIso(col, [
+                                'approvedAt',
+                                'qaApprovedAt',
+                                'reviewedAt',
+                            ]);
+                            const linkAddedAt = firstIso(col, [
+                                'linkAddedAt',
+                                'postLinkUpdatedAt',
+                                'linkUpdatedAt',
+                            ]);
                             const liveFormatted = formatDateTimeInline(col.liveAt);
                             const hasQaNote = Boolean(col.qaNote && String(col.qaNote).trim());
+
+                            const timelineRows = [
+                                { label: 'Submitted', value: formatDateTimeInline(submittedAt) },
+                                { label: 'Approved / QA', value: formatDateTimeInline(approvedAt) },
+                                { label: 'Posted / Live', value: liveFormatted },
+                                { label: 'Link added', value: formatDateTimeInline(linkAddedAt) },
+                            ].filter((item) => Boolean(item.value));
 
                             return (
                                 <Paper
@@ -724,16 +836,31 @@ export default function SocialMediaTrackerPage() {
                                         </Typography>
                                     ) : (
                                         <Stack spacing={0.75}>
-                                            {liveFormatted && (
-                                                <Typography
+                                            {timelineRows.length > 0 && (
+                                                <Box
                                                     sx={{
-                                                        fontSize: 12,
-                                                        color: tokens.inkSoft,
-                                                        fontVariantNumeric: 'tabular-nums',
+                                                        display: 'grid',
+                                                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                                                        gap: 0.5,
+                                                        columnGap: 2,
                                                     }}
                                                 >
-                                                    Live at: {liveFormatted}
-                                                </Typography>
+                                                    {timelineRows.map((item) => (
+                                                        <Typography
+                                                            key={item.label}
+                                                            sx={{
+                                                                fontSize: 12,
+                                                                color: tokens.inkSoft,
+                                                                fontVariantNumeric: 'tabular-nums',
+                                                            }}
+                                                        >
+                                                            {item.label}:{' '}
+                                                            <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>
+                                                                {item.value}
+                                                            </Box>
+                                                        </Typography>
+                                                    ))}
+                                                </Box>
                                             )}
 
                                             {hasQaNote && (

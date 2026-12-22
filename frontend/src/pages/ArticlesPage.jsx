@@ -102,6 +102,33 @@ const blink = keyframes`
   50% { opacity: .15; }
 `;
 
+function getUniqueWorkOrderCount(article) {
+    const shootItems = Array.isArray(article?.shootWorkOrderItems)
+        ? article.shootWorkOrderItems
+        : [];
+    const socialItems = Array.isArray(article?.socialWorkOrderItems)
+        ? article.socialWorkOrderItems
+        : [];
+
+    const uniqueIds = new Set();
+
+    for (const item of shootItems) {
+        const key = item?.workOrder?.id || item?.workOrderId || item?.workOrder?.workOrderCode;
+        if (key) uniqueIds.add(key);
+    }
+
+    for (const item of socialItems) {
+        const key = item?.workOrder?.id || item?.workOrderId || item?.workOrder?.workOrderCode;
+        if (key) uniqueIds.add(key);
+    }
+
+    if (shootItems.length > 0 || socialItems.length > 0) {
+        return uniqueIds.size;
+    }
+
+    return article?._count?.workOrders ?? 0;
+}
+
 function formatDateTimeParts(article, dateKeys = []) {
     for (const k of dateKeys) {
         const val = article?.[k];
@@ -674,7 +701,7 @@ export default function ArticlesPage() {
                             ) : (
                                 paginatedArticles.map((row) => {
                                     const steps = getStepDetails(row);
-                                    const orderCount = row._count?.workOrders ?? 0;
+                                    const orderCount = getUniqueWorkOrderCount(row);
 
                                     return (
                                         <TableRow
@@ -881,3 +908,4 @@ export default function ArticlesPage() {
         </Box>
     );
 }
+

@@ -20,17 +20,26 @@ function toColumn(item, allowLiveLink) {
             qaNote: null,
             postLink: null,
             liveAt: null,
+            submittedAt: null,
+            approvedAt: null,
+            rejectedAt: null,
+            updatedAt: null,
             size: null,
             color: null,
             price: null,
         };
     }
+
     return {
         status: computeStatus(item, allowLiveLink),
         itemId: item.id,
         qaNote: item.qaNote ?? null,
         postLink: item.postLink ?? null,
         liveAt: item.liveAt ?? null,
+        submittedAt: item.createdAt ?? null,
+        approvedAt: item.qaApprovedAt ?? null,
+        rejectedAt: item.qaRejectedAt ?? null,
+        updatedAt: item.updatedAt ?? null,
         size: item.size ?? null,
         color: item.color ?? null,
         price: item.price ?? null,
@@ -40,6 +49,12 @@ function toColumn(item, allowLiveLink) {
 function resolveBooleanFlag(obj, fieldName) {
     const val = obj?.[fieldName];
     return typeof val === 'boolean' ? val : null;
+}
+
+function isNewerItem(candidate, current) {
+    const candidateTime = candidate?.updatedAt ? new Date(candidate.updatedAt).getTime() : 0;
+    const currentTime = current?.updatedAt ? new Date(current.updatedAt).getTime() : 0;
+    return candidateTime >= currentTime;
 }
 
 export async function getTrackerRows(actor) {
@@ -66,12 +81,17 @@ export async function getTrackerRows(actor) {
             groups.set(groupKey, {
                 article: item.article ?? null,
                 workOrder: item.workOrder ?? null,
+                agency: item.agency ?? null,
                 byType: {},
             });
         }
 
         const group = groups.get(groupKey);
-        if (!group.byType[ctKey]) {
+        if (!group.agency && item.agency) {
+            group.agency = item.agency;
+        }
+
+        if (!group.byType[ctKey] || isNewerItem(item, group.byType[ctKey])) {
             group.byType[ctKey] = item;
         }
 
@@ -87,22 +107,27 @@ export async function getTrackerRows(actor) {
     });
 
     const rows = Array.from(groups.values()).map((group) => {
-        const resolvedAgency = group.workOrder?.agency ?? null;
-        const row = {
-            article: group.article,
-            workOrderId: group.workOrder?.id ?? null,
-            workOrderCode: group.workOrder?.workOrderCode ?? null,
+        const wo = group.workOrder ?? null;
+        const article = group.article ?? null;
+        const resolvedAgency = wo?.agency ?? group.agency ?? null;
+
+        return {
+            article,
+            workOrderId: wo?.id ?? null,
+            workOrderCode: wo?.workOrderCode ?? null,
             agency: resolvedAgency,
-            webShoot: resolveBooleanFlag(group.article, 'step2WebShootReceived'),
-            aiShoot: resolveBooleanFlag(group.article, 'step3AiShootReceived'),
-            columns: {},
+            assignedAt: wo?.createdAt ?? null,
+            completedAt: wo?.qaApprovedAt ?? null,
+            webShoot: resolveBooleanFlag(article, 'step2WebShootReceived'),
+            webShootAssignedAt: wo?.createdAt ?? null,
+            webShootCompletedAt: article?.step2WebShootReceivedAt ?? null,
+            aiShoot: resolveBooleanFlag(article, 'step3AiShootReceived'),
+            aiShootAssignedAt: wo?.createdAt ?? null,
+            aiShootCompletedAt: article?.step3AiShootReceivedAt ?? null,
+            columns: Object.fromEntries(
+                columns.map((ct) => [ct.key, toColumn(group.byType[ct.key], Boolean(ct.allowLiveLink))])
+            ),
         };
-
-        for (const ct of columns) {
-            row.columns[ct.key] = toColumn(group.byType[ct.key], Boolean(ct.allowLiveLink));
-        }
-
-        return row;
     });
 
     return {
