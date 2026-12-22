@@ -44,6 +44,8 @@ export default function App() {
                   <Route path="/master-data" element={<MasterDataPage />} />
                   <Route path="/agencies" element={<Navigate to="/master-data" replace />} />
                   <Route path="/content-types" element={<Navigate to="/master-data?tab=content-types" replace />} />
+                  <Route path="/users" element={<Navigate to="/master-data?tab=users" replace />} />
+
                 </Route>
               </Route>
 
