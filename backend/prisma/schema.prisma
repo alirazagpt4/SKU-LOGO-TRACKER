@@ -34,12 +34,14 @@ enum QaStatus {
   pending
   approved
   rejected
+  cancelled
 }
 
 enum SocialQaStatus {
   pending
   approved
   rejected
+  cancelled
 }
 
 model Agency {
