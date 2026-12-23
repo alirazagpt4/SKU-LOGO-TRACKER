@@ -8,7 +8,7 @@ export const socialItemIdParamSchema = z.object({
     itemId: z.string().uuid('Invalid social work order item id'),
 });
 
-export const socialQaStatusEnum = z.enum(['pending', 'approved', 'rejected']);
+export const socialQaStatusEnum = z.enum(['pending', 'approved', 'rejected', 'cancelled']);
 
 export const createSocialItemSchema = z.object({
     articleId: z.string().uuid('articleId must be a valid UUID'),

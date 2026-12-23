@@ -9,7 +9,7 @@ export const shootItemIdParamSchema = z.object({
 });
 
 export const shootTypeEnum = z.enum(['web_shoot', 'ai_shoot']);
-export const shootQaStatusEnum = z.enum(['pending', 'approved', 'rejected']);
+export const shootQaStatusEnum = z.enum(['pending', 'approved', 'rejected', 'cancelled']);
 
 export const createShootItemSchema = z.object({
     articleId: z.string().uuid('articleId must be a valid UUID'),
