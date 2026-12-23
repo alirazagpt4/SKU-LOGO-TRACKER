@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
     Alert,
@@ -79,27 +79,66 @@ const CATEGORY_META = {
 const EMPTY_TYPE_ROW = { checked: false, size: '', color: '', price: '', priceSource: 'rate_card' };
 const EMPTY_ARTICLE_ROW = { checked: false, types: {} };
 const EDIT_AUDIT_STORAGE_KEY = 'wo_item_edit_audit_v1';
+const ACTION_AUDIT_STORAGE_KEY = 'wo_item_action_audit_v1';
 const MAX_LOGS_PER_ITEM = 20;
 
 const SANS_FONT = '"Inter", "Roboto", "Helvetica", "Arial", sans-serif';
 const CELL_TEXT_SX = { fontFamily: SANS_FONT, fontSize: 13, color: tokens.ink, fontWeight: 400 };
 
-function loadEditAudit() {
+function makeAuditId(itemId) {
+    const uuid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    return `${itemId}-${uuid}`;
+}
+
+function loadStorageMap(key) {
     if (typeof window === 'undefined') return {};
     try {
-        const parsed = JSON.parse(window.localStorage.getItem(EDIT_AUDIT_STORAGE_KEY) || '{}');
+        const parsed = JSON.parse(window.localStorage.getItem(key) || '{}');
         return parsed && typeof parsed === 'object' ? parsed : {};
     } catch {
         return {};
     }
 }
 
-function saveEditAudit(data) {
-    if (typeof window === 'undefined') return;
+function mergeItemLogs(existingMap, incomingMap, maxPerItem = MAX_LOGS_PER_ITEM) {
+    const merged = {};
+    const allIds = new Set([
+        ...Object.keys(existingMap || {}),
+        ...Object.keys(incomingMap || {}),
+    ]);
+
+    for (const itemId of allIds) {
+        const existingArr = Array.isArray(existingMap?.[itemId]) ? existingMap[itemId] : [];
+        const incomingArr = Array.isArray(incomingMap?.[itemId]) ? incomingMap[itemId] : [];
+        const byId = new Map();
+
+        for (const entry of [...incomingArr, ...existingArr]) {
+            if (!entry || typeof entry !== 'object') continue;
+            const key = entry.id || `${entry.editedAt || ''}-${entry.remark || ''}`;
+            if (!byId.has(key)) {
+                byId.set(key, entry);
+            }
+        }
+
+        merged[itemId] = Array.from(byId.values())
+            .sort((a, b) => new Date(b.editedAt || 0).getTime() - new Date(a.editedAt || 0).getTime())
+            .slice(0, maxPerItem);
+    }
+
+    return merged;
+}
+
+function saveStorageMapMerged(key, incomingMap) {
+    if (typeof window === 'undefined') return {};
     try {
-        window.localStorage.setItem(EDIT_AUDIT_STORAGE_KEY, JSON.stringify(data));
+        const onDisk = loadStorageMap(key);
+        const merged = mergeItemLogs(onDisk, incomingMap, MAX_LOGS_PER_ITEM);
+        window.localStorage.setItem(key, JSON.stringify(merged));
+        return merged;
     } catch {
-        // Ignore storage errors
+        return incomingMap || {};
     }
 }
 
@@ -150,14 +189,6 @@ function getArticleCount(row) {
     );
     if (keys.size > 0) return keys.size;
     return row?._count?.articles ?? row?.articleCount ?? (row?.articleId ? 1 : 0);
-}
-
-function formatShortDate(value) {
-    if (!value) return '—';
-    const d = new Date(value);
-    return Number.isNaN(d.getTime())
-        ? String(value)
-        : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 function formatDateTime(value) {
@@ -489,6 +520,7 @@ function WorkOrderDetailFullPage({
     setLiveLinkDrafts,
     onMarkLive,
     editAuditByItemId,
+    actionAuditByItemId,
     expandedHistoryByItemId,
     toggleHistoryExpand,
 }) {
@@ -606,11 +638,11 @@ function WorkOrderDetailFullPage({
                             </Stack>
 
                             <Stack direction="row" spacing={3.5} flexWrap="wrap">
-                                <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.inkSoft }}>
-                                    Request date: <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>{formatShortDate(group.requestedAt)}</Box>
+                                <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                    Request date: <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>{formatDateTime(group.requestedAt)}</Box>
                                 </Typography>
-                                <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.inkSoft }}>
-                                    Completed date: <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>{latestCompleted ? formatShortDate(latestCompleted) : 'Pending'}</Box>
+                                <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                    Completed date: <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>{latestCompleted ? formatDateTime(latestCompleted) : 'Pending'}</Box>
                                 </Typography>
                             </Stack>
 
@@ -620,9 +652,37 @@ function WorkOrderDetailFullPage({
                                 {group.items.map((item) => {
                                     const isRejecting = rejectingItemId === item.id;
                                     const isBusy = busyItemId === item.id;
-                                    const audits = item.editLogs?.length ? item.editLogs : (editAuditByItemId[item.id] || []);
-                                    const latestAudit = audits[0];
-                                    const olderAudits = audits.slice(1);
+                                    const combinedAudits = mergeItemLogs(
+                                        {
+                                            [item.id]: [
+                                                ...(item.editLogs || []),
+                                                ...(editAuditByItemId[item.id] || []),
+                                                ...(actionAuditByItemId[item.id] || []),
+                                            ],
+                                        },
+                                        {},
+                                        MAX_LOGS_PER_ITEM,
+                                    )[item.id] || [];
+
+                                    const fallbackTimestamp =
+                                        item.liveAt ||
+                                        item.qaApprovedAt ||
+                                        item.qaRejectedAt ||
+                                        (item.qaStatus && item.qaStatus !== 'pending' ? item.updatedAt : null);
+
+                                    const latestAudit =
+                                        combinedAudits[0] ||
+                                        (fallbackTimestamp
+                                            ? {
+                                                  id: `fallback-${item.id}`,
+                                                  editedAt: fallbackTimestamp,
+                                                  remark: `Status: ${QA_STYLE[item.qaStatus]?.label || item.qaStatus || 'Pending'}`,
+                                              }
+                                            : null);
+
+                                    const olderAudits = combinedAudits.slice(
+                                        latestAudit && combinedAudits[0] === latestAudit ? 1 : 0,
+                                    );
                                     const isExpanded = Boolean(expandedHistoryByItemId[item.id]);
 
                                     return (
@@ -705,8 +765,8 @@ function WorkOrderDetailFullPage({
 
                                             {latestAudit && (
                                                 <Box sx={{ pl: 1.5, borderLeft: `2px solid ${tokens.line}` }}>
-                                                    <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.inkSoft }}>
-                                                        Last edit: {formatDateTime(latestAudit.editedAt)} — {latestAudit.remark}
+                                                    <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                                        Last activity: {formatDateTime(latestAudit.editedAt)} — {latestAudit.remark}
                                                         {olderAudits.length > 0 && (
                                                             <Button size="small" onClick={() => toggleHistoryExpand(item.id)} sx={{ minWidth: 'auto', p: 0, ml: 1, fontSize: 11.5, textTransform: 'none' }}>
                                                                 {isExpanded ? 'Hide history' : `History (${olderAudits.length})`}
@@ -714,7 +774,7 @@ function WorkOrderDetailFullPage({
                                                         )}
                                                     </Typography>
                                                     {isExpanded && olderAudits.map((log) => (
-                                                        <Typography key={log.id} sx={{ fontFamily: SANS_FONT, fontSize: 11.5, color: tokens.inkSoft }}>
+                                                        <Typography key={log.id} sx={{ fontFamily: SANS_FONT, fontSize: 11.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
                                                             {formatDateTime(log.editedAt)} — {log.remark}
                                                         </Typography>
                                                     ))}
@@ -768,14 +828,34 @@ export default function WorkOrdersPage() {
     const [viewItemsWoSnapshot, setViewItemsWoSnapshot] = useState(null);
     const [editingItemId, setEditingItemId] = useState(null);
     const [editForm, setEditForm] = useState(null);
-    const [editAuditByItemId, setEditAuditByItemId] = useState(() => loadEditAudit());
+
+    const [editAuditByItemId, setEditAuditByItemId] = useState(() => loadStorageMap(EDIT_AUDIT_STORAGE_KEY));
+    const [actionAuditByItemId, setActionAuditByItemId] = useState(() => loadStorageMap(ACTION_AUDIT_STORAGE_KEY));
+
+    const didMountEditAudit = useRef(false);
+    const didMountActionAudit = useRef(false);
+
     const [expandedHistoryByItemId, setExpandedHistoryByItemId] = useState({});
     const [rejectingItemId, setRejectingItemId] = useState(null);
     const [rejectReason, setRejectReason] = useState('');
     const [busyItemId, setBusyItemId] = useState(null);
     const [liveLinkDrafts, setLiveLinkDrafts] = useState({});
 
-    useEffect(() => saveEditAudit(editAuditByItemId), [editAuditByItemId]);
+    useEffect(() => {
+        if (!didMountEditAudit.current) {
+            didMountEditAudit.current = true;
+            return;
+        }
+        saveStorageMapMerged(EDIT_AUDIT_STORAGE_KEY, editAuditByItemId);
+    }, [editAuditByItemId]);
+
+    useEffect(() => {
+        if (!didMountActionAudit.current) {
+            didMountActionAudit.current = true;
+            return;
+        }
+        saveStorageMapMerged(ACTION_AUDIT_STORAGE_KEY, actionAuditByItemId);
+    }, [actionAuditByItemId]);
 
     const queryParams = useMemo(() => {
         const p = {};
@@ -847,6 +927,16 @@ export default function WorkOrdersPage() {
         [workOrders, viewItemsWoId, viewItemsWoSnapshot],
     );
     const activeUpdateMutation = activeViewWo?.category === 'web_shoot' ? updateShootItemMutation : updateSocialItemMutation;
+
+    const appendActionAudit = (itemId, remark) => {
+        const newEntry = {
+            id: makeAuditId(itemId),
+            editedAt: new Date().toISOString(),
+            editedBy: user?.name || 'User',
+            remark,
+        };
+        setActionAuditByItemId((prev) => mergeItemLogs(prev, { [itemId]: [newEntry] }, MAX_LOGS_PER_ITEM));
+    };
 
     const checkedArticleIds = Object.entries(itemSelections)
         .filter(([, r]) => r.checked)
@@ -969,35 +1059,70 @@ export default function WorkOrdersPage() {
 
     const saveEditItem = async () => {
         if (!editForm?.size?.trim()) return;
+        const targetItemId = editingItemId;
         const nextSize = editForm.size.trim();
         const nextColor = editForm.color.trim() || null;
         const payload = { articleId: editForm.articleId, agencyId: editForm.agencyId, size: nextSize, color: nextColor, strictRates: true };
         if (activeViewWo?.category === 'web_shoot') payload.shootType = editForm.typeKey;
         else payload.contentTypeId = editForm.typeKey;
 
-        await activeUpdateMutation.mutateAsync({ itemId: editingItemId, payload });
+        setBusyItemId(targetItemId);
+        try {
+            await activeUpdateMutation.mutateAsync({ itemId: targetItemId, payload });
 
-        const parts = [];
-        if (nextSize !== (editForm.originalSize || '').trim()) parts.push(`size: ${editForm.originalSize || '—'} → ${nextSize}`);
-        if ((nextColor || '') !== (editForm.originalColor || '').trim()) parts.push(`color: ${editForm.originalColor || '—'} → ${nextColor || '—'}`);
-        const remark = editForm.remark.trim() ? `${parts.join(', ') || 'updated'} — ${editForm.remark.trim()}` : `${parts.join(', ') || 'updated'} (price locked)`;
+            const parts = [];
+            if (nextSize !== (editForm.originalSize || '').trim()) parts.push(`size: ${editForm.originalSize || '—'} → ${nextSize}`);
+            if ((nextColor || '') !== (editForm.originalColor || '').trim()) parts.push(`color: ${editForm.originalColor || '—'} → ${nextColor || '—'}`);
+            const remark = editForm.remark.trim()
+                ? `${parts.join(', ') || 'updated'} — ${editForm.remark.trim()}`
+                : `${parts.join(', ') || 'updated'} (price locked)`;
 
-        setEditAuditByItemId((prev) => ({
-            ...prev,
-            [editingItemId]: [
-                { id: `${editingItemId}-${Date.now()}`, editedAt: new Date().toISOString(), editedBy: user?.name || 'User', remark },
-                ...(prev[editingItemId] || []),
-            ].slice(0, MAX_LOGS_PER_ITEM),
-        }));
-        setEditingItemId(null);
-        setEditForm(null);
+            const editEntry = {
+                id: makeAuditId(targetItemId),
+                editedAt: new Date().toISOString(),
+                editedBy: user?.name || 'User',
+                remark,
+            };
+            setEditAuditByItemId((prev) => mergeItemLogs(prev, { [targetItemId]: [editEntry] }, MAX_LOGS_PER_ITEM));
+            setEditingItemId(null);
+            setEditForm(null);
+        } finally {
+            setBusyItemId(null);
+        }
     };
 
     const confirmRejectItem = async (itemId) => {
-        if (!rejectReason.trim()) return;
-        await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'rejected', qaNote: rejectReason.trim() } });
-        setRejectingItemId(null);
-        setRejectReason('');
+        const reason = rejectReason.trim();
+        if (!reason) return;
+        setBusyItemId(itemId);
+        try {
+            await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'rejected', qaNote: reason } });
+            appendActionAudit(itemId, `Rejected — "${reason}"`);
+            setRejectingItemId(null);
+            setRejectReason('');
+        } finally {
+            setBusyItemId(null);
+        }
+    };
+
+    const handleApproveItem = async (itemId) => {
+        setBusyItemId(itemId);
+        try {
+            await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'approved' } });
+            appendActionAudit(itemId, 'Approved');
+        } finally {
+            setBusyItemId(null);
+        }
+    };
+
+    const handleSendBackItem = async (itemId) => {
+        setBusyItemId(itemId);
+        try {
+            await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'pending' } });
+            appendActionAudit(itemId, 'Sent back to pending');
+        } finally {
+            setBusyItemId(null);
+        }
     };
 
     const handleCancelItem = async (itemId) => {
@@ -1017,6 +1142,7 @@ export default function WorkOrdersPage() {
 
         try {
             await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'cancelled' } });
+            appendActionAudit(itemId, 'Cancelled');
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
                 queryClient.invalidateQueries({ queryKey: ['eligible-social-articles'] }),
@@ -1026,6 +1152,19 @@ export default function WorkOrdersPage() {
             for (const [key, data] of previousQueries) {
                 queryClient.setQueryData(key, data);
             }
+        } finally {
+            setBusyItemId(null);
+        }
+    };
+
+    const handleMarkLive = async (itemId) => {
+        const link = (liveLinkDrafts[itemId] || '').trim();
+        if (!link) return;
+        setBusyItemId(itemId);
+        try {
+            await updateSocialItemMutation.mutateAsync({ itemId, payload: { postLink: link, liveAt: new Date().toISOString() } });
+            appendActionAudit(itemId, 'Marked live');
+            setLiveLinkDrafts((p) => ({ ...p, [itemId]: '' }));
         } finally {
             setBusyItemId(null);
         }
@@ -1140,19 +1279,15 @@ export default function WorkOrdersPage() {
                 startRejectItem={(id) => { setEditingItemId(null); setRejectingItemId(id); setRejectReason(''); }}
                 cancelRejectItem={() => { setRejectingItemId(null); setRejectReason(''); }}
                 confirmRejectItem={confirmRejectItem}
-                onApprove={(itemId) => activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'approved' } })}
-                onSendBack={(itemId) => activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'pending' } })}
+                onApprove={handleApproveItem}
+                onSendBack={handleSendBackItem}
                 onCancelItem={handleCancelItem}
                 busyItemId={busyItemId}
                 liveLinkDrafts={liveLinkDrafts}
                 setLiveLinkDrafts={setLiveLinkDrafts}
-                onMarkLive={async (itemId) => {
-                    const link = (liveLinkDrafts[itemId] || '').trim();
-                    if (!link) return;
-                    await updateSocialItemMutation.mutateAsync({ itemId, payload: { postLink: link, liveAt: new Date().toISOString() } });
-                    setLiveLinkDrafts((p) => ({ ...p, [itemId]: '' }));
-                }}
+                onMarkLive={handleMarkLive}
                 editAuditByItemId={editAuditByItemId}
+                actionAuditByItemId={actionAuditByItemId}
                 expandedHistoryByItemId={expandedHistoryByItemId}
                 toggleHistoryExpand={(id) => setExpandedHistoryByItemId((p) => ({ ...p, [id]: !p[id] }))}
             />
