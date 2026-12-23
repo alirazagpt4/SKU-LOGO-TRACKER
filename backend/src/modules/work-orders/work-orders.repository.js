@@ -121,7 +121,7 @@ export function findArticleSummaryById(articleId) {
 export function listSocialEligibleArticles(q = '') {
     const where = {
         step6LiveOnShopify: true,
-        NOT: { socialItems: ACTIVE_SOCIAL_BLOCK },
+        NOT: { socialWorkOrderItems: ACTIVE_SOCIAL_BLOCK },
         ...(q
             ? {
                 OR: [
@@ -154,7 +154,7 @@ export function listSocialEligibleArticles(q = '') {
 export function listShootEligibleArticles(q = '') {
     const where = {
         step1SampleReceived: true,
-        NOT: { shootItems: ACTIVE_SHOOT_BLOCK },
+        NOT: { shootWorkOrderItems: ACTIVE_SHOOT_BLOCK },
         ...(q
             ? {
                 OR: [

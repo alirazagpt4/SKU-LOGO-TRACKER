@@ -195,6 +195,7 @@ export function useAddSocialItem() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
@@ -208,6 +209,7 @@ export function useUpdateSocialItem() {
             patchWorkOrderItemInCache(queryClient, itemId, res, payload);
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
@@ -220,6 +222,7 @@ export function useRemoveSocialItem() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
@@ -244,6 +247,7 @@ export function useAddShootItem() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
@@ -257,6 +261,7 @@ export function useUpdateShootItem() {
             patchWorkOrderItemInCache(queryClient, itemId, res, payload);
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
@@ -269,6 +274,7 @@ export function useRemoveShootItem() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
+            queryClient.invalidateQueries({ queryKey: ['agencies'] });
         },
     });
 }
