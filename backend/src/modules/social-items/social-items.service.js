@@ -49,6 +49,15 @@ function buildSocialQaFields(qaStatus, actorId) {
             qaApprovedById: null,
         };
     }
+    if (qaStatus === 'cancelled') {
+        return {
+            qaStatus: 'cancelled',
+            qaApprovedAt: null,
+            qaApprovedById: null,
+            qaRejectedAt: null,
+            qaRejectedById: null,
+        };
+    }
     // Sending back to pending clears the prior decision, reason, and date (spec §7)
     // but leaves size/colour/price untouched.
     return {
@@ -60,6 +69,7 @@ function buildSocialQaFields(qaStatus, actorId) {
         qaNote: null,
     };
 }
+
 
 export async function getSocialItemsForWorkOrder(workOrderId, actor) {
     const wo = await findWorkOrderForSocial(workOrderId);

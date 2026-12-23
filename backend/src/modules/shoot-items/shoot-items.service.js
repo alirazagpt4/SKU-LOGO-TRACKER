@@ -48,6 +48,15 @@ function buildShootQaFields(qaStatus, actorId) {
             qaApprovedById: null,
         };
     }
+    if (qaStatus === 'cancelled') {
+        return {
+            qaStatus: 'cancelled',
+            qaApprovedAt: null,
+            qaApprovedById: null,
+            qaRejectedAt: null,
+            qaRejectedById: null,
+        };
+    }
     return {
         qaStatus: 'pending',
         qaApprovedAt: null,
@@ -57,6 +66,7 @@ function buildShootQaFields(qaStatus, actorId) {
         qaNote: null,
     };
 }
+
 
 async function syncArticleStepOnApproval(articleId, shootType, actorId) {
     const flag = shootType === 'web_shoot' ? 'step2WebShootReceived' : 'step3AiShootReceived';
