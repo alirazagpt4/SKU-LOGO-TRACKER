@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
     Alert,
     Box,
@@ -35,6 +36,7 @@ import {
     Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CameraAltIcon from '@mui/icons-material/CameraAlt';
 import CloseIcon from '@mui/icons-material/Close';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
@@ -242,15 +244,437 @@ function isItemCompletedOrApproved(item) {
     return item?.qaStatus === 'approved' || Boolean(item?.liveAt) || Boolean(item?.postLink);
 }
 
+function WorkOrderCreateView({
+    step,
+    onSelectCategory,
+    onChangeType,
+    onCancel,
+    form,
+    setForm,
+    isAgencyScoped,
+    agencyId,
+    agencies,
+    agenciesById,
+    isLoadingAgencies,
+    createRateMaps,
+    previewWorkOrderCode,
+    createOpenedAt,
+    eligibleArticles,
+    isLoadingEligible,
+    isLoadingContentTypes,
+    articleOrderHistory,
+    typeOptions,
+    itemSelections,
+    checkedArticleIds,
+    toggleArticleSelection,
+    toggleItemType,
+    updateItemTypeField,
+    createFormError,
+    setCreateFormError,
+    createMutation,
+    addItemMutation,
+    onSubmit,
+}) {
+    const isSocial = form.category === 'social_media';
+    const isSaving = createMutation.isPending || addItemMutation.isPending;
+
+    if (step === 'choose_type') {
+        return (
+            <Box sx={{ width: '100%' }}>
+                <PageHeaderBanner
+                    title="New Work Order"
+                    subtitle="Choose the type of work order before configuring articles and rates."
+                    action={
+                        <Button
+                            variant="outlined"
+                            startIcon={<ArrowBackIcon fontSize="small" />}
+                            onClick={onCancel}
+                            sx={{
+                                borderColor: tokens.line,
+                                color: tokens.ink,
+                                borderRadius: '8px',
+                                px: 2,
+                                py: 0.9,
+                                fontSize: 13,
+                            }}
+                        >
+                            Back to List
+                        </Button>
+                    }
+                />
+
+                <Paper
+                    elevation={0}
+                    sx={{
+                        p: 3,
+                        borderRadius: '10px',
+                        border: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.paper,
+                    }}
+                >
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink, mb: 2 }}>
+                        Select Work Order Category
+                    </Typography>
+
+                    <Box
+                        sx={{
+                            display: 'grid',
+                            gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                            gap: 2,
+                        }}
+                    >
+                        <Card variant="outlined" sx={{ borderRadius: '10px', bgcolor: tokens.bg }}>
+                            <CardActionArea onClick={() => onSelectCategory('social_media')} sx={{ p: 3 }}>
+                                <CardContent sx={{ p: 0, textAlign: 'center' }}>
+                                    <ShareIcon sx={{ mb: 1, fontSize: 30, color: tokens.ink }} />
+                                    <Typography sx={{ fontSize: 15, fontWeight: 700, color: tokens.ink }}>
+                                        Social Media
+                                    </Typography>
+                                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.5 }}>
+                                        Reel / Story / Post requests with agency content rates
+                                    </Typography>
+                                </CardContent>
+                            </CardActionArea>
+                        </Card>
+
+                        <Card variant="outlined" sx={{ borderRadius: '10px', bgcolor: tokens.bg }}>
+                            <CardActionArea onClick={() => onSelectCategory('web_shoot')} sx={{ p: 3 }}>
+                                <CardContent sx={{ p: 0, textAlign: 'center' }}>
+                                    <CameraAltIcon sx={{ mb: 1, fontSize: 30, color: tokens.ink }} />
+                                    <Typography sx={{ fontSize: 15, fontWeight: 700, color: tokens.ink }}>
+                                        Web Shoot
+                                    </Typography>
+                                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.5 }}>
+                                        Web Shoot / AI Shoot requests with agency shoot rates
+                                    </Typography>
+                                </CardContent>
+                            </CardActionArea>
+                        </Card>
+                    </Box>
+                </Paper>
+            </Box>
+        );
+    }
+
+    return (
+        <Box sx={{ width: '100%' }}>
+            <PageHeaderBanner
+                title={`New ${isSocial ? 'Social Media' : 'Web Shoot'} Work Order`}
+                subtitle={`WO#: ${previewWorkOrderCode} · Opened ${formatDateTime(createOpenedAt)}`}
+                action={
+                    <Stack direction="row" spacing={1}>
+                        <Button
+                            variant="outlined"
+                            onClick={onChangeType}
+                            disabled={isSaving}
+                            sx={{
+                                borderColor: tokens.line,
+                                color: tokens.ink,
+                                borderRadius: '8px',
+                                px: 1.75,
+                                py: 0.9,
+                                fontSize: 13,
+                            }}
+                        >
+                            Change Type
+                        </Button>
+                        <Button
+                            variant="outlined"
+                            startIcon={<ArrowBackIcon fontSize="small" />}
+                            onClick={onCancel}
+                            disabled={isSaving}
+                            sx={{
+                                borderColor: tokens.line,
+                                color: tokens.ink,
+                                borderRadius: '8px',
+                                px: 2,
+                                py: 0.9,
+                                fontSize: 13,
+                            }}
+                        >
+                            Back to List
+                        </Button>
+                    </Stack>
+                }
+            />
+
+            <Box component="form" onSubmit={onSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {(createFormError || createMutation.isError || addItemMutation.isError) && (
+                    <Alert severity="error" sx={{ borderRadius: '8px' }}>
+                        {createFormError ||
+                            createMutation.error?.message ||
+                            addItemMutation.error?.message ||
+                            'Could not create work order.'}
+                    </Alert>
+                )}
+
+                <Paper
+                    elevation={0}
+                    sx={{
+                        p: 2,
+                        borderRadius: '10px',
+                        border: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.paper,
+                        display: 'grid',
+                        gridTemplateColumns: { xs: '1fr', sm: isAgencyScoped ? '1fr' : '1fr 1fr' },
+                        gap: 2,
+                        alignItems: 'center',
+                    }}
+                >
+                    {!isAgencyScoped && (
+                        <FormControl size="small" fullWidth required>
+                            <InputLabel shrink>Agency</InputLabel>
+                            <Select
+                                label="Agency"
+                                displayEmpty
+                                value={form.agencyId}
+                                onChange={(e) => {
+                                    setCreateFormError('');
+                                    setForm((f) => ({ ...f, agencyId: e.target.value }));
+                                }}
+                                MenuProps={{ PaperProps: { sx: { maxHeight: 280 } } }}
+                                renderValue={(selected) => {
+                                    if (!selected) {
+                                        return (
+                                            <Box component="span" sx={{ color: tokens.inkSoft }}>
+                                                {isLoadingAgencies ? 'Loading agencies...' : 'Select an agency'}
+                                            </Box>
+                                        );
+                                    }
+                                    const ag = agenciesById.get(selected);
+                                    return ag?.name || ag?.title || selected;
+                                }}
+                                sx={{ bgcolor: tokens.bg, borderRadius: '8px' }}
+                            >
+                                {agencies.length === 0 ? (
+                                    <MenuItem disabled value="">
+                                        No agencies available
+                                    </MenuItem>
+                                ) : (
+                                    agencies.map((ag) => (
+                                        <MenuItem key={ag.id} value={ag.id}>
+                                            {ag.name || ag.title || ag.id}
+                                        </MenuItem>
+                                    ))
+                                )}
+                            </Select>
+                        </FormControl>
+                    )}
+
+                    <FormControlLabel
+                        sx={{ m: 0 }}
+                        control={
+                            <Checkbox
+                                size="small"
+                                checked={form.strictRates}
+                                onChange={(e) => setForm((f) => ({ ...f, strictRates: e.target.checked }))}
+                            />
+                        }
+                        label={
+                            <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                                Enforce agency rate card strictly
+                            </Typography>
+                        }
+                    />
+                </Paper>
+
+                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                    <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}>
+                        Eligible Articles (Rejected / New only — Approved & Live excluded)
+                    </Typography>
+                    <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
+                        {checkedArticleIds.length} / {eligibleArticles.length} selected
+                    </Typography>
+                </Stack>
+
+                {isLoadingEligible || isLoadingContentTypes ? (
+                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>Loading eligible articles...</Typography>
+                ) : eligibleArticles.length === 0 ? (
+                    <Paper
+                        elevation={0}
+                        sx={{ p: 2.5, borderRadius: '10px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}
+                    >
+                        <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                            No eligible articles available (approved/live articles cannot be re-ordered).
+                        </Typography>
+                    </Paper>
+                ) : (
+                    <Stack spacing={1.25}>
+                        {eligibleArticles.map((art) => {
+                            const rowState = itemSelections[art.id] ?? EMPTY_ARTICLE_ROW;
+                            const history = articleOrderHistory.get(String(art.id));
+                            return (
+                                <Paper
+                                    key={art.id}
+                                    elevation={0}
+                                    sx={{
+                                        p: 1.5,
+                                        borderRadius: '10px',
+                                        border: `1px solid ${rowState.checked ? tokens.accent : tokens.line}`,
+                                        bgcolor: tokens.paper,
+                                    }}
+                                >
+                                    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+                                        <FormControlLabel
+                                            sx={{ m: 0 }}
+                                            control={
+                                                <Checkbox
+                                                    size="small"
+                                                    checked={rowState.checked}
+                                                    onChange={() => toggleArticleSelection(art.id)}
+                                                />
+                                            }
+                                            label={
+                                                <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
+                                                    {art.skuCode} {art.name ? `— ${art.name}` : ''}
+                                                </Typography>
+                                            }
+                                        />
+                                        {history?.hasRejected && (
+                                            <Chip
+                                                size="small"
+                                                label="Rejected — Eligible for Re-order"
+                                                sx={{ bgcolor: tokens.coralTint, color: tokens.coralText, fontSize: 11, height: 22 }}
+                                            />
+                                        )}
+                                    </Stack>
+
+                                    {rowState.checked && (
+                                        <Stack spacing={1.25} sx={{ pl: 3.5, pt: 1.25 }}>
+                                            {typeOptions.map((opt) => {
+                                                const tRow = rowState.types[opt.key] ?? EMPTY_TYPE_ROW;
+                                                const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
+                                                const rateWarning = tRow.checked ? getRateWarning(rateEntry, opt.label) : '';
+
+                                                return (
+                                                    <Box key={opt.key}>
+                                                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                                                            <FormControlLabel
+                                                                sx={{ m: 0 }}
+                                                                control={
+                                                                    <Checkbox
+                                                                        size="small"
+                                                                        checked={tRow.checked}
+                                                                        onChange={() => toggleItemType(art.id, opt.key)}
+                                                                    />
+                                                                }
+                                                                label={
+                                                                    <Typography sx={{ fontSize: 12.5, fontWeight: 500, color: tokens.ink }}>
+                                                                        {opt.label}
+                                                                    </Typography>
+                                                                }
+                                                            />
+                                                            {tRow.checked && (
+                                                                <Chip
+                                                                    size="small"
+                                                                    label="Rate card (locked)"
+                                                                    variant="outlined"
+                                                                    sx={{ height: 20, fontSize: 10.5 }}
+                                                                />
+                                                            )}
+                                                        </Stack>
+
+                                                        {tRow.checked && (
+                                                            <Stack spacing={0.75} sx={{ pl: 3.5, pt: 0.75 }}>
+                                                                <Box
+                                                                    sx={{
+                                                                        display: 'grid',
+                                                                        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' },
+                                                                        gap: 1.25,
+                                                                    }}
+                                                                >
+                                                                    <TextField
+                                                                        size="small"
+                                                                        fullWidth
+                                                                        label="Size"
+                                                                        required
+                                                                        value={tRow.size}
+                                                                        onChange={(e) => updateItemTypeField(art.id, opt.key, 'size', e.target.value)}
+                                                                    />
+                                                                    <TextField
+                                                                        size="small"
+                                                                        fullWidth
+                                                                        label="Color"
+                                                                        value={tRow.color}
+                                                                        onChange={(e) => updateItemTypeField(art.id, opt.key, 'color', e.target.value)}
+                                                                    />
+                                                                    <TextField
+                                                                        size="small"
+                                                                        fullWidth
+                                                                        label="Price (locked)"
+                                                                        type="number"
+                                                                        disabled
+                                                                        value={tRow.price}
+                                                                        InputProps={{ readOnly: true }}
+                                                                    />
+                                                                </Box>
+                                                                {rateWarning && (
+                                                                    <Alert severity={form.strictRates ? 'error' : 'warning'} sx={{ py: 0.25, fontSize: 12 }}>
+                                                                        {rateWarning}
+                                                                    </Alert>
+                                                                )}
+                                                            </Stack>
+                                                        )}
+                                                    </Box>
+                                                );
+                                            })}
+                                        </Stack>
+                                    )}
+                                </Paper>
+                            );
+                        })}
+                    </Stack>
+                )}
+
+                <Paper
+                    elevation={0}
+                    sx={{
+                        px: 2.5,
+                        py: 1.75,
+                        borderRadius: '10px',
+                        border: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.paper,
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        gap: 1.25,
+                    }}
+                >
+                    <Button onClick={onCancel} disabled={isSaving} sx={{ color: tokens.inkSoft }}>
+                        Cancel
+                    </Button>
+                    <Button
+                        type="submit"
+                        variant="contained"
+                        disabled={isSaving}
+                        sx={{
+                            bgcolor: tokens.accent,
+                            color: '#FAFAFA',
+                            px: 3,
+                            borderRadius: '8px',
+                            boxShadow: 'none',
+                            '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
+                        }}
+                    >
+                        {isSaving ? 'Saving...' : 'Create Work Order'}
+                    </Button>
+                </Paper>
+            </Box>
+        </Box>
+    );
+}
+
 export default function WorkOrdersPage() {
     const { isAgencyScoped, agencyId, user } = useAuth();
+    const queryClient = useQueryClient();
+
+    const [viewMode, setViewMode] = useState('list'); // 'list' | 'create'
+    const [createStep, setCreateStep] = useState('choose_type'); // 'choose_type' | 'form'
+
     const [search, setSearch] = useState('');
     const [filters, setFilters] = useState(INITIAL_FILTERS);
     const [page, setPage] = useState(0);
     const [rowsPerPage, setRowsPerPage] = useState(10);
 
-    const [typeChoiceOpen, setTypeChoiceOpen] = useState(false);
-    const [openCreate, setOpenCreate] = useState(false);
     const [createOpenedAt, setCreateOpenedAt] = useState(() => new Date());
     const [form, setForm] = useState({
         ...INITIAL_FORM,
@@ -285,13 +709,13 @@ export default function WorkOrdersPage() {
     }, [editAuditByItemId]);
 
     useEffect(() => {
-        if (!openCreate) return undefined;
+        if (viewMode !== 'create' || createStep !== 'form') return undefined;
         setCreateOpenedAt(new Date());
         const timer = window.setInterval(() => {
             setCreateOpenedAt(new Date());
         }, 30000);
         return () => window.clearInterval(timer);
-    }, [openCreate]);
+    }, [viewMode, createStep]);
 
     const queryParams = useMemo(() => {
         const p = {};
@@ -409,7 +833,7 @@ export default function WorkOrdersPage() {
         activeViewWo?.category === 'web_shoot' ? updateShootItemMutation : updateSocialItemMutation;
 
     useEffect(() => {
-        if (!openCreate || !activeCreateAgencyId) return;
+        if (viewMode !== 'create' || createStep !== 'form' || !activeCreateAgencyId) return;
         setItemSelections((prev) => {
             let changed = false;
             const next = {};
@@ -436,7 +860,7 @@ export default function WorkOrdersPage() {
             }
             return changed ? next : prev;
         });
-    }, [openCreate, activeCreateAgencyId, form.category, createRateMaps]);
+    }, [viewMode, createStep, activeCreateAgencyId, form.category, createRateMaps]);
 
     const toggleArticleSelection = (articleId) => {
         setCreateFormError('');
@@ -574,6 +998,10 @@ export default function WorkOrdersPage() {
             await addSocialItemMutation.mutateAsync({ workOrderId: addTargetWo.id, payload });
         }
 
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
+            queryClient.invalidateQueries({ queryKey: ['agencies'] }),
+        ]);
         setAddTargetWo(null);
     };
 
@@ -728,6 +1156,40 @@ export default function WorkOrdersPage() {
         return row.agency?.name || '—';
     };
 
+    const openNewWorkOrderView = () => {
+        createMutation.reset();
+        addSocialItemMutation.reset();
+        addShootItemMutation.reset();
+        setCreateFormError('');
+        setItemSelections({});
+        setForm({
+            ...INITIAL_FORM,
+            agencyId: isAgencyScoped ? agencyId : '',
+        });
+        setCreateStep('choose_type');
+        setViewMode('create');
+    };
+
+    const handleSelectCreateCategory = (category) => {
+        setForm({
+            ...INITIAL_FORM,
+            category,
+            agencyId: isAgencyScoped ? agencyId : '',
+        });
+        setItemSelections({});
+        setCreateFormError('');
+        setCreateOpenedAt(new Date());
+        setCreateStep('form');
+    };
+
+    const handleCancelCreateView = () => {
+        if (createMutation.isPending || addItemMutation.isPending) return;
+        setCreateFormError('');
+        setItemSelections({});
+        setCreateStep('choose_type');
+        setViewMode('list');
+    };
+
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
         setCreateFormError('');
@@ -793,30 +1255,15 @@ export default function WorkOrdersPage() {
             }
         }
 
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
+            queryClient.invalidateQueries({ queryKey: ['agencies'] }),
+        ]);
+
         setForm({ ...INITIAL_FORM, agencyId: isAgencyScoped ? agencyId : '' });
         setItemSelections({});
-        setOpenCreate(false);
-    };
-
-    const openTypeChoice = () => {
-        createMutation.reset();
-        addSocialItemMutation.reset();
-        addShootItemMutation.reset();
-        setCreateFormError('');
-        setItemSelections({});
-        setTypeChoiceOpen(true);
-    };
-
-    const chooseType = (category) => {
-        setForm({
-            ...INITIAL_FORM,
-            category,
-            agencyId: isAgencyScoped ? agencyId : '',
-        });
-        setItemSelections({});
-        setCreateOpenedAt(new Date());
-        setTypeChoiceOpen(false);
-        setOpenCreate(true);
+        setCreateStep('choose_type');
+        setViewMode('list');
     };
 
     const handleResetFilters = () => {
@@ -873,6 +1320,46 @@ export default function WorkOrdersPage() {
     });
     const paginatedRows = filteredRows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
+    if (viewMode === 'create') {
+        return (
+            <WorkOrderCreateView
+                step={createStep}
+                onSelectCategory={handleSelectCreateCategory}
+                onChangeType={() => {
+                    setItemSelections({});
+                    setCreateFormError('');
+                    setCreateStep('choose_type');
+                }}
+                onCancel={handleCancelCreateView}
+                form={form}
+                setForm={setForm}
+                isAgencyScoped={isAgencyScoped}
+                agencyId={agencyId}
+                agencies={agencies}
+                agenciesById={agenciesById}
+                isLoadingAgencies={isLoadingAgencies}
+                createRateMaps={createRateMaps}
+                previewWorkOrderCode={previewWorkOrderCode}
+                createOpenedAt={createOpenedAt}
+                eligibleArticles={eligibleArticles}
+                isLoadingEligible={isLoadingEligible}
+                isLoadingContentTypes={isLoadingContentTypes}
+                articleOrderHistory={articleOrderHistory}
+                typeOptions={typeOptions}
+                itemSelections={itemSelections}
+                checkedArticleIds={checkedArticleIds}
+                toggleArticleSelection={toggleArticleSelection}
+                toggleItemType={toggleItemType}
+                updateItemTypeField={updateItemTypeField}
+                createFormError={createFormError}
+                setCreateFormError={setCreateFormError}
+                createMutation={createMutation}
+                addItemMutation={addItemMutation}
+                onSubmit={handleCreateSubmit}
+            />
+        );
+    }
+
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
@@ -882,7 +1369,7 @@ export default function WorkOrdersPage() {
                     <Button
                         variant="contained"
                         startIcon={<AddIcon fontSize="small" />}
-                        onClick={openTypeChoice}
+                        onClick={openNewWorkOrderView}
                         sx={{
                             bgcolor: tokens.accent,
                             color: '#FAFAFA',
@@ -1119,346 +1606,6 @@ export default function WorkOrdersPage() {
                     sx={{ borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper, color: tokens.inkSoft, fontSize: 12.5 }}
                 />
             </Paper>
-
-            {/* Step 1 — Choose work order type */}
-            <Dialog open={typeChoiceOpen} onClose={() => setTypeChoiceOpen(false)} fullWidth maxWidth="xs">
-                <DialogTitle sx={{ fontFamily: '"Cormorant Garamond", "Georgia", serif', fontSize: 26, fontWeight: 700, color: tokens.ink, borderBottom: `1px solid ${tokens.line}` }}>
-                    New Work Order
-                </DialogTitle>
-                <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 2.5 }}>
-                    <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>Choose the type of work order</Typography>
-                    <Stack direction="row" spacing={1.5}>
-                        <Card variant="outlined" sx={{ flex: 1, borderRadius: '10px', bgcolor: tokens.bg }}>
-                            <CardActionArea onClick={() => chooseType('social_media')} sx={{ p: 2 }}>
-                                <CardContent sx={{ p: 0, textAlign: 'center' }}>
-                                    <ShareIcon sx={{ mb: 1, color: tokens.ink }} />
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Social Media</Typography>
-                                    <Typography sx={{ fontSize: 11.5, color: tokens.inkSoft, mt: 0.25 }}>Reel / Shoot / Story requests</Typography>
-                                </CardContent>
-                            </CardActionArea>
-                        </Card>
-                        <Card variant="outlined" sx={{ flex: 1, borderRadius: '10px', bgcolor: tokens.bg }}>
-                            <CardActionArea onClick={() => chooseType('web_shoot')} sx={{ p: 2 }}>
-                                <CardContent sx={{ p: 0, textAlign: 'center' }}>
-                                    <CameraAltIcon sx={{ mb: 1, color: tokens.ink }} />
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Web Shoot</Typography>
-                                    <Typography sx={{ fontSize: 11.5, color: tokens.inkSoft, mt: 0.25 }}>Web Shoot / AI Shoot requests</Typography>
-                                </CardContent>
-                            </CardActionArea>
-                        </Card>
-                    </Stack>
-                </DialogContent>
-                <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
-                    <Button onClick={() => setTypeChoiceOpen(false)} sx={{ color: tokens.inkSoft }}>Cancel</Button>
-                </DialogActions>
-            </Dialog>
-
-            {/* Step 2 — Clean & Symmetrical Create Work Order Modal */}
-            <Dialog
-                open={openCreate}
-                onClose={() => setOpenCreate(false)}
-                fullWidth
-                maxWidth="md"
-                PaperProps={{
-                    sx: {
-                        borderRadius: '12px',
-                        minHeight: { xs: 'auto', md: '68vh' },
-                        maxHeight: '88vh',
-                        display: 'flex',
-                        flexDirection: 'column',
-                    },
-                }}
-            >
-                <Box
-                    component="form"
-                    onSubmit={handleCreateSubmit}
-                    sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
-                >
-                    <DialogTitle
-                        sx={{
-                            px: 3,
-                            py: 2,
-                            bgcolor: tokens.paper,
-                            borderBottom: `1px solid ${tokens.line}`,
-                            display: 'flex',
-                            flexDirection: { xs: 'column', sm: 'row' },
-                            alignItems: { xs: 'flex-start', sm: 'center' },
-                            justifyContent: 'space-between',
-                            gap: 1.5,
-                        }}
-                    >
-                        <Typography sx={{ fontFamily: '"Cormorant Garamond", "Georgia", serif', fontSize: 28, fontWeight: 700, lineHeight: 1.15, color: tokens.ink }}>
-                            New {isSocial ? 'Social Media' : 'Web Shoot'} Work Order
-                        </Typography>
-
-                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                            <Chip
-                                size="small"
-                                label={`WO#: ${previewWorkOrderCode}`}
-                                sx={{
-                                    bgcolor: tokens.surfaceMuted,
-                                    color: tokens.ink,
-                                    border: `1px solid ${tokens.line}`,
-                                    fontWeight: 700,
-                                    fontSize: 12,
-                                    fontVariantNumeric: 'tabular-nums',
-                                }}
-                            />
-                            <Chip
-                                size="small"
-                                label={formatDateTime(createOpenedAt)}
-                                sx={{
-                                    bgcolor: tokens.bg,
-                                    color: tokens.inkSoft,
-                                    border: `1px solid ${tokens.line}`,
-                                    fontWeight: 500,
-                                    fontSize: 12,
-                                    fontVariantNumeric: 'tabular-nums',
-                                }}
-                            />
-                        </Stack>
-                    </DialogTitle>
-
-                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, px: 3, py: 2.5, bgcolor: tokens.bg, flex: 1 }}>
-                        {(createFormError || createMutation.isError || addItemMutation.isError) && (
-                            <Alert severity="error" sx={{ borderRadius: '8px' }}>
-                                {createFormError || createMutation.error?.message || addItemMutation.error?.message || 'Could not create work order.'}
-                            </Alert>
-                        )}
-
-                        {/* Simple 2-Column Symmetrical Top Bar */}
-                        <Paper
-                            elevation={0}
-                            sx={{
-                                p: 2,
-                                borderRadius: '10px',
-                                border: `1px solid ${tokens.line}`,
-                                bgcolor: tokens.paper,
-                                display: 'grid',
-                                gridTemplateColumns: { xs: '1fr', sm: isAgencyScoped ? '1fr' : '1fr 1fr' },
-                                gap: 2,
-                                alignItems: 'center',
-                            }}
-                        >
-                            {!isAgencyScoped && (
-                                <FormControl size="small" fullWidth required>
-                                    <InputLabel shrink>Agency</InputLabel>
-                                    <Select
-                                        label="Agency"
-                                        displayEmpty
-                                        value={form.agencyId}
-                                        onChange={(e) => {
-                                            setCreateFormError('');
-                                            setForm((f) => ({ ...f, agencyId: e.target.value }));
-                                        }}
-                                        MenuProps={{
-                                            PaperProps: { sx: { maxHeight: 280 } },
-                                        }}
-                                        renderValue={(selected) => {
-                                            if (!selected) {
-                                                return (
-                                                    <Box component="span" sx={{ color: tokens.inkSoft }}>
-                                                        {isLoadingAgencies ? 'Loading agencies...' : 'Select an agency'}
-                                                    </Box>
-                                                );
-                                            }
-                                            const ag = agenciesById.get(selected);
-                                            return ag?.name || ag?.title || selected;
-                                        }}
-                                        sx={{ bgcolor: tokens.bg, borderRadius: '8px' }}
-                                    >
-                                        {agencies.length === 0 ? (
-                                            <MenuItem disabled value="">
-                                                No agencies available
-                                            </MenuItem>
-                                        ) : (
-                                            agencies.map((ag) => (
-                                                <MenuItem key={ag.id} value={ag.id}>
-                                                    {ag.name || ag.title || ag.id}
-                                                </MenuItem>
-                                            ))
-                                        )}
-                                    </Select>
-                                </FormControl>
-                            )}
-
-                            <FormControlLabel
-                                sx={{ m: 0 }}
-                                control={
-                                    <Checkbox
-                                        size="small"
-                                        checked={form.strictRates}
-                                        onChange={(e) => setForm((f) => ({ ...f, strictRates: e.target.checked }))}
-                                    />
-                                }
-                                label={
-                                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                                        Enforce agency rate card strictly
-                                    </Typography>
-                                }
-                            />
-                        </Paper>
-
-                        {/* Articles Section Header */}
-                        <Stack direction="row" alignItems="center" justifyContent="space-between">
-                            <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}>
-                                Eligible Articles (Rejected / New only — Approved & Live excluded)
-                            </Typography>
-                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
-                                {checkedArticleIds.length} / {eligibleArticles.length} selected
-                            </Typography>
-                        </Stack>
-
-                        {isLoadingEligible || isLoadingContentTypes ? (
-                            <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>Loading eligible articles...</Typography>
-                        ) : eligibleArticles.length === 0 ? (
-                            <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                                No eligible articles available (approved/live articles cannot be re-ordered).
-                            </Typography>
-                        ) : (
-                            <Stack spacing={1.25}>
-                                {eligibleArticles.map((art) => {
-                                    const rowState = itemSelections[art.id] ?? EMPTY_ARTICLE_ROW;
-                                    const history = articleOrderHistory.get(String(art.id));
-                                    return (
-                                        <Paper
-                                            key={art.id}
-                                            elevation={0}
-                                            sx={{
-                                                p: 1.5,
-                                                borderRadius: '10px',
-                                                border: `1px solid ${rowState.checked ? tokens.accent : tokens.line}`,
-                                                bgcolor: tokens.paper,
-                                            }}
-                                        >
-                                            <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
-                                                <FormControlLabel
-                                                    sx={{ m: 0 }}
-                                                    control={
-                                                        <Checkbox
-                                                            size="small"
-                                                            checked={rowState.checked}
-                                                            onChange={() => toggleArticleSelection(art.id)}
-                                                        />
-                                                    }
-                                                    label={
-                                                        <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
-                                                            {art.skuCode} {art.name ? `— ${art.name}` : ''}
-                                                        </Typography>
-                                                    }
-                                                />
-                                                {history?.hasRejected && (
-                                                    <Chip
-                                                        size="small"
-                                                        label="Rejected — Eligible for Re-order"
-                                                        sx={{ bgcolor: tokens.coralTint, color: tokens.coralText, fontSize: 11, height: 22 }}
-                                                    />
-                                                )}
-                                            </Stack>
-
-                                            {rowState.checked && (
-                                                <Stack spacing={1.25} sx={{ pl: 3.5, pt: 1.25 }}>
-                                                    {typeOptions.map((opt) => {
-                                                        const tRow = rowState.types[opt.key] ?? EMPTY_TYPE_ROW;
-                                                        const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
-                                                        const rateWarning = tRow.checked ? getRateWarning(rateEntry, opt.label) : '';
-
-                                                        return (
-                                                            <Box key={opt.key}>
-                                                                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                                                                    <FormControlLabel
-                                                                        sx={{ m: 0 }}
-                                                                        control={
-                                                                            <Checkbox
-                                                                                size="small"
-                                                                                checked={tRow.checked}
-                                                                                onChange={() => toggleItemType(art.id, opt.key)}
-                                                                            />
-                                                                        }
-                                                                        label={
-                                                                            <Typography sx={{ fontSize: 12.5, fontWeight: 500, color: tokens.ink }}>
-                                                                                {opt.label}
-                                                                            </Typography>
-                                                                        }
-                                                                    />
-                                                                    {tRow.checked && (
-                                                                        <Chip
-                                                                            size="small"
-                                                                            label="Rate card (locked)"
-                                                                            variant="outlined"
-                                                                            sx={{ height: 20, fontSize: 10.5 }}
-                                                                        />
-                                                                    )}
-                                                                </Stack>
-
-                                                                {tRow.checked && (
-                                                                    <Stack spacing={0.75} sx={{ pl: 3.5, pt: 0.75 }}>
-                                                                        <Box
-                                                                            sx={{
-                                                                                display: 'grid',
-                                                                                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' },
-                                                                                gap: 1.25,
-                                                                            }}
-                                                                        >
-                                                                            <TextField
-                                                                                size="small"
-                                                                                fullWidth
-                                                                                label="Size"
-                                                                                required
-                                                                                value={tRow.size}
-                                                                                onChange={(e) => updateItemTypeField(art.id, opt.key, 'size', e.target.value)}
-                                                                            />
-                                                                            <TextField
-                                                                                size="small"
-                                                                                fullWidth
-                                                                                label="Color"
-                                                                                value={tRow.color}
-                                                                                onChange={(e) => updateItemTypeField(art.id, opt.key, 'color', e.target.value)}
-                                                                            />
-                                                                            <TextField
-                                                                                size="small"
-                                                                                fullWidth
-                                                                                label="Price (locked)"
-                                                                                type="number"
-                                                                                disabled
-                                                                                value={tRow.price}
-                                                                                InputProps={{ readOnly: true }}
-                                                                            />
-                                                                        </Box>
-                                                                        {rateWarning && (
-                                                                            <Alert severity={form.strictRates ? 'error' : 'warning'} sx={{ py: 0.25, fontSize: 12 }}>
-                                                                                {rateWarning}
-                                                                            </Alert>
-                                                                        )}
-                                                                    </Stack>
-                                                                )}
-                                                            </Box>
-                                                        );
-                                                    })}
-                                                </Stack>
-                                            )}
-                                        </Paper>
-                                    );
-                                })}
-                            </Stack>
-                        )}
-                    </DialogContent>
-
-                    <DialogActions sx={{ px: 3, py: 1.75, borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
-                        <Button onClick={() => setOpenCreate(false)} disabled={createMutation.isPending || addItemMutation.isPending} sx={{ color: tokens.inkSoft }}>
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="contained"
-                            disabled={createMutation.isPending || addItemMutation.isPending}
-                            sx={{ bgcolor: tokens.accent, color: '#FAFAFA', px: 2.5, '&:hover': { bgcolor: tokens.accentHover } }}
-                        >
-                            {createMutation.isPending || addItemMutation.isPending ? 'Saving...' : 'Create Work Order'}
-                        </Button>
-                    </DialogActions>
-                </Box>
-            </Dialog>
 
             {/* Add Item to Existing Work Order Modal */}
             <Dialog open={Boolean(addTargetWo)} onClose={handleCloseAddItemModal} fullWidth maxWidth="xs">
