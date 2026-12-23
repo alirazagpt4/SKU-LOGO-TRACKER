@@ -390,6 +390,7 @@ function WorkOrderCreateFullPage({
                         {eligibleArticles.map((art) => {
                             const rowState = itemSelections[art.id] ?? EMPTY_ARTICLE_ROW;
                             const history = articleOrderHistory.get(String(art.id));
+                            const approvedTypeKeys = history?.approvedTypeKeys || new Set();
                             return (
                                 <Paper
                                     key={art.id}
@@ -430,9 +431,10 @@ function WorkOrderCreateFullPage({
                                     {rowState.checked && (
                                         <Stack spacing={1.25} sx={{ pl: 3.5, pt: 1.5 }}>
                                             {typeOptions.map((opt) => {
+                                                const isTypeApproved = approvedTypeKeys.has(String(opt.key));
                                                 const tRow = rowState.types[opt.key] ?? EMPTY_TYPE_ROW;
                                                 const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
-                                                const warn = tRow.checked ? getRateWarning(rateEntry, opt.label) : '';
+                                                const warn = !isTypeApproved && tRow.checked ? getRateWarning(rateEntry, opt.label) : '';
                                                 return (
                                                     <Box key={opt.key}>
                                                         <Stack direction="row" spacing={1} alignItems="center">
@@ -441,17 +443,28 @@ function WorkOrderCreateFullPage({
                                                                 control={
                                                                     <Checkbox
                                                                         size="small"
-                                                                        checked={tRow.checked}
-                                                                        onChange={() => toggleItemType(art.id, opt.key)}
+                                                                        checked={isTypeApproved ? true : tRow.checked}
+                                                                        disabled={isTypeApproved}
+                                                                        onChange={() => {
+                                                                            if (!isTypeApproved) toggleItemType(art.id, opt.key);
+                                                                        }}
                                                                     />
                                                                 }
-                                                                label={<Typography sx={{ fontFamily: SANS_FONT, fontSize: 13, color: tokens.ink }}>{opt.label}</Typography>}
+                                                                label={
+                                                                    <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13, color: isTypeApproved ? tokens.inkSoft : tokens.ink }}>
+                                                                        {opt.label}
+                                                                    </Typography>
+                                                                }
                                                             />
-                                                            {tRow.checked && (
-                                                                <Chip size="small" label="Rate card (locked)" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
+                                                            {isTypeApproved ? (
+                                                                <Chip size="small" label="Approved · Read-only" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
+                                                            ) : (
+                                                                tRow.checked && (
+                                                                    <Chip size="small" label="Rate card (locked)" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
+                                                                )
                                                             )}
                                                         </Stack>
-                                                        {tRow.checked && (
+                                                        {!isTypeApproved && tRow.checked && (
                                                             <Stack spacing={0.75} sx={{ pl: 3.5, pt: 0.75 }}>
                                                                 <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 1.25 }}>
                                                                     <TextField size="small" label="Size" required value={tRow.size} onChange={(e) => updateItemTypeField(art.id, opt.key, 'size', e.target.value)} />
@@ -591,7 +604,7 @@ function WorkOrderDetailFullPage({
                 }}
             >
                 {groupedItems.map((group, idx) => {
-                    const activeEditItem = group.items.find((it) => it.id === editingItemId);
+                    const activeEditItem = group.items.find((it) => it.id === editingItemId && it.qaStatus !== 'approved');
                     const completedDates = group.items
                         .map((it) => it?.liveAt || it?.qaApprovedAt)
                         .filter(Boolean)
@@ -659,6 +672,7 @@ function WorkOrderDetailFullPage({
 
                             <Stack spacing={1.5}>
                                 {group.items.map((item) => {
+                                    const isApproved = item.qaStatus === 'approved';
                                     const isRejecting = rejectingItemId === item.id;
                                     const isBusy = busyItemId === item.id;
                                     const combinedAudits = mergeItemLogs(
@@ -745,7 +759,7 @@ function WorkOrderDetailFullPage({
                                                                 {isBusy ? 'Cancelling...' : 'Cancel item'}
                                                             </Button>
                                                         )}
-                                                        {isViewingSocial && item.qaStatus === 'approved' && (
+                                                        {isViewingSocial && isApproved && (
                                                             item.postLink ? (
                                                                 <Link href={item.postLink} target="_blank" rel="noopener noreferrer" sx={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 0.4 }}>
                                                                     View live post <OpenInNewIcon fontSize="inherit" />
@@ -765,9 +779,11 @@ function WorkOrderDetailFullPage({
                                                                 </>
                                                             )
                                                         )}
-                                                        <Button size="small" disabled={isBusy} onClick={() => startEditItem(item)} sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.ink, textTransform: 'none', px: 1 }}>
-                                                            Edit
-                                                        </Button>
+                                                        {!isApproved && (
+                                                            <Button size="small" disabled={isBusy} onClick={() => startEditItem(item)} sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.ink, textTransform: 'none', px: 1 }}>
+                                                                Edit
+                                                            </Button>
+                                                        )}
                                                     </Stack>
                                                 )}
                                             </Box>
@@ -937,7 +953,11 @@ export default function WorkOrdersPage() {
                 const artId = item?.articleId || item?.article?.id;
                 if (!artId) continue;
                 const key = String(artId);
-                const cur = map.get(key) || { hasRejected: false, latestByType: new Map() };
+                const cur = map.get(key) || {
+                    hasRejected: false,
+                    latestByType: new Map(),
+                    approvedTypeKeys: new Set(),
+                };
                 if (item?.qaStatus === 'rejected') cur.hasRejected = true;
 
                 if (item?.qaStatus !== 'cancelled') {
@@ -955,6 +975,16 @@ export default function WorkOrdersPage() {
                 }
                 map.set(key, cur);
             }
+        }
+
+        for (const cur of map.values()) {
+            const approvedTypeKeys = new Set();
+            for (const [typeKey, latestItem] of cur.latestByType.entries()) {
+                if (latestItem?.qaStatus === 'approved') {
+                    approvedTypeKeys.add(String(typeKey));
+                }
+            }
+            cur.approvedTypeKeys = approvedTypeKeys;
         }
         return map;
     }, [workOrders, form.category, activeCreateAgencyId]);
@@ -1000,6 +1030,9 @@ export default function WorkOrdersPage() {
     };
 
     const toggleItemType = (articleId, typeKey) => {
+        const approvedTypeKeys = articleOrderHistory.get(String(articleId))?.approvedTypeKeys;
+        if (approvedTypeKeys?.has(String(typeKey))) return;
+
         setCreateFormError('');
         setItemSelections((prev) => {
             const art = prev[articleId] ?? EMPTY_ARTICLE_ROW;
@@ -1049,8 +1082,11 @@ export default function WorkOrdersPage() {
 
         const entries = [];
         for (const articleId of checkedArticleIds) {
-            const checkedTypes = Object.entries(itemSelections[articleId]?.types || {}).filter(([, t]) => t.checked);
-            if (!checkedTypes.length) return setCreateFormError('Select at least one content type for every checked article.');
+            const approvedTypeKeys = articleOrderHistory.get(String(articleId))?.approvedTypeKeys || new Set();
+            const checkedTypes = Object.entries(itemSelections[articleId]?.types || {}).filter(
+                ([typeKey, t]) => t.checked && !approvedTypeKeys.has(String(typeKey)),
+            );
+            if (!checkedTypes.length) return setCreateFormError('Select at least one remaining content type for every checked article.');
             for (const [typeKey, typeRow] of checkedTypes) {
                 if (!typeRow.size.trim()) return setCreateFormError('Enter a shoe size for every ticked content type.');
                 const rate = lookupRateEntry(form.category, typeKey, createRateMaps);
@@ -1092,6 +1128,7 @@ export default function WorkOrdersPage() {
     };
 
     const startEditItem = (item) => {
+        if (item?.qaStatus === 'approved') return;
         setRejectingItemId(null);
         setEditingItemId(item.id);
         setEditForm({
@@ -1160,6 +1197,10 @@ export default function WorkOrdersPage() {
         try {
             await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'approved' } });
             appendActionAudit(itemId, 'Approved');
+            if (editingItemId === itemId) {
+                setEditingItemId(null);
+                setEditForm(null);
+            }
         } finally {
             setBusyItemId(null);
         }
