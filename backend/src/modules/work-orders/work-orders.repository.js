@@ -39,7 +39,14 @@ const workOrderInclude = {
     socialItems: {
         include: {
             contentType: {
-                select: { id: true, key: true, label: true, active: true, allowLiveLink: true, sortOrder: true },
+                select: {
+                    id: true,
+                    key: true,
+                    label: true,
+                    active: true,
+                    allowLiveLink: true,
+                    sortOrder: true,
+                },
             },
             agency: { select: { id: true, name: true } },
         },
@@ -50,6 +57,28 @@ const workOrderInclude = {
             agency: { select: { id: true, name: true } },
         },
         orderBy: { createdAt: 'asc' },
+    },
+};
+
+// Rejected stays with agency for re-approval; only cancelled releases back to eligible pool
+const ACTIVE_SOCIAL_BLOCK = {
+    some: {
+        OR: [
+            { qaStatus: 'pending' },
+            { qaStatus: 'approved' },
+            { qaStatus: 'rejected' },
+            { liveAt: { not: null } },
+        ],
+    },
+};
+
+const ACTIVE_SHOOT_BLOCK = {
+    some: {
+        OR: [
+            { qaStatus: 'pending' },
+            { qaStatus: 'approved' },
+            { qaStatus: 'rejected' },
+        ],
     },
 };
 
@@ -92,6 +121,7 @@ export function findArticleSummaryById(articleId) {
 export function listSocialEligibleArticles(q = '') {
     const where = {
         step6LiveOnShopify: true,
+        NOT: { socialItems: ACTIVE_SOCIAL_BLOCK },
         ...(q
             ? {
                 OR: [
@@ -124,6 +154,7 @@ export function listSocialEligibleArticles(q = '') {
 export function listShootEligibleArticles(q = '') {
     const where = {
         step1SampleReceived: true,
+        NOT: { shootItems: ACTIVE_SHOOT_BLOCK },
         ...(q
             ? {
                 OR: [
@@ -225,3 +256,5 @@ export function deleteWorkOrder(id) {
         select: { id: true, workOrderCode: true },
     });
 }
+
+export { workOrderInclude };
