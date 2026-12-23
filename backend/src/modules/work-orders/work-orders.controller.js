@@ -58,7 +58,8 @@ function handleControllerError(err, res, next) {
 export async function listSocialEligibleArticlesHandler(req, res, next) {
     try {
         const q = typeof req.query.q === 'string' ? req.query.q : '';
-        const articles = await getSocialEligibleArticles(q);
+        const agencyId = typeof req.query.agencyId === 'string' ? req.query.agencyId : null;
+        const articles = await getSocialEligibleArticles(q, req.user, agencyId);
         return res.status(200).json({ articles });
     } catch (err) {
         return handleControllerError(err, res, next);
@@ -68,7 +69,8 @@ export async function listSocialEligibleArticlesHandler(req, res, next) {
 export async function listShootEligibleArticlesHandler(req, res, next) {
     try {
         const q = typeof req.query.q === 'string' ? req.query.q : '';
-        const articles = await getShootEligibleArticles(q);
+        const agencyId = typeof req.query.agencyId === 'string' ? req.query.agencyId : null;
+        const articles = await getShootEligibleArticles(q, req.user, agencyId);
         return res.status(200).json({ articles });
     } catch (err) {
         return handleControllerError(err, res, next);

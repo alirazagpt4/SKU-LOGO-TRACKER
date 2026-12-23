@@ -165,12 +165,23 @@ function buildListWhere(filters, actor) {
     return where;
 }
 
-export async function getSocialEligibleArticles(q) {
-    return listSocialEligibleArticles(q?.trim() || '');
+function resolveTargetAgencyId(actor, agencyId) {
+    if (agencyId) {
+        assertAgencyAccess(actor, agencyId);
+    }
+    return isAgencyScopedUser(actor) ? actor.agencyId : agencyId || null;
 }
 
-export async function getShootEligibleArticles(q) {
-    return listShootEligibleArticles(q?.trim() || '');
+export async function getSocialEligibleArticles(q, actor = null, agencyId = null) {
+    const trimmed = q?.trim() || '';
+    const resolvedAgencyId = resolveTargetAgencyId(actor, agencyId);
+    return listSocialEligibleArticles(trimmed, { agencyId: resolvedAgencyId });
+}
+
+export async function getShootEligibleArticles(q, actor = null, agencyId = null) {
+    const trimmed = q?.trim() || '';
+    const resolvedAgencyId = resolveTargetAgencyId(actor, agencyId);
+    return listShootEligibleArticles(trimmed, { agencyId: resolvedAgencyId });
 }
 
 export async function getAllWorkOrders(filters, actor) {
@@ -207,14 +218,7 @@ export async function createNewWorkOrder(input, actor) {
 
     assertEligibility(input.category, article);
 
-    const resolvedAgencyId = isAgencyScopedUser(actor)
-        ? actor.agencyId
-        : input.agencyId;
-
-    if (input.agencyId) {
-        assertAgencyAccess(actor, input.agencyId);
-    }
-
+    const resolvedAgencyId = resolveTargetAgencyId(actor, input.agencyId);
     if (!resolvedAgencyId) {
         throw createHttpError(400, 'VALIDATION_ERROR', 'agencyId is required');
     }
