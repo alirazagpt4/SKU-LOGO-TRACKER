@@ -909,12 +909,12 @@ export default function AgenciesPage() {
                 </DialogActions>
             </Dialog>
 
-            {/* Create / Edit Agency Modal */}
+            {/* Expanded Create / Edit Agency Modal */}
             <Dialog
                 open={dialogOpen}
                 onClose={handleCloseDialog}
                 fullWidth
-                maxWidth="sm"
+                maxWidth="md"
                 PaperProps={{
                     elevation: 0,
                     sx: {
@@ -922,14 +922,24 @@ export default function AgenciesPage() {
                         border: `1px solid ${tokens.line}`,
                         borderRadius: '12px',
                         overflow: 'hidden',
+                        minHeight: { xs: 'auto', md: '68vh' },
+                        maxHeight: '88vh',
+                        display: 'flex',
+                        flexDirection: 'column',
                     },
                 }}
             >
-                <Box component="form" onSubmit={handleFormSubmit}>
+                <Box
+                    component="form"
+                    onSubmit={handleFormSubmit}
+                    sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+                >
                     <DialogTitle
                         sx={{
+                            px: 3,
+                            py: 2,
                             fontFamily: '"Cormorant Garamond", "Georgia", serif',
-                            fontSize: 26,
+                            fontSize: 28,
                             fontWeight: 700,
                             color: tokens.ink,
                             borderBottom: `1px solid ${tokens.line}`,
@@ -938,100 +948,86 @@ export default function AgenciesPage() {
                         {editingAgency ? `Edit ${editingAgency.name}` : 'New Agency'}
                     </DialogTitle>
 
-                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
+                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2.25, px: 3, py: 2.5, bgcolor: tokens.bg, flex: 1 }}>
                         {formError && <Alert severity="error">{formError}</Alert>}
 
-                        <TextField
-                            label="Agency Name"
-                            size="small"
-                            required
-                            value={form.name}
-                            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                        />
-
-                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                        <Paper
+                            elevation={0}
+                            sx={{
+                                p: 2,
+                                borderRadius: '10px',
+                                border: `1px solid ${tokens.line}`,
+                                bgcolor: tokens.paper,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 1.75,
+                            }}
+                        >
                             <TextField
-                                label="POC Name"
+                                label="Agency Name"
                                 size="small"
+                                required
                                 fullWidth
-                                value={form.pocName}
-                                onChange={(e) => setForm((f) => ({ ...f, pocName: e.target.value }))}
+                                value={form.name}
+                                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                             />
-                            <TextField
-                                label="POC Phone"
-                                size="small"
-                                fullWidth
-                                value={form.pocPhone}
-                                onChange={(e) => setForm((f) => ({ ...f, pocPhone: e.target.value }))}
-                            />
-                        </Stack>
 
-                        <Divider />
+                            <Box
+                                sx={{
+                                    display: 'grid',
+                                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                                    gap: 1.75,
+                                }}
+                            >
+                                <TextField
+                                    label="POC Name"
+                                    size="small"
+                                    fullWidth
+                                    value={form.pocName}
+                                    onChange={(e) => setForm((f) => ({ ...f, pocName: e.target.value }))}
+                                />
+                                <TextField
+                                    label="POC Phone"
+                                    size="small"
+                                    fullWidth
+                                    value={form.pocPhone}
+                                    onChange={(e) => setForm((f) => ({ ...f, pocPhone: e.target.value }))}
+                                />
+                            </Box>
+                        </Paper>
 
-                        <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
-                            Shoot Rates (Web & AI)
-                        </Typography>
-
-                        <Stack spacing={1.25}>
-                            {form.shootRates.map((rate) => (
-                                <Box
-                                    key={rate.shootType}
-                                    sx={{
-                                        display: 'grid',
-                                        gridTemplateColumns: '1fr 160px',
-                                        alignItems: 'center',
-                                        gap: 2,
-                                    }}
-                                >
-                                    <FormControlLabel
-                                        control={
-                                            <Checkbox
-                                                size="small"
-                                                checked={rate.enabled}
-                                                onChange={(e) =>
-                                                    handleShootRateToggle(rate.shootType, e.target.checked)
-                                                }
-                                            />
-                                        }
-                                        label={rate.label}
-                                        sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
-                                    />
-                                    <TextField
-                                        size="small"
-                                        type="number"
-                                        label="Amount"
-                                        disabled={!rate.enabled}
-                                        value={rate.price}
-                                        onChange={(e) =>
-                                            handleShootRatePriceChange(rate.shootType, e.target.value)
-                                        }
-                                        inputProps={{ min: 0, step: 'any' }}
-                                        fullWidth
-                                    />
-                                </Box>
-                            ))}
-                        </Stack>
-
-                        <Divider />
-
-                        <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
-                            Social Content Type Rates
-                        </Typography>
-
-                        {form.contentRates.length === 0 ? (
-                            <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                                No active content types available.
+                        <Paper
+                            elevation={0}
+                            sx={{
+                                p: 2,
+                                borderRadius: '10px',
+                                border: `1px solid ${tokens.line}`,
+                                bgcolor: tokens.paper,
+                            }}
+                        >
+                            <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink, mb: 1.5 }}>
+                                Shoot Rates (Web & AI)
                             </Typography>
-                        ) : (
-                            <Stack spacing={1.25}>
-                                {form.contentRates.map((rate) => (
+
+                            <Box
+                                sx={{
+                                    display: 'grid',
+                                    gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                                    gap: 1.5,
+                                }}
+                            >
+                                {form.shootRates.map((rate) => (
                                     <Box
-                                        key={rate.contentTypeId}
+                                        key={rate.shootType}
                                         sx={{
+                                            p: 1.25,
+                                            borderRadius: '8px',
+                                            border: `1px solid ${tokens.line}`,
+                                            bgcolor: tokens.bg,
                                             display: 'grid',
-                                            gridTemplateColumns: '1fr 160px',
+                                            gridTemplateColumns: '1fr 135px',
                                             alignItems: 'center',
-                                            gap: 2,
+                                            gap: 1.5,
                                         }}
                                     >
                                         <FormControlLabel
@@ -1040,10 +1036,7 @@ export default function AgenciesPage() {
                                                     size="small"
                                                     checked={rate.enabled}
                                                     onChange={(e) =>
-                                                        handleContentRateToggle(
-                                                            rate.contentTypeId,
-                                                            e.target.checked,
-                                                        )
+                                                        handleShootRateToggle(rate.shootType, e.target.checked)
                                                     }
                                                 />
                                             }
@@ -1057,21 +1050,94 @@ export default function AgenciesPage() {
                                             disabled={!rate.enabled}
                                             value={rate.price}
                                             onChange={(e) =>
-                                                handleContentRatePriceChange(
-                                                    rate.contentTypeId,
-                                                    e.target.value,
-                                                )
+                                                handleShootRatePriceChange(rate.shootType, e.target.value)
                                             }
                                             inputProps={{ min: 0, step: 'any' }}
                                             fullWidth
                                         />
                                     </Box>
                                 ))}
-                            </Stack>
-                        )}
+                            </Box>
+                        </Paper>
+
+                        <Paper
+                            elevation={0}
+                            sx={{
+                                p: 2,
+                                borderRadius: '10px',
+                                border: `1px solid ${tokens.line}`,
+                                bgcolor: tokens.paper,
+                            }}
+                        >
+                            <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink, mb: 1.5 }}>
+                                Social Content Type Rates
+                            </Typography>
+
+                            {form.contentRates.length === 0 ? (
+                                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                                    No active content types available.
+                                </Typography>
+                            ) : (
+                                <Box
+                                    sx={{
+                                        display: 'grid',
+                                        gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
+                                        gap: 1.5,
+                                    }}
+                                >
+                                    {form.contentRates.map((rate) => (
+                                        <Box
+                                            key={rate.contentTypeId}
+                                            sx={{
+                                                p: 1.25,
+                                                borderRadius: '8px',
+                                                border: `1px solid ${tokens.line}`,
+                                                bgcolor: tokens.bg,
+                                                display: 'grid',
+                                                gridTemplateColumns: '1fr 135px',
+                                                alignItems: 'center',
+                                                gap: 1.5,
+                                            }}
+                                        >
+                                            <FormControlLabel
+                                                control={
+                                                    <Checkbox
+                                                        size="small"
+                                                        checked={rate.enabled}
+                                                        onChange={(e) =>
+                                                            handleContentRateToggle(
+                                                                rate.contentTypeId,
+                                                                e.target.checked,
+                                                            )
+                                                        }
+                                                    />
+                                                }
+                                                label={rate.label}
+                                                sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
+                                            />
+                                            <TextField
+                                                size="small"
+                                                type="number"
+                                                label="Amount"
+                                                disabled={!rate.enabled}
+                                                value={rate.price}
+                                                onChange={(e) =>
+                                                    handleContentRatePriceChange(
+                                                        rate.contentTypeId,
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                inputProps={{ min: 0, step: 'any' }}
+                                                fullWidth
+                                            />
+                                        </Box>
+                                    ))}
+                                </Box>
+                            )}
+                        </Paper>
                     </DialogContent>
 
-                    <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
+                    <DialogActions sx={{ px: 3, py: 1.75, borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
                         <Button
                             onClick={handleCloseDialog}
                             disabled={isSaving}
@@ -1086,6 +1152,7 @@ export default function AgenciesPage() {
                             sx={{
                                 bgcolor: tokens.accent,
                                 color: '#FAFAFA',
+                                px: 2.5,
                                 '&:hover': { bgcolor: tokens.accentHover },
                             }}
                         >

@@ -43,7 +43,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ShareIcon from '@mui/icons-material/Share';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useAuth } from '../context/AuthContext';
-import { tokens, qaAttentionSx } from '../theme/theme';
+import { tokens } from '../theme/theme';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useArticles } from '../hooks/useArticles';
 import {
@@ -86,6 +86,55 @@ const CATEGORY_META = {
 
 const EMPTY_TYPE_ROW = { checked: false, size: '', color: '', price: '', priceSource: 'rate_card' };
 const EMPTY_ARTICLE_ROW = { checked: false, types: {} };
+
+const EDIT_AUDIT_STORAGE_KEY = 'wo_item_edit_audit_v1';
+const MAX_LOGS_PER_ITEM = 20;
+
+function loadEditAuditFromStorage() {
+    if (typeof window === 'undefined') return {};
+    try {
+        const raw = window.localStorage.getItem(EDIT_AUDIT_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveEditAuditToStorage(data) {
+    if (typeof window === 'undefined') return;
+    try {
+        window.localStorage.setItem(EDIT_AUDIT_STORAGE_KEY, JSON.stringify(data));
+    } catch {
+        // Ignore quota or private-mode storage errors
+    }
+}
+
+function getNextWorkOrderCode(workOrders, category) {
+    const year = new Date().getFullYear();
+    const catPrefix = category === 'web_shoot' ? 'WS' : 'SM';
+    let maxSeq = 0;
+    let detectedPrefix = `WO-${catPrefix}-${year}-`;
+    let padLength = 4;
+
+    for (const wo of workOrders || []) {
+        const code = String(wo?.workOrderCode || '').trim();
+        const match = code.match(/^(.*?)(\d+)$/);
+        if (match) {
+            const [, prefix, numStr] = match;
+            const num = parseInt(numStr, 10);
+            if (!Number.isNaN(num) && num >= maxSeq) {
+                maxSeq = num;
+                detectedPrefix = prefix;
+                padLength = Math.max(padLength, numStr.length);
+            }
+        }
+    }
+
+    const nextNum = String(maxSeq + 1).padStart(padLength, '0');
+    return `${detectedPrefix}${nextNum}`;
+}
 
 function getSocialItems(row) {
     return Array.isArray(row?.socialItems) ? row.socialItems : [];
@@ -194,7 +243,7 @@ function isItemCompletedOrApproved(item) {
 }
 
 export default function WorkOrdersPage() {
-    const { isAgencyScoped, agencyId } = useAuth();
+    const { isAgencyScoped, agencyId, user } = useAuth();
     const [search, setSearch] = useState('');
     const [filters, setFilters] = useState(INITIAL_FILTERS);
     const [page, setPage] = useState(0);
@@ -202,6 +251,7 @@ export default function WorkOrdersPage() {
 
     const [typeChoiceOpen, setTypeChoiceOpen] = useState(false);
     const [openCreate, setOpenCreate] = useState(false);
+    const [createOpenedAt, setCreateOpenedAt] = useState(() => new Date());
     const [form, setForm] = useState({
         ...INITIAL_FORM,
         agencyId: isAgencyScoped ? agencyId : '',
@@ -224,10 +274,24 @@ export default function WorkOrdersPage() {
     const [viewItemsWoSnapshot, setViewItemsWoSnapshot] = useState(null);
     const [editingItemId, setEditingItemId] = useState(null);
     const [editForm, setEditForm] = useState(null);
-    const [editAuditByItemId, setEditAuditByItemId] = useState({});
+    const [editAuditByItemId, setEditAuditByItemId] = useState(() => loadEditAuditFromStorage());
+    const [expandedHistoryByItemId, setExpandedHistoryByItemId] = useState({});
     const [rejectingItemId, setRejectingItemId] = useState(null);
     const [rejectReason, setRejectReason] = useState('');
     const [liveLinkDrafts, setLiveLinkDrafts] = useState({});
+
+    useEffect(() => {
+        saveEditAuditToStorage(editAuditByItemId);
+    }, [editAuditByItemId]);
+
+    useEffect(() => {
+        if (!openCreate) return undefined;
+        setCreateOpenedAt(new Date());
+        const timer = window.setInterval(() => {
+            setCreateOpenedAt(new Date());
+        }, 30000);
+        return () => window.clearInterval(timer);
+    }, [openCreate]);
 
     const queryParams = useMemo(() => {
         const p = {};
@@ -245,12 +309,17 @@ export default function WorkOrdersPage() {
         useEligibleSocialArticles();
     const { eligibleShootArticles = [], isLoading: isLoadingEligibleShoot } = useEligibleShootArticles();
     const { articles = [] } = useArticles();
-    const { agencies = [] } = useAgenciesList();
+    const { agencies = [], isLoading: isLoadingAgencies } = useAgenciesList();
     const createMutation = useCreateWorkOrder();
     const addSocialItemMutation = useAddSocialItem();
     const addShootItemMutation = useAddShootItem();
     const updateSocialItemMutation = useUpdateSocialItem();
     const updateShootItemMutation = useUpdateShootItem();
+
+    const previewWorkOrderCode = useMemo(
+        () => getNextWorkOrderCode(workOrders, form.category),
+        [workOrders, form.category],
+    );
 
     const activeViewWo = useMemo(() => {
         if (!viewItemsWoId) return null;
@@ -298,8 +367,6 @@ export default function WorkOrdersPage() {
     const isLoadingEligible = isSocial ? isLoadingEligibleSocial : isLoadingEligibleShoot;
     const typeOptions = getTypeOptions(form.category, contentTypes);
 
-    // Point 2: Map existing items by articleId so approved/live articles are blocked from re-ordering,
-    // and rejected items are clearly surfaced as re-orderable.
     const articleOrderHistory = useMemo(() => {
         const map = new Map();
         for (const wo of workOrders) {
@@ -313,20 +380,12 @@ export default function WorkOrdersPage() {
                     hasApprovedOrLive: false,
                     hasRejected: false,
                     hasPending: false,
-                    rejectedTypes: new Set(),
-                    approvedTypes: new Set(),
                 };
-                const typeKey =
-                    form.category === 'web_shoot'
-                        ? item.shootType
-                        : item.contentTypeId || item.contentType?.id;
 
                 if (isItemCompletedOrApproved(item)) {
                     entry.hasApprovedOrLive = true;
-                    if (typeKey) entry.approvedTypes.add(String(typeKey));
                 } else if (item?.qaStatus === 'rejected') {
                     entry.hasRejected = true;
-                    if (typeKey) entry.rejectedTypes.add(String(typeKey));
                 } else {
                     entry.hasPending = true;
                 }
@@ -340,7 +399,6 @@ export default function WorkOrdersPage() {
         return eligibleArticlesBase.filter((art) => {
             const history = articleOrderHistory.get(String(art.id));
             if (!history) return true;
-            // Block articles that are approved/live or still pending; allow only rejected ones for re-order.
             if (history.hasApprovedOrLive || history.hasPending) return false;
             return history.hasRejected;
         });
@@ -429,7 +487,7 @@ export default function WorkOrdersPage() {
     };
 
     const updateItemTypeField = (articleId, typeKey, field, value) => {
-        if (field === 'price') return; // Point 1: price is locked during creation
+        if (field === 'price') return;
         setItemSelections((prev) => {
             const article = prev[articleId] ?? EMPTY_ARTICLE_ROW;
             const currentType = article.types[typeKey] ?? EMPTY_TYPE_ROW;
@@ -563,36 +621,50 @@ export default function WorkOrdersPage() {
         }
         await activeUpdateMutation.mutateAsync({ itemId: editingItemId, payload });
 
-        // Point 3: Frontend audit trail (timestamp + remark, excluding price)
-        const changes = [];
-        if (nextSize !== (editForm.originalSize || '').trim()) {
-            changes.push(`size: ${editForm.originalSize || '—'} → ${nextSize}`);
+        const oldSize = (editForm.originalSize || '').trim();
+        const oldColor = (editForm.originalColor || '').trim();
+        const changes = {};
+        const changeParts = [];
+
+        if (nextSize !== oldSize) {
+            changes.size = { from: oldSize || '—', to: nextSize };
+            changeParts.push(`size: ${oldSize || '—'} → ${nextSize}`);
         }
-        if ((nextColor || '') !== (editForm.originalColor || '').trim()) {
-            changes.push(`color: ${editForm.originalColor || '—'} → ${nextColor || '—'}`);
+        if ((nextColor || '') !== oldColor) {
+            changes.color = { from: oldColor || '—', to: nextColor || '—' };
+            changeParts.push(`color: ${oldColor || '—'} → ${nextColor || '—'}`);
         }
-        const changeSummary = changes.length ? changes.join(', ') : 'metadata updated (price unchanged)';
+
+        const summary = changeParts.length ? changeParts.join(', ') : 'metadata updated (price unchanged)';
         const customRemark = (editForm.remark || '').trim();
         const remarkText = customRemark
-            ? `${changeSummary} — ${customRemark}`
-            : `${changeSummary} (price locked)`;
+            ? `${summary} — ${customRemark}`
+            : `${summary} (price locked)`;
+
+        const newEntry = {
+            id: `${editingItemId}-${Date.now()}`,
+            editedAt: new Date().toISOString(),
+            editedBy: user?.name || user?.email || 'User',
+            changes,
+            remark: remarkText,
+        };
 
         setEditAuditByItemId((prev) => {
             const existing = prev[editingItemId] || [];
             return {
                 ...prev,
-                [editingItemId]: [
-                    {
-                        id: `${editingItemId}-${Date.now()}`,
-                        editedAt: new Date().toISOString(),
-                        remark: remarkText,
-                    },
-                    ...existing,
-                ],
+                [editingItemId]: [newEntry, ...existing].slice(0, MAX_LOGS_PER_ITEM),
             };
         });
 
         cancelEditItem();
+    };
+
+    const toggleHistoryExpand = (itemId) => {
+        setExpandedHistoryByItemId((prev) => ({
+            ...prev,
+            [itemId]: !prev[itemId],
+        }));
     };
 
     const handleItemApprove = async (itemId) => {
@@ -742,6 +814,7 @@ export default function WorkOrdersPage() {
             agencyId: isAgencyScoped ? agencyId : '',
         });
         setItemSelections({});
+        setCreateOpenedAt(new Date());
         setTypeChoiceOpen(false);
         setOpenCreate(true);
     };
@@ -1080,54 +1153,161 @@ export default function WorkOrdersPage() {
                 </DialogActions>
             </Dialog>
 
-            {/* Step 2 — Create work order */}
-            <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="sm">
-                <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle sx={{ fontFamily: '"Cormorant Garamond", "Georgia", serif', fontSize: 26, fontWeight: 700, color: tokens.ink, borderBottom: `1px solid ${tokens.line}` }}>
-                        New {isSocial ? 'Social Media' : 'Web Shoot'} Work Order
+            {/* Step 2 — Clean & Symmetrical Create Work Order Modal */}
+            <Dialog
+                open={openCreate}
+                onClose={() => setOpenCreate(false)}
+                fullWidth
+                maxWidth="md"
+                PaperProps={{
+                    sx: {
+                        borderRadius: '12px',
+                        minHeight: { xs: 'auto', md: '68vh' },
+                        maxHeight: '88vh',
+                        display: 'flex',
+                        flexDirection: 'column',
+                    },
+                }}
+            >
+                <Box
+                    component="form"
+                    onSubmit={handleCreateSubmit}
+                    sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+                >
+                    <DialogTitle
+                        sx={{
+                            px: 3,
+                            py: 2,
+                            bgcolor: tokens.paper,
+                            borderBottom: `1px solid ${tokens.line}`,
+                            display: 'flex',
+                            flexDirection: { xs: 'column', sm: 'row' },
+                            alignItems: { xs: 'flex-start', sm: 'center' },
+                            justifyContent: 'space-between',
+                            gap: 1.5,
+                        }}
+                    >
+                        <Typography sx={{ fontFamily: '"Cormorant Garamond", "Georgia", serif', fontSize: 28, fontWeight: 700, lineHeight: 1.15, color: tokens.ink }}>
+                            New {isSocial ? 'Social Media' : 'Web Shoot'} Work Order
+                        </Typography>
+
+                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                            <Chip
+                                size="small"
+                                label={`WO#: ${previewWorkOrderCode}`}
+                                sx={{
+                                    bgcolor: tokens.surfaceMuted,
+                                    color: tokens.ink,
+                                    border: `1px solid ${tokens.line}`,
+                                    fontWeight: 700,
+                                    fontSize: 12,
+                                    fontVariantNumeric: 'tabular-nums',
+                                }}
+                            />
+                            <Chip
+                                size="small"
+                                label={formatDateTime(createOpenedAt)}
+                                sx={{
+                                    bgcolor: tokens.bg,
+                                    color: tokens.inkSoft,
+                                    border: `1px solid ${tokens.line}`,
+                                    fontWeight: 500,
+                                    fontSize: 12,
+                                    fontVariantNumeric: 'tabular-nums',
+                                }}
+                            />
+                        </Stack>
                     </DialogTitle>
-                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 2.5, bgcolor: tokens.bg }}>
+
+                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, px: 3, py: 2.5, bgcolor: tokens.bg, flex: 1 }}>
                         {(createFormError || createMutation.isError || addItemMutation.isError) && (
-                            <Alert severity="error">
+                            <Alert severity="error" sx={{ borderRadius: '8px' }}>
                                 {createFormError || createMutation.error?.message || addItemMutation.error?.message || 'Could not create work order.'}
                             </Alert>
                         )}
 
-                        {!isAgencyScoped && (
-                            <FormControl size="small" fullWidth required>
-                                <InputLabel>Agency</InputLabel>
-                                <Select
-                                    label="Agency"
-                                    value={form.agencyId}
-                                    onChange={(e) => setForm((f) => ({ ...f, agencyId: e.target.value }))}
-                                >
-                                    {agencies.map((ag) => (
-                                        <MenuItem key={ag.id} value={ag.id}>
-                                            {ag.name}
-                                        </MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                        )}
+                        {/* Simple 2-Column Symmetrical Top Bar */}
+                        <Paper
+                            elevation={0}
+                            sx={{
+                                p: 2,
+                                borderRadius: '10px',
+                                border: `1px solid ${tokens.line}`,
+                                bgcolor: tokens.paper,
+                                display: 'grid',
+                                gridTemplateColumns: { xs: '1fr', sm: isAgencyScoped ? '1fr' : '1fr 1fr' },
+                                gap: 2,
+                                alignItems: 'center',
+                            }}
+                        >
+                            {!isAgencyScoped && (
+                                <FormControl size="small" fullWidth required>
+                                    <InputLabel shrink>Agency</InputLabel>
+                                    <Select
+                                        label="Agency"
+                                        displayEmpty
+                                        value={form.agencyId}
+                                        onChange={(e) => {
+                                            setCreateFormError('');
+                                            setForm((f) => ({ ...f, agencyId: e.target.value }));
+                                        }}
+                                        MenuProps={{
+                                            PaperProps: { sx: { maxHeight: 280 } },
+                                        }}
+                                        renderValue={(selected) => {
+                                            if (!selected) {
+                                                return (
+                                                    <Box component="span" sx={{ color: tokens.inkSoft }}>
+                                                        {isLoadingAgencies ? 'Loading agencies...' : 'Select an agency'}
+                                                    </Box>
+                                                );
+                                            }
+                                            const ag = agenciesById.get(selected);
+                                            return ag?.name || ag?.title || selected;
+                                        }}
+                                        sx={{ bgcolor: tokens.bg, borderRadius: '8px' }}
+                                    >
+                                        {agencies.length === 0 ? (
+                                            <MenuItem disabled value="">
+                                                No agencies available
+                                            </MenuItem>
+                                        ) : (
+                                            agencies.map((ag) => (
+                                                <MenuItem key={ag.id} value={ag.id}>
+                                                    {ag.name || ag.title || ag.id}
+                                                </MenuItem>
+                                            ))
+                                        )}
+                                    </Select>
+                                </FormControl>
+                            )}
 
-                        <FormControlLabel
-                            control={
-                                <Checkbox
-                                    size="small"
-                                    checked={form.strictRates}
-                                    onChange={(e) => setForm((f) => ({ ...f, strictRates: e.target.checked }))}
-                                />
-                            }
-                            label={
-                                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                                    Enforce agency rate card strictly (block disabled/missing rates)
-                                </Typography>
-                            }
-                        />
+                            <FormControlLabel
+                                sx={{ m: 0 }}
+                                control={
+                                    <Checkbox
+                                        size="small"
+                                        checked={form.strictRates}
+                                        onChange={(e) => setForm((f) => ({ ...f, strictRates: e.target.checked }))}
+                                    />
+                                }
+                                label={
+                                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                                        Enforce agency rate card strictly
+                                    </Typography>
+                                }
+                            />
+                        </Paper>
 
-                        <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}>
-                            Eligible Articles (Rejected / New only — Approved & Live excluded)
-                        </Typography>
+                        {/* Articles Section Header */}
+                        <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}>
+                                Eligible Articles (Rejected / New only — Approved & Live excluded)
+                            </Typography>
+                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
+                                {checkedArticleIds.length} / {eligibleArticles.length} selected
+                            </Typography>
+                        </Stack>
 
                         {isLoadingEligible || isLoadingContentTypes ? (
                             <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>Loading eligible articles...</Typography>
@@ -1141,9 +1321,19 @@ export default function WorkOrdersPage() {
                                     const rowState = itemSelections[art.id] ?? EMPTY_ARTICLE_ROW;
                                     const history = articleOrderHistory.get(String(art.id));
                                     return (
-                                        <Paper key={art.id} elevation={0} sx={{ p: 1.5, borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
+                                        <Paper
+                                            key={art.id}
+                                            elevation={0}
+                                            sx={{
+                                                p: 1.5,
+                                                borderRadius: '10px',
+                                                border: `1px solid ${rowState.checked ? tokens.accent : tokens.line}`,
+                                                bgcolor: tokens.paper,
+                                            }}
+                                        >
                                             <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
                                                 <FormControlLabel
+                                                    sx={{ m: 0 }}
                                                     control={
                                                         <Checkbox
                                                             size="small"
@@ -1167,7 +1357,7 @@ export default function WorkOrdersPage() {
                                             </Stack>
 
                                             {rowState.checked && (
-                                                <Stack spacing={1} sx={{ pl: 3.5, pt: 1 }}>
+                                                <Stack spacing={1.25} sx={{ pl: 3.5, pt: 1.25 }}>
                                                     {typeOptions.map((opt) => {
                                                         const tRow = rowState.types[opt.key] ?? EMPTY_TYPE_ROW;
                                                         const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
@@ -1177,6 +1367,7 @@ export default function WorkOrdersPage() {
                                                             <Box key={opt.key}>
                                                                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                                                                     <FormControlLabel
+                                                                        sx={{ m: 0 }}
                                                                         control={
                                                                             <Checkbox
                                                                                 size="small"
@@ -1185,7 +1376,7 @@ export default function WorkOrdersPage() {
                                                                             />
                                                                         }
                                                                         label={
-                                                                            <Typography sx={{ fontSize: 12.5, color: tokens.ink }}>
+                                                                            <Typography sx={{ fontSize: 12.5, fontWeight: 500, color: tokens.ink }}>
                                                                                 {opt.label}
                                                                             </Typography>
                                                                         }
@@ -1201,10 +1392,17 @@ export default function WorkOrdersPage() {
                                                                 </Stack>
 
                                                                 {tRow.checked && (
-                                                                    <Stack spacing={0.75} sx={{ pl: 3.5, pt: 0.5 }}>
-                                                                        <Stack direction="row" spacing={1} alignItems="center">
+                                                                    <Stack spacing={0.75} sx={{ pl: 3.5, pt: 0.75 }}>
+                                                                        <Box
+                                                                            sx={{
+                                                                                display: 'grid',
+                                                                                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' },
+                                                                                gap: 1.25,
+                                                                            }}
+                                                                        >
                                                                             <TextField
                                                                                 size="small"
+                                                                                fullWidth
                                                                                 label="Size"
                                                                                 required
                                                                                 value={tRow.size}
@@ -1212,19 +1410,21 @@ export default function WorkOrdersPage() {
                                                                             />
                                                                             <TextField
                                                                                 size="small"
+                                                                                fullWidth
                                                                                 label="Color"
                                                                                 value={tRow.color}
                                                                                 onChange={(e) => updateItemTypeField(art.id, opt.key, 'color', e.target.value)}
                                                                             />
                                                                             <TextField
                                                                                 size="small"
+                                                                                fullWidth
                                                                                 label="Price (locked)"
                                                                                 type="number"
                                                                                 disabled
                                                                                 value={tRow.price}
                                                                                 InputProps={{ readOnly: true }}
                                                                             />
-                                                                        </Stack>
+                                                                        </Box>
                                                                         {rateWarning && (
                                                                             <Alert severity={form.strictRates ? 'error' : 'warning'} sx={{ py: 0.25, fontSize: 12 }}>
                                                                                 {rateWarning}
@@ -1244,7 +1444,7 @@ export default function WorkOrdersPage() {
                         )}
                     </DialogContent>
 
-                    <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
+                    <DialogActions sx={{ px: 3, py: 1.75, borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
                         <Button onClick={() => setOpenCreate(false)} disabled={createMutation.isPending || addItemMutation.isPending} sx={{ color: tokens.inkSoft }}>
                             Cancel
                         </Button>
@@ -1252,7 +1452,7 @@ export default function WorkOrdersPage() {
                             type="submit"
                             variant="contained"
                             disabled={createMutation.isPending || addItemMutation.isPending}
-                            sx={{ bgcolor: tokens.accent, color: '#FAFAFA', '&:hover': { bgcolor: tokens.accentHover } }}
+                            sx={{ bgcolor: tokens.accent, color: '#FAFAFA', px: 2.5, '&:hover': { bgcolor: tokens.accentHover } }}
                         >
                             {createMutation.isPending || addItemMutation.isPending ? 'Saving...' : 'Create Work Order'}
                         </Button>
@@ -1484,7 +1684,12 @@ export default function WorkOrdersPage() {
                                             {group.items.map((item) => {
                                                 const isRejecting = rejectingItemId === item.id;
                                                 const typeLabel = getItemTypeLabel(item, activeViewWo?.category, contentTypesById);
-                                                const audits = editAuditByItemId[item.id] || [];
+                                                const audits = Array.isArray(item.editLogs) && item.editLogs.length > 0
+                                                    ? item.editLogs
+                                                    : (editAuditByItemId[item.id] || []);
+                                                const latestAudit = audits[0] || null;
+                                                const olderAudits = audits.slice(1);
+                                                const isExpanded = Boolean(expandedHistoryByItemId[item.id]);
 
                                                 return (
                                                     <Box key={item.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -1577,13 +1782,33 @@ export default function WorkOrdersPage() {
                                                             )}
                                                         </Box>
 
-                                                        {audits.length > 0 && (
+                                                        {latestAudit && (
                                                             <Stack spacing={0.25} sx={{ pl: 1.5, borderLeft: `2px solid ${tokens.line}` }}>
-                                                                {audits.map((log) => (
-                                                                    <Typography key={log.id} sx={{ fontSize: 11.5, color: tokens.inkSoft }}>
-                                                                        Edited at <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>{formatDateTime(log.editedAt)}</Box> — {log.remark}
+                                                                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                                                                    <Typography sx={{ fontSize: 11.5, color: tokens.inkSoft }}>
+                                                                        Last edit:{' '}
+                                                                        <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
+                                                                            {formatDateTime(latestAudit.editedAt)}
+                                                                        </Box>{' '}
+                                                                        — {latestAudit.remark}
                                                                     </Typography>
-                                                                ))}
+                                                                    {olderAudits.length > 0 && (
+                                                                        <Button
+                                                                            size="small"
+                                                                            onClick={() => toggleHistoryExpand(item.id)}
+                                                                            sx={{ minWidth: 'auto', p: 0, fontSize: 11, textTransform: 'none' }}
+                                                                        >
+                                                                            {isExpanded ? 'Hide history' : `History (${olderAudits.length})`}
+                                                                        </Button>
+                                                                    )}
+                                                                </Stack>
+
+                                                                {isExpanded &&
+                                                                    olderAudits.map((log) => (
+                                                                        <Typography key={log.id} sx={{ fontSize: 11, color: tokens.inkSoft }}>
+                                                                            {formatDateTime(log.editedAt)} — {log.remark}
+                                                                        </Typography>
+                                                                    ))}
                                                             </Stack>
                                                         )}
                                                     </Box>
@@ -1607,7 +1832,7 @@ export default function WorkOrdersPage() {
                                                 </Stack>
                                                 <TextField
                                                     size="small"
-                                                    label="Edit remark (frontend log, price excluded)"
+                                                    label="Edit remark (local audit log, price excluded)"
                                                     value={editForm.remark}
                                                     onChange={(e) => setEditForm((f) => ({ ...f, remark: e.target.value }))}
                                                 />
