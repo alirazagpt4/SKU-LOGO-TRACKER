@@ -14,7 +14,9 @@ export const workOrderQaStatusEnum = z.enum([
     'pending',
     'approved',
     'rejected',
+    'cancelled',
 ]);
+
 
 const optionalPriceSchema = z.preprocess(
     (v) => (v === '' ? null : v),
