@@ -60,27 +60,6 @@ const workOrderInclude = {
     },
 };
 
-const ACTIVE_SOCIAL_BLOCK = {
-    some: {
-        OR: [
-            { qaStatus: 'pending' },
-            { qaStatus: 'approved' },
-            { qaStatus: 'rejected' },
-            { liveAt: { not: null } },
-        ],
-    },
-};
-
-const ACTIVE_SHOOT_BLOCK = {
-    some: {
-        OR: [
-            { qaStatus: 'pending' },
-            { qaStatus: 'approved' },
-            { qaStatus: 'rejected' },
-        ],
-    },
-};
-
 function buildArticleSearchWhere(q) {
     if (!q) return {};
     return {
@@ -147,26 +126,70 @@ export function findArticleSummaryById(articleId) {
 export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
     const searchWhere = buildArticleSearchWhere(q);
 
+    const baseSelect = {
+        id: true,
+        skuCode: true,
+        name: true,
+        vendor: true,
+        step2WebShootReceived: true,
+        step3AiShootReceived: true,
+        step6LiveOnShopify: true,
+        step6LiveOnShopifyAt: true,
+        articleQaDone: true,
+        articleQaDoneAt: true,
+    };
+
+    const articles = await prisma.article.findMany({
+        where: {
+            step6LiveOnShopify: true,
+            ...searchWhere,
+        },
+        select: baseSelect,
+        orderBy: [{ skuCode: 'asc' }],
+    });
+
+    if (!articles.length) return [];
+
+    // Agar agencyId nahi diya gaya, to un articles ko eligible rakho jinke
+    // saare active content types abhi approved nahi hain (ya koi item hi nahi).
     if (!agencyId) {
-        return prisma.article.findMany({
+        const activeContentTypes = await prisma.contentType.findMany({
+            where: { active: true },
+            select: { id: true },
+        });
+        const requiredTypeIds = activeContentTypes.map((ct) => ct.id);
+        if (!requiredTypeIds.length) return articles;
+
+        const items = await prisma.socialWorkOrderItem.findMany({
             where: {
-                step6LiveOnShopify: true,
-                NOT: { socialWorkOrderItems: ACTIVE_SOCIAL_BLOCK },
-                ...searchWhere,
+                articleId: { in: articles.map((a) => a.id) },
+                contentTypeId: { in: requiredTypeIds },
             },
             select: {
-                id: true,
-                skuCode: true,
-                name: true,
-                vendor: true,
-                step2WebShootReceived: true,
-                step3AiShootReceived: true,
-                step6LiveOnShopify: true,
-                step6LiveOnShopifyAt: true,
-                articleQaDone: true,
-                articleQaDoneAt: true,
+                articleId: true,
+                contentTypeId: true,
+                qaStatus: true,
+                createdAt: true,
+                updatedAt: true,
             },
-            orderBy: [{ skuCode: 'asc' }],
+        });
+
+        const itemsByArticle = new Map();
+        for (const item of items) {
+            const list = itemsByArticle.get(item.articleId) || [];
+            list.push(item);
+            itemsByArticle.set(item.articleId, list);
+        }
+
+        return articles.filter((article) => {
+            const latestByType = getLatestItemByType(
+                itemsByArticle.get(article.id) || [],
+                (it) => it.contentTypeId,
+            );
+            const allApproved = requiredTypeIds.every(
+                (typeId) => latestByType.get(typeId)?.qaStatus === 'approved',
+            );
+            return !allApproved;
         });
     }
 
@@ -180,28 +203,6 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
     });
     const requiredTypeIds = enabledRates.map((r) => r.contentTypeId);
     if (!requiredTypeIds.length) return [];
-
-    const articles = await prisma.article.findMany({
-        where: {
-            step6LiveOnShopify: true,
-            ...searchWhere,
-        },
-        select: {
-            id: true,
-            skuCode: true,
-            name: true,
-            vendor: true,
-            step2WebShootReceived: true,
-            step3AiShootReceived: true,
-            step6LiveOnShopify: true,
-            step6LiveOnShopifyAt: true,
-            articleQaDone: true,
-            articleQaDoneAt: true,
-        },
-        orderBy: [{ skuCode: 'asc' }],
-    });
-
-    if (!articles.length) return [];
 
     const items = await prisma.socialWorkOrderItem.findMany({
         where: {
@@ -240,24 +241,60 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
 export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
     const searchWhere = buildArticleSearchWhere(q);
 
+    const baseSelect = {
+        id: true,
+        skuCode: true,
+        name: true,
+        vendor: true,
+        step1SampleReceived: true,
+        step1SampleReceivedAt: true,
+        step2WebShootReceived: true,
+        step3AiShootReceived: true,
+    };
+
+    const articles = await prisma.article.findMany({
+        where: {
+            step1SampleReceived: true,
+            ...searchWhere,
+        },
+        select: baseSelect,
+        orderBy: [{ skuCode: 'asc' }],
+    });
+
+    if (!articles.length) return [];
+
     if (!agencyId) {
-        return prisma.article.findMany({
+        const requiredShootTypes = ['web_shoot', 'ai_shoot'];
+        const items = await prisma.shootWorkOrderItem.findMany({
             where: {
-                step1SampleReceived: true,
-                NOT: { shootWorkOrderItems: ACTIVE_SHOOT_BLOCK },
-                ...searchWhere,
+                articleId: { in: articles.map((a) => a.id) },
+                shootType: { in: requiredShootTypes },
             },
             select: {
-                id: true,
-                skuCode: true,
-                name: true,
-                vendor: true,
-                step1SampleReceived: true,
-                step1SampleReceivedAt: true,
-                step2WebShootReceived: true,
-                step3AiShootReceived: true,
+                articleId: true,
+                shootType: true,
+                qaStatus: true,
+                createdAt: true,
+                updatedAt: true,
             },
-            orderBy: [{ skuCode: 'asc' }],
+        });
+
+        const itemsByArticle = new Map();
+        for (const item of items) {
+            const list = itemsByArticle.get(item.articleId) || [];
+            list.push(item);
+            itemsByArticle.set(item.articleId, list);
+        }
+
+        return articles.filter((article) => {
+            const latestByType = getLatestItemByType(
+                itemsByArticle.get(article.id) || [],
+                (it) => it.shootType,
+            );
+            const allApproved = requiredShootTypes.every(
+                (shootType) => latestByType.get(shootType)?.qaStatus === 'approved',
+            );
+            return !allApproved;
         });
     }
 
@@ -270,26 +307,6 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
     });
     const requiredShootTypes = enabledRates.map((r) => r.shootType);
     if (!requiredShootTypes.length) return [];
-
-    const articles = await prisma.article.findMany({
-        where: {
-            step1SampleReceived: true,
-            ...searchWhere,
-        },
-        select: {
-            id: true,
-            skuCode: true,
-            name: true,
-            vendor: true,
-            step1SampleReceived: true,
-            step1SampleReceivedAt: true,
-            step2WebShootReceived: true,
-            step3AiShootReceived: true,
-        },
-        orderBy: [{ skuCode: 'asc' }],
-    });
-
-    if (!articles.length) return [];
 
     const items = await prisma.shootWorkOrderItem.findMany({
         where: {

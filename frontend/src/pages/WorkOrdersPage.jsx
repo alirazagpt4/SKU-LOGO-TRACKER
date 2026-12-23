@@ -233,17 +233,14 @@ function getRateWarning(rateEntry, label) {
     return '';
 }
 
-function isBlockingItem(item) {
-    if (!item || item.qaStatus === 'cancelled') return false;
-    return item.qaStatus === 'pending' || item.qaStatus === 'approved' || Boolean(item.liveAt);
-}
-
 function WorkOrderCreateFullPage({
     onChangeType,
     onCancel,
     form,
     setForm,
     isAgencyScoped,
+    activeCreateAgencyId,
+    enabledTypeKeysForAgency,
     agencies,
     agenciesById,
     isLoadingAgencies,
@@ -363,7 +360,19 @@ function WorkOrderCreateFullPage({
                     </Typography>
                 </Box>
 
-                {isLoadingEligible || isLoadingContentTypes ? (
+                {!activeCreateAgencyId ? (
+                    <Paper elevation={0} sx={{ p: 2.5, borderRadius: '10px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
+                        <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13, color: tokens.inkSoft }}>
+                            Select an agency to view eligible articles.
+                        </Typography>
+                    </Paper>
+                ) : enabledTypeKeysForAgency.length === 0 ? (
+                    <Paper elevation={0} sx={{ p: 2.5, borderRadius: '10px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
+                        <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13, color: tokens.inkSoft }}>
+                            No enabled rates on this agency&apos;s rate card.
+                        </Typography>
+                    </Paper>
+                ) : isLoadingEligible || isLoadingContentTypes ? (
                     <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13, color: tokens.inkSoft }}>Loading eligible articles...</Typography>
                 ) : eligibleArticles.length === 0 ? (
                     <Paper elevation={0} sx={{ p: 2.5, borderRadius: '10px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
@@ -866,11 +875,14 @@ export default function WorkOrdersPage() {
     }, [search, filters]);
 
     const isSocial = form.category === 'social_media';
+    const activeCreateAgencyId = isAgencyScoped ? agencyId : form.agencyId;
 
     const { workOrders = [], isLoading, isError, error } = useWorkOrders(queryParams);
     const { contentTypes = [], isLoading: isLoadingContentTypes } = useContentTypes();
-    const { eligibleArticles: eligibleSocialArticles = [], isLoading: isLoadingEligibleSocial } = useEligibleSocialArticles();
-    const { eligibleShootArticles = [], isLoading: isLoadingEligibleShoot } = useEligibleShootArticles();
+    const { eligibleArticles: eligibleSocialArticles = [], isLoading: isLoadingEligibleSocial } =
+        useEligibleSocialArticles(activeCreateAgencyId);
+    const { eligibleShootArticles = [], isLoading: isLoadingEligibleShoot } =
+        useEligibleShootArticles(activeCreateAgencyId);
     const { articles = [] } = useArticles();
     const { agencies = [], isLoading: isLoadingAgencies } = useAgenciesList();
 
@@ -891,9 +903,21 @@ export default function WorkOrdersPage() {
         return map;
     }, [contentTypes]);
 
-    const activeCreateAgencyId = isAgencyScoped ? agencyId : form.agencyId;
-    const createRateMaps = useMemo(() => buildAgencyRateMaps(agenciesById.get(activeCreateAgencyId)), [agenciesById, activeCreateAgencyId]);
+    const selectedAgency = agenciesById.get(activeCreateAgencyId);
+    const createRateMaps = useMemo(() => buildAgencyRateMaps(selectedAgency), [selectedAgency]);
     const previewWorkOrderCode = useMemo(() => getNextWorkOrderCode(workOrders, form.category), [workOrders, form.category]);
+
+    const enabledTypeKeysForAgency = useMemo(() => {
+        if (!selectedAgency) return [];
+        if (form.category === 'web_shoot') {
+            return (selectedAgency.shootRates || [])
+                .filter((r) => r?.enabled && r?.shootType)
+                .map((r) => String(r.shootType));
+        }
+        return (selectedAgency.contentRates || [])
+            .filter((r) => r?.enabled && r?.contentType?.active !== false && r?.contentTypeId)
+            .map((r) => String(r.contentTypeId));
+    }, [selectedAgency, form.category]);
 
     const eligibleArticlesBase = isSocial ? eligibleSocialArticles : eligibleShootArticles;
     const isLoadingEligible = isSocial ? isLoadingEligibleSocial : isLoadingEligibleShoot;
@@ -902,25 +926,50 @@ export default function WorkOrdersPage() {
 
     const articleOrderHistory = useMemo(() => {
         const map = new Map();
+        if (!activeCreateAgencyId) return map;
+
         for (const wo of workOrders) {
             if (wo.category !== form.category) continue;
             for (const item of getRowItems(wo)) {
+                const itemAgencyId = String(item?.agencyId || wo?.agencyId || '');
+                if (itemAgencyId !== String(activeCreateAgencyId)) continue;
+
                 const artId = item?.articleId || item?.article?.id;
                 if (!artId) continue;
                 const key = String(artId);
-                const cur = map.get(key) || { hasBlocking: false, hasRejected: false };
-                if (isBlockingItem(item)) cur.hasBlocking = true;
+                const cur = map.get(key) || { hasRejected: false, latestByType: new Map() };
                 if (item?.qaStatus === 'rejected') cur.hasRejected = true;
+
+                if (item?.qaStatus !== 'cancelled') {
+                    const typeKey = String(
+                        form.category === 'web_shoot'
+                            ? item?.shootType
+                            : item?.contentTypeId || item?.contentType?.id || '',
+                    );
+                    if (typeKey) {
+                        const prev = cur.latestByType.get(typeKey);
+                        const curTime = new Date(item?.updatedAt || item?.createdAt || 0).getTime();
+                        const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
+                        if (!prev || curTime >= prevTime) cur.latestByType.set(typeKey, item);
+                    }
+                }
                 map.set(key, cur);
             }
         }
         return map;
-    }, [workOrders, form.category]);
+    }, [workOrders, form.category, activeCreateAgencyId]);
 
-    const eligibleArticles = useMemo(
-        () => eligibleArticlesBase.filter((art) => !articleOrderHistory.get(String(art.id))?.hasBlocking),
-        [eligibleArticlesBase, articleOrderHistory],
-    );
+    const eligibleArticles = useMemo(() => {
+        if (!activeCreateAgencyId || !enabledTypeKeysForAgency.length) return [];
+        return eligibleArticlesBase.filter((art) => {
+            const history = articleOrderHistory.get(String(art.id));
+            if (!history) return true;
+            const allEnabledApproved = enabledTypeKeysForAgency.every(
+                (typeKey) => history.latestByType.get(typeKey)?.qaStatus === 'approved',
+            );
+            return !allEnabledApproved;
+        });
+    }, [eligibleArticlesBase, activeCreateAgencyId, enabledTypeKeysForAgency, articleOrderHistory]);
 
     const activeViewWo = useMemo(
         () => (viewItemsWoId ? workOrders.find((w) => w.id === viewItemsWoId) || viewItemsWoSnapshot : null),
@@ -995,6 +1044,7 @@ export default function WorkOrdersPage() {
         setCreateFormError('');
         const resolvedAgencyId = isAgencyScoped ? agencyId : form.agencyId;
         if (!resolvedAgencyId) return setCreateFormError('Please select an agency.');
+        if (!enabledTypeKeysForAgency.length) return setCreateFormError("No enabled rates on this agency's rate card.");
         if (checkedArticleIds.length === 0) return setCreateFormError('Check at least one article.');
 
         const entries = [];
@@ -1233,6 +1283,8 @@ export default function WorkOrdersPage() {
                     form={form}
                     setForm={setForm}
                     isAgencyScoped={isAgencyScoped}
+                    activeCreateAgencyId={activeCreateAgencyId}
+                    enabledTypeKeysForAgency={enabledTypeKeysForAgency}
                     agencies={agencies}
                     agenciesById={agenciesById}
                     isLoadingAgencies={isLoadingAgencies}

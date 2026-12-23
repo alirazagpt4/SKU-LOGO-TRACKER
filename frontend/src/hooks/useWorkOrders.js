@@ -52,6 +52,13 @@ function patchWorkOrderItemInCache(queryClient, itemId, updatedItem, patchPayloa
     }
 }
 
+function invalidateEligiblePools(queryClient) {
+    queryClient.invalidateQueries({ queryKey: ['eligible-social-articles'] });
+    queryClient.invalidateQueries({ queryKey: ['eligible-shoot-articles'] });
+    queryClient.invalidateQueries({ queryKey: ['work-orders', 'social', 'eligible-articles'] });
+    queryClient.invalidateQueries({ queryKey: ['work-orders', 'webshoot', 'eligible-articles'] });
+}
+
 export function buildAgencyRateMaps(agency) {
     const shootRateMap = new Map();
     const contentRateMap = new Map();
@@ -122,6 +129,7 @@ export function useCreateWorkOrder() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
@@ -135,6 +143,7 @@ export function useUpdateWorkOrder() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
@@ -170,14 +179,16 @@ export function useUpdateContentType() {
         mutationFn: ({ id, payload }) => workOrdersApi.updateContentType(id, payload),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['content-types'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
 
-export function useEligibleSocialArticles() {
+export function useEligibleSocialArticles(agencyId = null) {
     const query = useQuery({
-        queryKey: ['work-orders', 'social', 'eligible-articles'],
-        queryFn: () => workOrdersApi.getEligibleSocialArticles(),
+        queryKey: ['eligible-social-articles', agencyId || null],
+        queryFn: () =>
+            workOrdersApi.getEligibleSocialArticles(agencyId ? { agencyId } : undefined),
     });
 
     return {
@@ -196,6 +207,7 @@ export function useAddSocialItem() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
@@ -210,6 +222,7 @@ export function useUpdateSocialItem() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
@@ -223,14 +236,16 @@ export function useRemoveSocialItem() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
 
-export function useEligibleShootArticles() {
+export function useEligibleShootArticles(agencyId = null) {
     const query = useQuery({
-        queryKey: ['work-orders', 'webshoot', 'eligible-articles'],
-        queryFn: () => workOrdersApi.getEligibleShootArticles(),
+        queryKey: ['eligible-shoot-articles', agencyId || null],
+        queryFn: () =>
+            workOrdersApi.getEligibleShootArticles(agencyId ? { agencyId } : undefined),
     });
 
     return {
@@ -248,6 +263,7 @@ export function useAddShootItem() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
@@ -262,6 +278,7 @@ export function useUpdateShootItem() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }
@@ -275,6 +292,7 @@ export function useRemoveShootItem() {
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
             queryClient.invalidateQueries({ queryKey: ['articles'] });
             queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            invalidateEligiblePools(queryClient);
         },
     });
 }

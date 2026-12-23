@@ -42,6 +42,8 @@ export function useUpdateAgency() {
                 queryClient.invalidateQueries({ queryKey: ['agency', variables.id] });
             }
             queryClient.invalidateQueries({ queryKey: ['work-orders'] });
+            queryClient.invalidateQueries({ queryKey: ['eligible-social-articles'] });
+            queryClient.invalidateQueries({ queryKey: ['eligible-shoot-articles'] });
         },
     });
 }
