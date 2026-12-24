@@ -123,7 +123,7 @@ export function findWorkOrderByCode(workOrderCode) {
         typeof workOrderCode === 'string'
             ? workOrderCode.trim().toUpperCase()
             : workOrderCode;
-    return prisma.workOrder.findUnique({
+    return prisma.workOrder.findFirst({
         where: { workOrderCode: normalized },
         select: { id: true, workOrderCode: true, agencyId: true },
     });
