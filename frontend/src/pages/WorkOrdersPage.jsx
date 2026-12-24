@@ -877,6 +877,8 @@ export default function WorkOrdersPage() {
     const [form, setForm] = useState({ ...INITIAL_FORM, agencyId: isAgencyScoped ? agencyId : '' });
     const [itemSelections, setItemSelections] = useState({});
     const [createFormError, setCreateFormError] = useState('');
+    const [draftWorkOrderCode, setDraftWorkOrderCode] = useState('');
+
 
     const [viewItemsWoId, setViewItemsWoId] = useState(null);
     const [viewItemsWoSnapshot, setViewItemsWoSnapshot] = useState(null);
@@ -955,7 +957,11 @@ export default function WorkOrdersPage() {
 
     const selectedAgency = agenciesById.get(activeCreateAgencyId);
     const createRateMaps = useMemo(() => buildAgencyRateMaps(selectedAgency), [selectedAgency]);
-    const previewWorkOrderCode = useMemo(() => getNextWorkOrderCode(workOrders, form.category), [workOrders, form.category]);
+    const codeSourceOrders = allWorkOrdersForLocks.length ? allWorkOrdersForLocks : workOrders;
+    const previewWorkOrderCode = useMemo(
+        () => getNextWorkOrderCode(codeSourceOrders, form.category),
+        [codeSourceOrders, form.category],
+    );
 
     const enabledTypeKeysForAgency = useMemo(() => {
         if (!selectedAgency) return [];
@@ -1056,11 +1062,18 @@ export default function WorkOrdersPage() {
         }
 
         return Array.from(byId.values()).filter((art) => {
+            if (!typeOptions.length) return true;
             const hist = articleOrderHistory.get(String(art.id));
-            if (!hist || hist.latestByType.size === 0) return true;
-            const statuses = Array.from(hist.latestByType.values()).map((it) => it?.qaStatus);
-            return !statuses.every((s) => s === 'approved');
+            if (!hist) return true;
+
+            const allTypesApproved = typeOptions.every((opt) => {
+                const latest = hist.latestByType.get(String(opt.key));
+                return latest?.qaStatus === 'approved';
+            });
+
+            return !allTypesApproved;
         });
+
     }, [eligibleArticlesBase, activeCreateAgencyId, allWorkOrdersForLocks, workOrders, form.category, articlesById, articleOrderHistory]);
 
     const activeViewWo = useMemo(
@@ -1132,13 +1145,16 @@ export default function WorkOrdersPage() {
     };
 
     const handleSelectCategory = (category) => {
+        const nextCode = getNextWorkOrderCode(codeSourceOrders, category);
         setForm({ ...INITIAL_FORM, category, agencyId: isAgencyScoped ? agencyId : '' });
+        setDraftWorkOrderCode(nextCode);
         setItemSelections({});
         setCreateFormError('');
         setCreateOpenedAt(new Date());
         setTypeModalOpen(false);
         setViewMode('create');
     };
+
 
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
@@ -1172,13 +1188,18 @@ export default function WorkOrdersPage() {
         }
 
         try {
+            const codeToSend = (draftWorkOrderCode || previewWorkOrderCode || '').trim();
             const created = await createMutation.mutateAsync({
+                ...(codeToSend ? { workOrderCode: codeToSend } : {}),
                 articleId: checkedArticleIds[0],
                 agencyId: resolvedAgencyId,
                 category: form.category,
                 strictRates: true,
             });
-            const workOrderId = created?.workOrder?.id ?? created?.id;
+            const createdWo = created?.workOrder ?? created;
+            const workOrderId = createdWo?.id;
+            const finalCode = createdWo?.workOrderCode || codeToSend;
+
 
             for (const entry of entries) {
                 const payload = {
@@ -1207,8 +1228,22 @@ export default function WorkOrdersPage() {
                 queryClient.invalidateQueries({ queryKey: ['eligible-social-articles'] }),
                 queryClient.invalidateQueries({ queryKey: ['eligible-shoot-articles'] }),
             ]);
+
+            queryClient.setQueriesData({ queryKey: ['work-orders'] }, (old) => {
+                if (!Array.isArray(old) || !workOrderId) return old;
+                const exists = old.some((w) => w.id === workOrderId);
+                if (exists) {
+                    return old.map((w) =>
+                        w.id === workOrderId ? { ...w, ...createdWo, workOrderCode: finalCode } : w,
+                    );
+                }
+                return [{ ...createdWo, workOrderCode: finalCode }, ...old];
+            });
+            setDraftWorkOrderCode('');
+
             setItemSelections({});
             setViewMode('list');
+
         } catch (err) {
             setCreateFormError(extractErrorMessage(err, 'Could not create work order.'));
             await Promise.all([
@@ -1431,7 +1466,7 @@ export default function WorkOrdersPage() {
                     agenciesById={agenciesById}
                     isLoadingAgencies={isLoadingAgencies}
                     createRateMaps={createRateMaps}
-                    previewWorkOrderCode={previewWorkOrderCode}
+                    previewWorkOrderCode={draftWorkOrderCode || previewWorkOrderCode}
                     createOpenedAt={createOpenedAt}
                     eligibleArticles={eligibleArticles}
                     isLoadingEligible={isLoadingEligible}
