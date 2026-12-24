@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { prisma } from '../../config/db.js';
 import {
-    createWorkOrder,
     deleteWorkOrder,
     findActiveShootItemLock,
     findActiveSocialItemLock,
@@ -13,6 +12,7 @@ import {
     listSocialEligibleArticles,
     listWorkOrders,
     updateWorkOrderAndArticleStep,
+    workOrderInclude,
 } from './work-orders.repository.js';
 
 function generateWorkOrderCode() {
@@ -200,6 +200,17 @@ export async function getWorkOrderById(id, actor) {
     return workOrder;
 }
 
+function assertNoDuplicatePairs(items, getKey, label) {
+    const seen = new Set();
+    for (const item of items) {
+        const key = getKey(item);
+        if (seen.has(key)) {
+            throw createHttpError(409, 'ITEM_LOCKED', `Duplicate ${label} in request`);
+        }
+        seen.add(key);
+    }
+}
+
 export async function createNewWorkOrder(input, actor) {
     const workOrderCode = await resolveUniqueWorkOrderCode(input.workOrderCode);
 
@@ -266,49 +277,79 @@ export async function createNewWorkOrder(input, actor) {
         : undefined;
 
     if (socialCreate) {
-        for (const item of socialCreate) {
-            const lock = await findActiveSocialItemLock(item.articleId, item.contentTypeId);
-            if (lock) {
-                throw createHttpError(
-                    409,
-                    'ITEM_LOCKED',
-                    `Content type is already assigned in an active work order (${lock.qaStatus})`,
-                );
-            }
-        }
+        assertNoDuplicatePairs(
+            socialCreate,
+            (it) => `${it.articleId}:${it.contentTypeId}`,
+            'content type',
+        );
     }
-
     if (shootCreate) {
-        for (const item of shootCreate) {
-            const lock = await findActiveShootItemLock(item.articleId, item.shootType);
-            if (lock) {
-                throw createHttpError(
-                    409,
-                    'ITEM_LOCKED',
-                    `Shoot type "${item.shootType}" is already assigned in an active work order (${lock.qaStatus})`,
-                );
-            }
-        }
+        assertNoDuplicatePairs(
+            shootCreate,
+            (it) => `${it.articleId}:${it.shootType}`,
+            'shoot type',
+        );
     }
 
     const qaStatus = input.qaStatus ?? 'pending';
     const qaAudit = buildQaAuditFields(qaStatus, actor.id);
 
     try {
-        return await createWorkOrder({
-            workOrderCode,
-            category: input.category,
-            articleId: input.articleId,
-            agencyId: resolvedAgencyId,
-            qaStatus,
-            ...qaAudit,
-            createdById: actor.id,
-            ...(socialCreate ? { socialItems: { create: socialCreate } } : {}),
-            ...(shootCreate ? { shootItems: { create: shootCreate } } : {}),
+        return await prisma.$transaction(async (tx) => {
+            if (socialCreate) {
+                for (const item of socialCreate) {
+                    const lock = await findActiveSocialItemLock(
+                        item.articleId,
+                        item.contentTypeId,
+                        tx,
+                    );
+                    if (lock) {
+                        throw createHttpError(
+                            409,
+                            'ITEM_LOCKED',
+                            `Content type is already assigned in an active work order (${lock.qaStatus})`,
+                        );
+                    }
+                }
+            }
+
+            if (shootCreate) {
+                for (const item of shootCreate) {
+                    const lock = await findActiveShootItemLock(
+                        item.articleId,
+                        item.shootType,
+                        tx,
+                    );
+                    if (lock) {
+                        throw createHttpError(
+                            409,
+                            'ITEM_LOCKED',
+                            `Shoot type "${item.shootType}" is already assigned in an active work order (${lock.qaStatus})`,
+                        );
+                    }
+                }
+            }
+
+            return tx.workOrder.create({
+                data: {
+                    workOrderCode,
+                    category: input.category,
+                    articleId: input.articleId,
+                    agencyId: resolvedAgencyId,
+                    qaStatus,
+                    ...qaAudit,
+                    createdById: actor.id,
+                    ...(socialCreate ? { socialItems: { create: socialCreate } } : {}),
+                    ...(shootCreate ? { shootItems: { create: shootCreate } } : {}),
+                },
+                include: workOrderInclude,
+            });
         });
     } catch (err) {
         if (err?.code === 'P2002') {
-            const target = Array.isArray(err?.meta?.target) ? err.meta.target.join(',') : String(err?.meta?.target || '');
+            const target = Array.isArray(err?.meta?.target)
+                ? err.meta.target.join(',')
+                : String(err?.meta?.target || '');
             if (target.includes('content_type') || target.includes('shoot_type')) {
                 throw createHttpError(
                     409,
@@ -414,58 +455,7 @@ export async function updateWorkOrderById(id, input, actor) {
 
         return tx.workOrder.findUnique({
             where: { id },
-            include: {
-                article: {
-                    select: {
-                        id: true,
-                        skuCode: true,
-                        name: true,
-                        vendor: true,
-                        overallStatus: true,
-                        step6LiveOnShopify: true,
-                        articleQaDone: true,
-                        articleQaDoneAt: true,
-                    },
-                },
-                agency: {
-                    select: {
-                        id: true,
-                        name: true,
-                        active: true,
-                    },
-                },
-                createdBy: {
-                    select: {
-                        id: true,
-                        name: true,
-                        email: true,
-                        role: true,
-                    },
-                },
-                qaApprovedBy: {
-                    select: {
-                        id: true,
-                        name: true,
-                        email: true,
-                        role: true,
-                    },
-                },
-                socialItems: {
-                    include: {
-                        contentType: {
-                            select: { id: true, key: true, label: true, active: true, allowLiveLink: true, sortOrder: true },
-                        },
-                        agency: { select: { id: true, name: true } },
-                    },
-                    orderBy: { createdAt: 'asc' },
-                },
-                shootItems: {
-                    include: {
-                        agency: { select: { id: true, name: true } },
-                    },
-                    orderBy: { createdAt: 'asc' },
-                },
-            },
+            include: workOrderInclude,
         });
     });
 }
