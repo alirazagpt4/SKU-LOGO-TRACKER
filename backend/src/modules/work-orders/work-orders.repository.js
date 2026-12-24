@@ -292,6 +292,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 
     const articles = await prisma.article.findMany({
         where: {
+            step1SampleReceived: true,
             ...searchWhere,
         },
         select: baseSelect,
