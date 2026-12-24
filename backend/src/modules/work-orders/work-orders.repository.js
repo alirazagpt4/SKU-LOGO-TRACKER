@@ -222,6 +222,7 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
         });
         const enabledSet = new Set(enabledRates.map((r) => r.contentTypeId));
         agencyEnabledTypeIds = allActiveTypeIds.filter((id) => enabledSet.has(id));
+        if (!agencyEnabledTypeIds.length) return [];
     }
 
     // Cross-agency lookup: agencyId filter intentionally omitted so work from other agencies counts.
@@ -232,6 +233,7 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
         },
         select: {
             articleId: true,
+            agencyId: true,
             contentTypeId: true,
             qaStatus: true,
             createdAt: true,
@@ -260,19 +262,11 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
 
         if (!agencyId) return true;
 
-        // If agency has enabled types, show if at least one enabled type is unlocked (unassigned or cancelled).
-        if (agencyEnabledTypeIds.length > 0) {
-            const hasUnlockedEnabled = agencyEnabledTypeIds.some((typeId) => {
-                const status = latestByType.get(typeId)?.qaStatus;
-                return !status || status === 'cancelled';
-            });
-            if (hasUnlockedEnabled) return true;
-        }
-
-        // Otherwise keep visible if any active type is cancelled (so user can see it's pending re-assignment).
-        return allActiveTypeIds.some(
-            (typeId) => latestByType.get(typeId)?.qaStatus === 'cancelled',
-        );
+        // Show if at least one agency-enabled type is unlocked (unassigned or latest is cancelled).
+        return agencyEnabledTypeIds.some((typeId) => {
+            const status = latestByType.get(typeId)?.qaStatus;
+            return !status || status === 'cancelled';
+        });
     });
 }
 
@@ -314,6 +308,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
         });
         const enabledSet = new Set(enabledRates.map((r) => r.shootType));
         agencyEnabledShootTypes = requiredShootTypes.filter((t) => enabledSet.has(t));
+        if (!agencyEnabledShootTypes.length) return [];
     }
 
     // Cross-agency lookup: agencyId filter intentionally omitted.
@@ -324,6 +319,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
         },
         select: {
             articleId: true,
+            agencyId: true,
             shootType: true,
             qaStatus: true,
             createdAt: true,
@@ -352,17 +348,10 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 
         if (!agencyId) return true;
 
-        if (agencyEnabledShootTypes.length > 0) {
-            const hasUnlockedEnabled = agencyEnabledShootTypes.some((shootType) => {
-                const status = latestByType.get(shootType)?.qaStatus;
-                return !status || status === 'cancelled';
-            });
-            if (hasUnlockedEnabled) return true;
-        }
-
-        return requiredShootTypes.some(
-            (shootType) => latestByType.get(shootType)?.qaStatus === 'cancelled',
-        );
+        return agencyEnabledShootTypes.some((shootType) => {
+            const status = latestByType.get(shootType)?.qaStatus;
+            return !status || status === 'cancelled';
+        });
     });
 }
 
