@@ -241,7 +241,7 @@ function WorkOrderCreateFullPage({
     isAgencyScoped,
     activeCreateAgencyId,
     enabledTypeKeysForAgency,
-    agencies,
+    activeAgencies,
     agenciesById,
     isLoadingAgencies,
     createRateMaps,
@@ -325,7 +325,7 @@ function WorkOrderCreateFullPage({
                             <Select
                                 label="Agency"
                                 displayEmpty
-                                value={form.agencyId}
+                                value={form.agencyId ?? ''}
                                 onChange={(e) => {
                                     setCreateFormError('');
                                     setForm((f) => ({ ...f, agencyId: e.target.value }));
@@ -344,7 +344,7 @@ function WorkOrderCreateFullPage({
                                 }}
                                 sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13, fontFamily: SANS_FONT }}
                             >
-                                {agencies.map((ag) => (
+                                {activeAgencies.map((ag) => (
                                     <MenuItem key={ag.id} value={ag.id} sx={{ fontSize: 13, fontFamily: SANS_FONT }}>
                                         {ag.name || ag.title || ag.id}
                                     </MenuItem>
@@ -504,7 +504,7 @@ function WorkOrderCreateFullPage({
                     <Button
                         type="submit"
                         variant="contained"
-                        disabled={isSaving}
+                        disabled={isSaving || !activeCreateAgencyId || enabledTypeKeysForAgency.length === 0}
                         sx={{ fontFamily: SANS_FONT, bgcolor: tokens.accent, color: '#FAFAFA', px: 3, borderRadius: '8px', boxShadow: 'none', fontSize: 13, textTransform: 'none' }}
                     >
                         {isSaving ? 'Saving...' : 'Create Work Order'}
@@ -910,6 +910,10 @@ export default function WorkOrdersPage() {
 
     const articlesById = useMemo(() => new Map(articles.map((a) => [a.id, a])), [articles]);
     const agenciesById = useMemo(() => new Map(agencies.map((a) => [a.id, a])), [agencies]);
+    const activeAgencies = useMemo(
+        () => (agencies || []).filter((ag) => ag?.active !== false && ag?.isActive !== false),
+        [agencies],
+    );
     const contentTypesById = useMemo(() => {
         const map = new Map();
         for (const ct of contentTypes) {
@@ -927,17 +931,26 @@ export default function WorkOrdersPage() {
         if (!selectedAgency) return [];
         if (form.category === 'web_shoot') {
             return (selectedAgency.shootRates || [])
-                .filter((r) => r?.enabled && r?.shootType)
+                .filter((r) => r?.enabled !== false && r?.price != null && r?.shootType)
                 .map((r) => String(r.shootType));
         }
         return (selectedAgency.contentRates || [])
-            .filter((r) => r?.enabled && r?.contentType?.active !== false && r?.contentTypeId)
+            .filter((r) => r?.enabled !== false && r?.price != null && r?.contentType?.active !== false && r?.contentTypeId)
             .map((r) => String(r.contentTypeId));
     }, [selectedAgency, form.category]);
 
+    const enabledTypeKeySet = useMemo(
+        () => new Set(enabledTypeKeysForAgency.map(String)),
+        [enabledTypeKeysForAgency],
+    );
+
     const eligibleArticlesBase = isSocial ? eligibleSocialArticles : eligibleShootArticles;
     const isLoadingEligible = isSocial ? isLoadingEligibleSocial : isLoadingEligibleShoot;
-    const typeOptions = getTypeOptions(form.category, contentTypes);
+    const typeOptions = useMemo(() => {
+        const base = getTypeOptions(form.category, contentTypes);
+        if (!selectedAgency) return base;
+        return base.filter((opt) => enabledTypeKeySet.has(String(opt.key)));
+    }, [form.category, contentTypes, selectedAgency, enabledTypeKeySet]);
     const addItemMutation = isSocial ? addSocialItemMutation : addShootItemMutation;
 
     const articleOrderHistory = useMemo(() => {
@@ -1030,6 +1043,7 @@ export default function WorkOrdersPage() {
     };
 
     const toggleItemType = (articleId, typeKey) => {
+        if (selectedAgency && !enabledTypeKeySet.has(String(typeKey))) return;
         const approvedTypeKeys = articleOrderHistory.get(String(articleId))?.approvedTypeKeys;
         if (approvedTypeKeys?.has(String(typeKey))) return;
 
@@ -1047,7 +1061,7 @@ export default function WorkOrdersPage() {
                     ...art,
                     types: {
                         ...art.types,
-                        [typeKey]: { ...cur, checked: true, price: rate?.enabled && rate?.price != null ? String(rate.price) : '', priceSource: 'rate_card' },
+                        [typeKey]: { ...cur, checked: true, price: rate?.enabled !== false && rate?.price != null ? String(rate.price) : '', priceSource: 'rate_card' },
                     },
                 },
             };
@@ -1086,12 +1100,22 @@ export default function WorkOrdersPage() {
             const checkedTypes = Object.entries(itemSelections[articleId]?.types || {}).filter(
                 ([typeKey, t]) => t.checked && !approvedTypeKeys.has(String(typeKey)),
             );
-            if (!checkedTypes.length) return setCreateFormError('Select at least one remaining content type for every checked article.');
+            if (!checkedTypes.length) return setCreateFormError('Select at least one active content type for every checked article.');
             for (const [typeKey, typeRow] of checkedTypes) {
+                if (!enabledTypeKeySet.has(String(typeKey))) {
+                    return setCreateFormError('Yeh content type is agency ke liye active nahi hai.');
+                }
                 if (!typeRow.size.trim()) return setCreateFormError('Enter a shoe size for every ticked content type.');
                 const rate = lookupRateEntry(form.category, typeKey, createRateMaps);
-                entries.push({ articleId, typeKey, ...typeRow, lockedPrice: rate?.enabled && rate?.price != null ? Number(rate.price) : null });
+                if (rate?.enabled === false || rate?.price == null) {
+                    return setCreateFormError('Rate card par yeh content type active/priced nahi hai.');
+                }
+                entries.push({ articleId, typeKey, ...typeRow, lockedPrice: Number(rate.price) });
             }
+        }
+
+        if (!entries.length) {
+            return setCreateFormError('No active content types selected to create a work order.');
         }
 
         const created = await createMutation.mutateAsync({
@@ -1326,7 +1350,7 @@ export default function WorkOrdersPage() {
                     isAgencyScoped={isAgencyScoped}
                     activeCreateAgencyId={activeCreateAgencyId}
                     enabledTypeKeysForAgency={enabledTypeKeysForAgency}
-                    agencies={agencies}
+                    activeAgencies={activeAgencies}
                     agenciesById={agenciesById}
                     isLoadingAgencies={isLoadingAgencies}
                     createRateMaps={createRateMaps}
