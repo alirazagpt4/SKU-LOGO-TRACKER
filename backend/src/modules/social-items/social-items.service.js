@@ -1,3 +1,4 @@
+import { prisma } from '../../config/db.js';
 import { findAgencyWithRatesById } from '../work-orders/work-orders.repository.js';
 import {
     buildAgencyRateMaps,
@@ -112,15 +113,6 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
         throw createHttpError(400, 'INACTIVE_CONTENT_TYPE', 'Selected content type is inactive');
     }
 
-    const existingLock = await findActiveSocialItemLock(input.articleId, input.contentTypeId);
-    if (existingLock) {
-        throw createHttpError(
-            409,
-            'ITEM_LOCKED',
-            `Content type "${contentType.label || contentType.key}" is already assigned in an active work order (${existingLock.qaStatus})`,
-        );
-    }
-
     const resolvedAgencyId = input.agencyId ?? wo.agencyId;
     if (input.agencyId) {
         assertAgencyAccess(actor, input.agencyId);
@@ -147,17 +139,36 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
     }
 
     try {
-        return await createSocialItem({
-            workOrderId,
-            articleId: input.articleId,
-            contentTypeId: input.contentTypeId,
-            agencyId: resolvedAgencyId,
-            size: input.size,
-            color: input.color ?? null,
-            price: resolvedPrice,
-            postLink: input.postLink ?? null,
-            liveAt: effectiveLiveAt,
-            qaNote: input.qaNote ?? null,
+        return await prisma.$transaction(async (tx) => {
+            const existingLock = await findActiveSocialItemLock(
+                input.articleId,
+                input.contentTypeId,
+                null,
+                tx,
+            );
+            if (existingLock) {
+                throw createHttpError(
+                    409,
+                    'ITEM_LOCKED',
+                    `Content type "${contentType.label || contentType.key}" is already assigned in an active work order (${existingLock.qaStatus})`,
+                );
+            }
+
+            return createSocialItem(
+                {
+                    workOrderId,
+                    articleId: input.articleId,
+                    contentTypeId: input.contentTypeId,
+                    agencyId: resolvedAgencyId,
+                    size: input.size,
+                    color: input.color ?? null,
+                    price: resolvedPrice,
+                    postLink: input.postLink ?? null,
+                    liveAt: effectiveLiveAt,
+                    qaNote: input.qaNote ?? null,
+                },
+                tx,
+            );
         });
     } catch (err) {
         if (err?.code === 'P2002') {
@@ -224,21 +235,6 @@ export async function updateSocialItemById(itemId, input, actor) {
     const effectiveContentTypeId = data.contentTypeId ?? existing.contentTypeId;
     const nextStatus = input.qaStatus ?? existing.qaStatus;
 
-    if (nextStatus !== 'cancelled') {
-        const conflict = await findActiveSocialItemLock(
-            effectiveArticleId,
-            effectiveContentTypeId,
-            existing.id,
-        );
-        if (conflict) {
-            throw createHttpError(
-                409,
-                'ITEM_LOCKED',
-                `Content type is already assigned in an active work order (${conflict.qaStatus})`,
-            );
-        }
-    }
-
     if (input.size !== undefined) {
         data.size = input.size;
     }
@@ -290,7 +286,24 @@ export async function updateSocialItemById(itemId, input, actor) {
         throw createHttpError(400, 'LIVE_LINK_REQUIRED', 'A post link is required to mark a content type live');
     }
 
-    return updateSocialItem(itemId, data);
+    return prisma.$transaction(async (tx) => {
+        if (nextStatus !== 'cancelled') {
+            const conflict = await findActiveSocialItemLock(
+                effectiveArticleId,
+                effectiveContentTypeId,
+                existing.id,
+                tx,
+            );
+            if (conflict) {
+                throw createHttpError(
+                    409,
+                    'ITEM_LOCKED',
+                    `Content type is already assigned in an active work order (${conflict.qaStatus})`,
+                );
+            }
+        }
+        return updateSocialItem(itemId, data, tx);
+    });
 }
 
 export async function removeSocialItemById(itemId, actor) {

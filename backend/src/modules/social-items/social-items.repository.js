@@ -32,8 +32,8 @@ const socialItemInclude = {
     },
 };
 
-export function findWorkOrderForSocial(workOrderId) {
-    return prisma.workOrder.findUnique({
+export function findWorkOrderForSocial(workOrderId, tx = prisma) {
+    return tx.workOrder.findUnique({
         where: { id: workOrderId },
         select: {
             id: true,
@@ -45,8 +45,8 @@ export function findWorkOrderForSocial(workOrderId) {
     });
 }
 
-export function findArticleGateInfo(articleId) {
-    return prisma.article.findUnique({
+export function findArticleGateInfo(articleId, tx = prisma) {
+    return tx.article.findUnique({
         where: { id: articleId },
         select: {
             id: true,
@@ -57,8 +57,8 @@ export function findArticleGateInfo(articleId) {
     });
 }
 
-export function findActiveContentTypeById(contentTypeId) {
-    return prisma.contentType.findUnique({
+export function findActiveContentTypeById(contentTypeId, tx = prisma) {
+    return tx.contentType.findUnique({
         where: { id: contentTypeId },
         select: { id: true, key: true, label: true, active: true },
     });
@@ -86,23 +86,23 @@ export function findActiveSocialItemLock(
     });
 }
 
-export function findAgencySummaryById(agencyId) {
-    return prisma.agency.findUnique({
+export function findAgencySummaryById(agencyId, tx = prisma) {
+    return tx.agency.findUnique({
         where: { id: agencyId },
         select: { id: true, name: true, active: true },
     });
 }
 
-export function listSocialItemsByWorkOrder(workOrderId) {
-    return prisma.socialWorkOrderItem.findMany({
+export function listSocialItemsByWorkOrder(workOrderId, tx = prisma) {
+    return tx.socialWorkOrderItem.findMany({
         where: { workOrderId },
         include: socialItemInclude,
         orderBy: [{ createdAt: 'asc' }],
     });
 }
 
-export function findSocialItemById(itemId) {
-    return prisma.socialWorkOrderItem.findUnique({
+export function findSocialItemById(itemId, tx = prisma) {
+    return tx.socialWorkOrderItem.findUnique({
         where: { id: itemId },
         include: {
             ...socialItemInclude,
@@ -118,23 +118,23 @@ export function findSocialItemById(itemId) {
     });
 }
 
-export function createSocialItem(data) {
-    return prisma.socialWorkOrderItem.create({
+export function createSocialItem(data, tx = prisma) {
+    return tx.socialWorkOrderItem.create({
         data,
         include: socialItemInclude,
     });
 }
 
-export function updateSocialItem(itemId, data) {
-    return prisma.socialWorkOrderItem.update({
+export function updateSocialItem(itemId, data, tx = prisma) {
+    return tx.socialWorkOrderItem.update({
         where: { id: itemId },
         data,
         include: socialItemInclude,
     });
 }
 
-export function deleteSocialItem(itemId) {
-    return prisma.socialWorkOrderItem.delete({
+export function deleteSocialItem(itemId, tx = prisma) {
+    return tx.socialWorkOrderItem.delete({
         where: { id: itemId },
         select: { id: true, workOrderId: true, articleId: true },
     });

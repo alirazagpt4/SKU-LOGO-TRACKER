@@ -1,3 +1,4 @@
+import { prisma } from '../../config/db.js';
 import { updateArticleById } from '../articles/articles.service.js';
 import { findAgencyWithRatesById } from '../work-orders/work-orders.repository.js';
 import {
@@ -109,15 +110,6 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
         );
     }
 
-    const existingLock = await findActiveShootItemLock(input.articleId, input.shootType);
-    if (existingLock) {
-        throw createHttpError(
-            409,
-            'ITEM_LOCKED',
-            `Shoot type "${input.shootType}" is already assigned in an active work order (${existingLock.qaStatus})`,
-        );
-    }
-
     const resolvedAgencyId = input.agencyId ?? wo.agencyId;
     if (input.agencyId) {
         assertAgencyAccess(actor, input.agencyId);
@@ -137,15 +129,34 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
     });
 
     try {
-        return await createShootItem({
-            workOrderId,
-            articleId: input.articleId,
-            agencyId: resolvedAgencyId,
-            shootType: input.shootType,
-            size: input.size,
-            color: input.color ?? null,
-            price: resolvedPrice,
-            qaNote: input.qaNote ?? null,
+        return await prisma.$transaction(async (tx) => {
+            const existingLock = await findActiveShootItemLock(
+                input.articleId,
+                input.shootType,
+                null,
+                tx,
+            );
+            if (existingLock) {
+                throw createHttpError(
+                    409,
+                    'ITEM_LOCKED',
+                    `Shoot type "${input.shootType}" is already assigned in an active work order (${existingLock.qaStatus})`,
+                );
+            }
+
+            return createShootItem(
+                {
+                    workOrderId,
+                    articleId: input.articleId,
+                    agencyId: resolvedAgencyId,
+                    shootType: input.shootType,
+                    size: input.size,
+                    color: input.color ?? null,
+                    price: resolvedPrice,
+                    qaNote: input.qaNote ?? null,
+                },
+                tx,
+            );
         });
     } catch (err) {
         if (err?.code === 'P2002') {
@@ -203,21 +214,6 @@ export async function updateShootItemById(itemId, input, actor) {
     const effectiveShootType = data.shootType ?? existing.shootType;
     const nextStatus = input.qaStatus ?? existing.qaStatus;
 
-    if (nextStatus !== 'cancelled') {
-        const conflict = await findActiveShootItemLock(
-            effectiveArticleId,
-            effectiveShootType,
-            existing.id,
-        );
-        if (conflict) {
-            throw createHttpError(
-                409,
-                'ITEM_LOCKED',
-                `Shoot type "${effectiveShootType}" is already assigned in an active work order (${conflict.qaStatus})`,
-            );
-        }
-    }
-
     if (input.size !== undefined) {
         data.size = input.size;
     }
@@ -250,7 +246,24 @@ export async function updateShootItemById(itemId, input, actor) {
         Object.assign(data, buildShootQaFields(input.qaStatus, actor.id));
     }
 
-    const updated = await updateShootItem(itemId, data);
+    const updated = await prisma.$transaction(async (tx) => {
+        if (nextStatus !== 'cancelled') {
+            const conflict = await findActiveShootItemLock(
+                effectiveArticleId,
+                effectiveShootType,
+                existing.id,
+                tx,
+            );
+            if (conflict) {
+                throw createHttpError(
+                    409,
+                    'ITEM_LOCKED',
+                    `Shoot type "${effectiveShootType}" is already assigned in an active work order (${conflict.qaStatus})`,
+                );
+            }
+        }
+        return updateShootItem(itemId, data, tx);
+    });
 
     if (input.qaStatus === 'approved') {
         await syncArticleStepOnApproval(effectiveArticleId, effectiveShootType, actor.id);

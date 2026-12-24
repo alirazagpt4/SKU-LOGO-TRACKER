@@ -22,8 +22,8 @@ const shootItemInclude = {
     },
 };
 
-export function findWorkOrderForShoot(workOrderId) {
-    return prisma.workOrder.findUnique({
+export function findWorkOrderForShoot(workOrderId, tx = prisma) {
+    return tx.workOrder.findUnique({
         where: { id: workOrderId },
         select: {
             id: true,
@@ -35,8 +35,8 @@ export function findWorkOrderForShoot(workOrderId) {
     });
 }
 
-export function findArticleGateInfo(articleId) {
-    return prisma.article.findUnique({
+export function findArticleGateInfo(articleId, tx = prisma) {
+    return tx.article.findUnique({
         where: { id: articleId },
         select: {
             id: true,
@@ -46,8 +46,8 @@ export function findArticleGateInfo(articleId) {
     });
 }
 
-export function findAgencySummaryById(agencyId) {
-    return prisma.agency.findUnique({
+export function findAgencySummaryById(agencyId, tx = prisma) {
+    return tx.agency.findUnique({
         where: { id: agencyId },
         select: { id: true, name: true, active: true },
     });
@@ -70,16 +70,16 @@ export function findActiveShootItemLock(articleId, shootType, excludeItemId = nu
     });
 }
 
-export function listShootItemsByWorkOrder(workOrderId) {
-    return prisma.shootWorkOrderItem.findMany({
+export function listShootItemsByWorkOrder(workOrderId, tx = prisma) {
+    return tx.shootWorkOrderItem.findMany({
         where: { workOrderId },
         include: shootItemInclude,
         orderBy: [{ createdAt: 'asc' }],
     });
 }
 
-export function findShootItemById(itemId) {
-    return prisma.shootWorkOrderItem.findUnique({
+export function findShootItemById(itemId, tx = prisma) {
+    return tx.shootWorkOrderItem.findUnique({
         where: { id: itemId },
         include: {
             ...shootItemInclude,
@@ -95,23 +95,23 @@ export function findShootItemById(itemId) {
     });
 }
 
-export function createShootItem(data) {
-    return prisma.shootWorkOrderItem.create({
+export function createShootItem(data, tx = prisma) {
+    return tx.shootWorkOrderItem.create({
         data,
         include: shootItemInclude,
     });
 }
 
-export function updateShootItem(itemId, data) {
-    return prisma.shootWorkOrderItem.update({
+export function updateShootItem(itemId, data, tx = prisma) {
+    return tx.shootWorkOrderItem.update({
         where: { id: itemId },
         data,
         include: shootItemInclude,
     });
 }
 
-export function deleteShootItem(itemId) {
-    return prisma.shootWorkOrderItem.delete({
+export function deleteShootItem(itemId, tx = prisma) {
+    return tx.shootWorkOrderItem.delete({
         where: { id: itemId },
         select: { id: true, workOrderId: true, articleId: true },
     });
