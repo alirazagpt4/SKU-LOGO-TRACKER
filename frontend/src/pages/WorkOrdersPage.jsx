@@ -390,7 +390,7 @@ function WorkOrderCreateFullPage({
                         {eligibleArticles.map((art) => {
                             const rowState = itemSelections[art.id] ?? EMPTY_ARTICLE_ROW;
                             const history = articleOrderHistory.get(String(art.id));
-                            const approvedTypeKeys = history?.approvedTypeKeys || new Set();
+                            const lockedTypeKeys = history?.lockedTypeKeys || new Set();
                             return (
                                 <Paper
                                     key={art.id}
@@ -431,10 +431,12 @@ function WorkOrderCreateFullPage({
                                     {rowState.checked && (
                                         <Stack spacing={1.25} sx={{ pl: 3.5, pt: 1.5 }}>
                                             {typeOptions.map((opt) => {
-                                                const isTypeApproved = approvedTypeKeys.has(String(opt.key));
+                                                const typeKeyStr = String(opt.key);
+                                                const isTypeLocked = lockedTypeKeys.has(typeKeyStr);
+                                                const latestStatus = history?.latestByType?.get(typeKeyStr)?.qaStatus;
                                                 const tRow = rowState.types[opt.key] ?? EMPTY_TYPE_ROW;
                                                 const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
-                                                const warn = !isTypeApproved && tRow.checked ? getRateWarning(rateEntry, opt.label) : '';
+                                                const warn = !isTypeLocked && tRow.checked ? getRateWarning(rateEntry, opt.label) : '';
                                                 return (
                                                     <Box key={opt.key}>
                                                         <Stack direction="row" spacing={1} alignItems="center">
@@ -443,28 +445,33 @@ function WorkOrderCreateFullPage({
                                                                 control={
                                                                     <Checkbox
                                                                         size="small"
-                                                                        checked={isTypeApproved ? true : tRow.checked}
-                                                                        disabled={isTypeApproved}
+                                                                        checked={isTypeLocked ? true : tRow.checked}
+                                                                        disabled={isTypeLocked}
                                                                         onChange={() => {
-                                                                            if (!isTypeApproved) toggleItemType(art.id, opt.key);
+                                                                            if (!isTypeLocked) toggleItemType(art.id, opt.key);
                                                                         }}
                                                                     />
                                                                 }
                                                                 label={
-                                                                    <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13, color: isTypeApproved ? tokens.inkSoft : tokens.ink }}>
+                                                                    <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13, color: isTypeLocked ? tokens.inkSoft : tokens.ink }}>
                                                                         {opt.label}
                                                                     </Typography>
                                                                 }
                                                             />
-                                                            {isTypeApproved ? (
-                                                                <Chip size="small" label="Approved · Read-only" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
+                                                            {isTypeLocked ? (
+                                                                <Chip
+                                                                    size="small"
+                                                                    label={`${QA_STYLE[latestStatus]?.label || latestStatus || 'Active'} · Locked`}
+                                                                    variant="outlined"
+                                                                    sx={{ height: 20, fontSize: 11 }}
+                                                                />
                                                             ) : (
                                                                 tRow.checked && (
                                                                     <Chip size="small" label="Rate card (locked)" variant="outlined" sx={{ height: 20, fontSize: 11 }} />
                                                                 )
                                                             )}
                                                         </Stack>
-                                                        {!isTypeApproved && tRow.checked && (
+                                                        {!isTypeLocked && tRow.checked && (
                                                             <Stack spacing={0.75} sx={{ pl: 3.5, pt: 0.75 }}>
                                                                 <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 1.25 }}>
                                                                     <TextField size="small" label="Size" required value={tRow.size} onChange={(e) => updateItemTypeField(art.id, opt.key, 'size', e.target.value)} />
@@ -894,6 +901,7 @@ export default function WorkOrdersPage() {
     const activeCreateAgencyId = isAgencyScoped ? agencyId : form.agencyId;
 
     const { workOrders = [], isLoading, isError, error } = useWorkOrders(queryParams);
+    const { workOrders: allWorkOrdersForLocks = [] } = useWorkOrders({});
     const { contentTypes = [], isLoading: isLoadingContentTypes } = useContentTypes();
     const { eligibleArticles: eligibleSocialArticles = [], isLoading: isLoadingEligibleSocial } =
         useEligibleSocialArticles(activeCreateAgencyId);
@@ -953,66 +961,65 @@ export default function WorkOrdersPage() {
     }, [form.category, contentTypes, selectedAgency, enabledTypeKeySet]);
     const addItemMutation = isSocial ? addSocialItemMutation : addShootItemMutation;
 
+    // Cross-agency non-cancelled lock map: latest item status decides lock vs unlock.
     const articleOrderHistory = useMemo(() => {
         const map = new Map();
         if (!activeCreateAgencyId) return map;
 
-        for (const wo of workOrders) {
+        const sourceOrders = allWorkOrdersForLocks.length ? allWorkOrdersForLocks : workOrders;
+
+        for (const wo of sourceOrders) {
             if (wo.category !== form.category) continue;
             for (const item of getRowItems(wo)) {
-                const itemAgencyId = String(item?.agencyId || wo?.agencyId || '');
-                if (itemAgencyId !== String(activeCreateAgencyId)) continue;
-
                 const artId = item?.articleId || item?.article?.id;
                 if (!artId) continue;
                 const key = String(artId);
                 const cur = map.get(key) || {
                     hasRejected: false,
                     latestByType: new Map(),
+                    lockedTypeKeys: new Set(),
                     approvedTypeKeys: new Set(),
                 };
                 if (item?.qaStatus === 'rejected') cur.hasRejected = true;
 
-                if (item?.qaStatus !== 'cancelled') {
-                    const typeKey = String(
-                        form.category === 'web_shoot'
-                            ? item?.shootType
-                            : item?.contentTypeId || item?.contentType?.id || '',
-                    );
-                    if (typeKey) {
-                        const prev = cur.latestByType.get(typeKey);
-                        const curTime = new Date(item?.updatedAt || item?.createdAt || 0).getTime();
-                        const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
-                        if (!prev || curTime >= prevTime) cur.latestByType.set(typeKey, item);
-                    }
+                const typeKey = String(
+                    form.category === 'web_shoot'
+                        ? item?.shootType
+                        : item?.contentTypeId || item?.contentType?.id || '',
+                );
+                if (typeKey) {
+                    const prev = cur.latestByType.get(typeKey);
+                    const curTime = new Date(item?.updatedAt || item?.createdAt || 0).getTime();
+                    const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
+                    if (!prev || curTime >= prevTime) cur.latestByType.set(typeKey, item);
                 }
                 map.set(key, cur);
             }
         }
 
         for (const cur of map.values()) {
+            const lockedTypeKeys = new Set();
             const approvedTypeKeys = new Set();
             for (const [typeKey, latestItem] of cur.latestByType.entries()) {
-                if (latestItem?.qaStatus === 'approved') {
+                const status = latestItem?.qaStatus;
+                if (status && status !== 'cancelled') {
+                    lockedTypeKeys.add(String(typeKey));
+                }
+                if (status === 'approved') {
                     approvedTypeKeys.add(String(typeKey));
                 }
             }
+            cur.lockedTypeKeys = lockedTypeKeys;
             cur.approvedTypeKeys = approvedTypeKeys;
         }
         return map;
-    }, [workOrders, form.category, activeCreateAgencyId]);
+    }, [allWorkOrdersForLocks, workOrders, form.category, activeCreateAgencyId]);
 
+    // Keep articles visible so unlocked content types can still be assigned while locked ones stay disabled.
     const eligibleArticles = useMemo(() => {
         if (!activeCreateAgencyId || !enabledTypeKeysForAgency.length) return [];
-        return eligibleArticlesBase.filter((art) => {
-            const history = articleOrderHistory.get(String(art.id));
-            if (!history) return true;
-            const allEnabledApproved = enabledTypeKeysForAgency.every(
-                (typeKey) => history.latestByType.get(typeKey)?.qaStatus === 'approved',
-            );
-            return !allEnabledApproved;
-        });
-    }, [eligibleArticlesBase, activeCreateAgencyId, enabledTypeKeysForAgency, articleOrderHistory]);
+        return eligibleArticlesBase;
+    }, [eligibleArticlesBase, activeCreateAgencyId, enabledTypeKeysForAgency]);
 
     const activeViewWo = useMemo(
         () => (viewItemsWoId ? workOrders.find((w) => w.id === viewItemsWoId) || viewItemsWoSnapshot : null),
@@ -1044,8 +1051,8 @@ export default function WorkOrdersPage() {
 
     const toggleItemType = (articleId, typeKey) => {
         if (selectedAgency && !enabledTypeKeySet.has(String(typeKey))) return;
-        const approvedTypeKeys = articleOrderHistory.get(String(articleId))?.approvedTypeKeys;
-        if (approvedTypeKeys?.has(String(typeKey))) return;
+        const lockedTypeKeys = articleOrderHistory.get(String(articleId))?.lockedTypeKeys;
+        if (lockedTypeKeys?.has(String(typeKey))) return;
 
         setCreateFormError('');
         setItemSelections((prev) => {
@@ -1096,11 +1103,11 @@ export default function WorkOrdersPage() {
 
         const entries = [];
         for (const articleId of checkedArticleIds) {
-            const approvedTypeKeys = articleOrderHistory.get(String(articleId))?.approvedTypeKeys || new Set();
+            const lockedTypeKeys = articleOrderHistory.get(String(articleId))?.lockedTypeKeys || new Set();
             const checkedTypes = Object.entries(itemSelections[articleId]?.types || {}).filter(
-                ([typeKey, t]) => t.checked && !approvedTypeKeys.has(String(typeKey)),
+                ([typeKey, t]) => t.checked && !lockedTypeKeys.has(String(typeKey)),
             );
-            if (!checkedTypes.length) return setCreateFormError('Select at least one active content type for every checked article.');
+            if (!checkedTypes.length) return setCreateFormError('Select at least one unlocked content type for every checked article.');
             for (const [typeKey, typeRow] of checkedTypes) {
                 if (!enabledTypeKeySet.has(String(typeKey))) {
                     return setCreateFormError('Yeh content type is agency ke liye active nahi hai.');
@@ -1115,31 +1122,60 @@ export default function WorkOrdersPage() {
         }
 
         if (!entries.length) {
-            return setCreateFormError('No active content types selected to create a work order.');
+            return setCreateFormError('No unlocked content types selected to create a work order.');
         }
 
-        const created = await createMutation.mutateAsync({
-            articleId: checkedArticleIds[0],
-            agencyId: resolvedAgencyId,
-            category: form.category,
-            strictRates: true,
-        });
-        const workOrderId = created?.workOrder?.id ?? created?.id;
+        try {
+            const created = await createMutation.mutateAsync({
+                articleId: checkedArticleIds[0],
+                agencyId: resolvedAgencyId,
+                category: form.category,
+                strictRates: true,
+            });
+            const workOrderId = created?.workOrder?.id ?? created?.id;
 
-        for (const entry of entries) {
-            const payload = { articleId: entry.articleId, size: entry.size.trim(), color: entry.color.trim() || null, price: entry.lockedPrice, strictRates: true };
-            if (isSocial) await addSocialItemMutation.mutateAsync({ workOrderId, payload: { ...payload, contentTypeId: entry.typeKey } });
-            else await addShootItemMutation.mutateAsync({ workOrderId, payload: { ...payload, shootType: entry.typeKey } });
+            for (const entry of entries) {
+                const payload = {
+                    articleId: entry.articleId,
+                    size: entry.size.trim(),
+                    color: entry.color.trim() || null,
+                    price: entry.lockedPrice,
+                    strictRates: true,
+                };
+                if (isSocial) {
+                    await addSocialItemMutation.mutateAsync({
+                        workOrderId,
+                        payload: { ...payload, contentTypeId: entry.typeKey },
+                    });
+                } else {
+                    await addShootItemMutation.mutateAsync({
+                        workOrderId,
+                        payload: { ...payload, shootType: entry.typeKey },
+                    });
+                }
+            }
+
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
+                queryClient.invalidateQueries({ queryKey: ['agencies'] }),
+                queryClient.invalidateQueries({ queryKey: ['eligible-social-articles'] }),
+                queryClient.invalidateQueries({ queryKey: ['eligible-shoot-articles'] }),
+            ]);
+            setItemSelections({});
+            setViewMode('list');
+        } catch (err) {
+            const msg =
+                err?.response?.data?.message ||
+                err?.data?.message ||
+                err?.message ||
+                'Could not create work order.';
+            setCreateFormError(msg);
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
+                queryClient.invalidateQueries({ queryKey: ['eligible-social-articles'] }),
+                queryClient.invalidateQueries({ queryKey: ['eligible-shoot-articles'] }),
+            ]);
         }
-
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
-            queryClient.invalidateQueries({ queryKey: ['agencies'] }),
-            queryClient.invalidateQueries({ queryKey: ['eligible-social-articles'] }),
-            queryClient.invalidateQueries({ queryKey: ['eligible-shoot-articles'] }),
-        ]);
-        setItemSelections({});
-        setViewMode('list');
     };
 
     const openViewPage = (row) => {

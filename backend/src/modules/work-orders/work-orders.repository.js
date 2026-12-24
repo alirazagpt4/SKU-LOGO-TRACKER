@@ -71,6 +71,12 @@ function buildArticleSearchWhere(q) {
     };
 }
 
+function toTimestamp(item) {
+    const u = new Date(item?.updatedAt || 0).getTime();
+    const c = new Date(item?.createdAt || 0).getTime();
+    return Number.isNaN(u) ? c : u;
+}
+
 // Keep cancelled items in history so true latest status decides lock vs unlock.
 function getLatestItemByType(items, getTypeKey) {
     const latest = new Map();
@@ -78,10 +84,20 @@ function getLatestItemByType(items, getTypeKey) {
         const typeKey = getTypeKey(item);
         if (!typeKey) continue;
         const prev = latest.get(typeKey);
-        const curTime = new Date(item.updatedAt || item.createdAt || 0).getTime();
-        const prevTime = new Date(prev?.updatedAt || prev?.createdAt || 0).getTime();
-        if (!prev || curTime >= prevTime) {
+        if (!prev) {
             latest.set(typeKey, item);
+            continue;
+        }
+        const curTs = toTimestamp(item);
+        const prevTs = toTimestamp(prev);
+        if (curTs > prevTs) {
+            latest.set(typeKey, item);
+        } else if (curTs === prevTs) {
+            const curCreated = new Date(item?.createdAt || 0).getTime();
+            const prevCreated = new Date(prev?.createdAt || 0).getTime();
+            if (curCreated >= prevCreated) {
+                latest.set(typeKey, item);
+            }
         }
     }
     return latest;
@@ -206,7 +222,6 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
         });
         const enabledSet = new Set(enabledRates.map((r) => r.contentTypeId));
         agencyEnabledTypeIds = allActiveTypeIds.filter((id) => enabledSet.has(id));
-        if (!agencyEnabledTypeIds.length) return [];
     }
 
     // Cross-agency lookup: agencyId filter intentionally omitted so work from other agencies counts.
@@ -237,6 +252,7 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
             (it) => it.contentTypeId,
         );
 
+        // Hide only when EVERY active company content type is approved.
         const allCompanyActiveApproved = allActiveTypeIds.every(
             (typeId) => latestByType.get(typeId)?.qaStatus === 'approved',
         );
@@ -244,11 +260,19 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
 
         if (!agencyId) return true;
 
-        // Eligible if at least one enabled type is unlocked (either unassigned or latest is cancelled).
-        return agencyEnabledTypeIds.some((typeId) => {
-            const status = latestByType.get(typeId)?.qaStatus;
-            return !status || status === 'cancelled';
-        });
+        // If agency has enabled types, show if at least one enabled type is unlocked (unassigned or cancelled).
+        if (agencyEnabledTypeIds.length > 0) {
+            const hasUnlockedEnabled = agencyEnabledTypeIds.some((typeId) => {
+                const status = latestByType.get(typeId)?.qaStatus;
+                return !status || status === 'cancelled';
+            });
+            if (hasUnlockedEnabled) return true;
+        }
+
+        // Otherwise keep visible if any active type is cancelled (so user can see it's pending re-assignment).
+        return allActiveTypeIds.some(
+            (typeId) => latestByType.get(typeId)?.qaStatus === 'cancelled',
+        );
     });
 }
 
@@ -268,7 +292,6 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 
     const articles = await prisma.article.findMany({
         where: {
-            step1SampleReceived: true,
             ...searchWhere,
         },
         select: baseSelect,
@@ -290,7 +313,6 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
         });
         const enabledSet = new Set(enabledRates.map((r) => r.shootType));
         agencyEnabledShootTypes = requiredShootTypes.filter((t) => enabledSet.has(t));
-        if (!agencyEnabledShootTypes.length) return [];
     }
 
     // Cross-agency lookup: agencyId filter intentionally omitted.
@@ -321,6 +343,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
             (it) => it.shootType,
         );
 
+        // Hide only when BOTH web_shoot and ai_shoot are approved.
         const allCompanyShootApproved = requiredShootTypes.every(
             (shootType) => latestByType.get(shootType)?.qaStatus === 'approved',
         );
@@ -328,10 +351,17 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 
         if (!agencyId) return true;
 
-        return agencyEnabledShootTypes.some((shootType) => {
-            const status = latestByType.get(shootType)?.qaStatus;
-            return !status || status === 'cancelled';
-        });
+        if (agencyEnabledShootTypes.length > 0) {
+            const hasUnlockedEnabled = agencyEnabledShootTypes.some((shootType) => {
+                const status = latestByType.get(shootType)?.qaStatus;
+                return !status || status === 'cancelled';
+            });
+            if (hasUnlockedEnabled) return true;
+        }
+
+        return requiredShootTypes.some(
+            (shootType) => latestByType.get(shootType)?.qaStatus === 'cancelled',
+        );
     });
 }
 
