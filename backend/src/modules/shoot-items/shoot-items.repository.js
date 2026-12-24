@@ -53,6 +53,23 @@ export function findAgencySummaryById(agencyId) {
     });
 }
 
+export function findActiveShootItemLock(articleId, shootType, excludeItemId = null, tx = prisma) {
+    return tx.shootWorkOrderItem.findFirst({
+        where: {
+            articleId,
+            shootType,
+            qaStatus: { not: 'cancelled' },
+            ...(excludeItemId ? { id: { not: excludeItemId } } : {}),
+        },
+        select: {
+            id: true,
+            workOrderId: true,
+            agencyId: true,
+            qaStatus: true,
+        },
+    });
+}
+
 export function listShootItemsByWorkOrder(workOrderId) {
     return prisma.shootWorkOrderItem.findMany({
         where: { workOrderId },

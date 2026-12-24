@@ -7,6 +7,7 @@ import {
     createSocialItem,
     deleteSocialItem,
     findActiveContentTypeById,
+    findActiveSocialItemLock,
     findArticleGateInfo,
     findSocialItemById,
     findWorkOrderForSocial,
@@ -36,7 +37,6 @@ function buildSocialQaFields(qaStatus, actorId) {
             qaApprovedById: actorId,
             qaRejectedAt: null,
             qaRejectedById: null,
-            // Approving clears any previous rejection reason/date (spec §7).
             qaNote: null,
         };
     }
@@ -58,8 +58,6 @@ function buildSocialQaFields(qaStatus, actorId) {
             qaRejectedById: null,
         };
     }
-    // Sending back to pending clears the prior decision, reason, and date (spec §7)
-    // but leaves size/colour/price untouched.
     return {
         qaStatus: 'pending',
         qaApprovedAt: null,
@@ -69,7 +67,6 @@ function buildSocialQaFields(qaStatus, actorId) {
         qaNote: null,
     };
 }
-
 
 export async function getSocialItemsForWorkOrder(workOrderId, actor) {
     const wo = await findWorkOrderForSocial(workOrderId);
@@ -115,8 +112,15 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
         throw createHttpError(400, 'INACTIVE_CONTENT_TYPE', 'Selected content type is inactive');
     }
 
-    // Each item starts out on the work order's own agency, but — matching the prototype —
-    // can be reassigned to a different agency afterward, independent of the other items.
+    const existingLock = await findActiveSocialItemLock(input.articleId, input.contentTypeId);
+    if (existingLock) {
+        throw createHttpError(
+            409,
+            'ITEM_LOCKED',
+            `Content type "${contentType.label || contentType.key}" is already assigned in an active work order (${existingLock.qaStatus})`,
+        );
+    }
+
     const resolvedAgencyId = input.agencyId ?? wo.agencyId;
     if (input.agencyId) {
         assertAgencyAccess(actor, input.agencyId);
@@ -142,18 +146,29 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
         throw createHttpError(400, 'LIVE_LINK_REQUIRED', 'A post link is required to mark a content type live');
     }
 
-    return createSocialItem({
-        workOrderId,
-        articleId: input.articleId,
-        contentTypeId: input.contentTypeId,
-        agencyId: resolvedAgencyId,
-        size: input.size,
-        color: input.color ?? null,
-        price: resolvedPrice,
-        postLink: input.postLink ?? null,
-        liveAt: effectiveLiveAt,
-        qaNote: input.qaNote ?? null,
-    });
+    try {
+        return await createSocialItem({
+            workOrderId,
+            articleId: input.articleId,
+            contentTypeId: input.contentTypeId,
+            agencyId: resolvedAgencyId,
+            size: input.size,
+            color: input.color ?? null,
+            price: resolvedPrice,
+            postLink: input.postLink ?? null,
+            liveAt: effectiveLiveAt,
+            qaNote: input.qaNote ?? null,
+        });
+    } catch (err) {
+        if (err?.code === 'P2002') {
+            throw createHttpError(
+                409,
+                'ITEM_LOCKED',
+                `Content type "${contentType.label || contentType.key}" is already assigned in an active work order`,
+            );
+        }
+        throw err;
+    }
 }
 
 export async function updateSocialItemById(itemId, input, actor) {
@@ -205,6 +220,25 @@ export async function updateSocialItemById(itemId, input, actor) {
         nextContentType = ct;
     }
 
+    const effectiveArticleId = data.articleId ?? existing.articleId;
+    const effectiveContentTypeId = data.contentTypeId ?? existing.contentTypeId;
+    const nextStatus = input.qaStatus ?? existing.qaStatus;
+
+    if (nextStatus !== 'cancelled') {
+        const conflict = await findActiveSocialItemLock(
+            effectiveArticleId,
+            effectiveContentTypeId,
+            existing.id,
+        );
+        if (conflict) {
+            throw createHttpError(
+                409,
+                'ITEM_LOCKED',
+                `Content type is already assigned in an active work order (${conflict.qaStatus})`,
+            );
+        }
+    }
+
     if (input.size !== undefined) {
         data.size = input.size;
     }
@@ -217,7 +251,6 @@ export async function updateSocialItemById(itemId, input, actor) {
         data.price = input.price;
     } else if (input.agencyId !== undefined || input.contentTypeId !== undefined) {
         const effectiveAgencyId = data.agencyId ?? existing.agencyId;
-        const effectiveContentTypeId = data.contentTypeId ?? existing.contentTypeId;
         const agency = nextAgencyWithRates ?? (await findAgencyWithRatesById(effectiveAgencyId));
         if (agency) {
             const { contentRateMap } = buildAgencyRateMaps(agency);

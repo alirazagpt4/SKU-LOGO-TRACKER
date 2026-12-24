@@ -71,10 +71,10 @@ function buildArticleSearchWhere(q) {
     };
 }
 
+// Keep cancelled items in history so true latest status decides lock vs unlock.
 function getLatestItemByType(items, getTypeKey) {
     const latest = new Map();
     for (const item of items) {
-        if (item.qaStatus === 'cancelled') continue;
         const typeKey = getTypeKey(item);
         if (!typeKey) continue;
         const prev = latest.get(typeKey);
@@ -103,7 +103,10 @@ export function findWorkOrderById(id) {
 }
 
 export function findWorkOrderByCode(workOrderCode) {
-    const normalized = typeof workOrderCode === 'string' ? workOrderCode.trim().toUpperCase() : workOrderCode;
+    const normalized =
+        typeof workOrderCode === 'string'
+            ? workOrderCode.trim().toUpperCase()
+            : workOrderCode;
     return prisma.workOrder.findUnique({
         where: { workOrderCode: normalized },
         select: { id: true, workOrderCode: true, agencyId: true },
@@ -241,9 +244,11 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
 
         if (!agencyId) return true;
 
-        return agencyEnabledTypeIds.some(
-            (typeId) => latestByType.get(typeId)?.qaStatus !== 'approved',
-        );
+        // Eligible if at least one enabled type is unlocked (either unassigned or latest is cancelled).
+        return agencyEnabledTypeIds.some((typeId) => {
+            const status = latestByType.get(typeId)?.qaStatus;
+            return !status || status === 'cancelled';
+        });
     });
 }
 
@@ -323,9 +328,10 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 
         if (!agencyId) return true;
 
-        return agencyEnabledShootTypes.some(
-            (shootType) => latestByType.get(shootType)?.qaStatus !== 'approved',
-        );
+        return agencyEnabledShootTypes.some((shootType) => {
+            const status = latestByType.get(shootType)?.qaStatus;
+            return !status || status === 'cancelled';
+        });
     });
 }
 

@@ -7,6 +7,7 @@ import {
 import {
     createShootItem,
     deleteShootItem,
+    findActiveShootItemLock,
     findArticleGateInfo,
     findShootItemById,
     findWorkOrderForShoot,
@@ -67,7 +68,6 @@ function buildShootQaFields(qaStatus, actorId) {
     };
 }
 
-
 async function syncArticleStepOnApproval(articleId, shootType, actorId) {
     const flag = shootType === 'web_shoot' ? 'step2WebShootReceived' : 'step3AiShootReceived';
     await updateArticleById(articleId, { [flag]: true }, actorId);
@@ -109,6 +109,15 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
         );
     }
 
+    const existingLock = await findActiveShootItemLock(input.articleId, input.shootType);
+    if (existingLock) {
+        throw createHttpError(
+            409,
+            'ITEM_LOCKED',
+            `Shoot type "${input.shootType}" is already assigned in an active work order (${existingLock.qaStatus})`,
+        );
+    }
+
     const resolvedAgencyId = input.agencyId ?? wo.agencyId;
     if (input.agencyId) {
         assertAgencyAccess(actor, input.agencyId);
@@ -127,16 +136,27 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
         strict: Boolean(input.strictRates),
     });
 
-    return createShootItem({
-        workOrderId,
-        articleId: input.articleId,
-        agencyId: resolvedAgencyId,
-        shootType: input.shootType,
-        size: input.size,
-        color: input.color ?? null,
-        price: resolvedPrice,
-        qaNote: input.qaNote ?? null,
-    });
+    try {
+        return await createShootItem({
+            workOrderId,
+            articleId: input.articleId,
+            agencyId: resolvedAgencyId,
+            shootType: input.shootType,
+            size: input.size,
+            color: input.color ?? null,
+            price: resolvedPrice,
+            qaNote: input.qaNote ?? null,
+        });
+    } catch (err) {
+        if (err?.code === 'P2002') {
+            throw createHttpError(
+                409,
+                'ITEM_LOCKED',
+                `Shoot type "${input.shootType}" is already assigned in an active work order`,
+            );
+        }
+        throw err;
+    }
 }
 
 export async function updateShootItemById(itemId, input, actor) {
@@ -179,6 +199,25 @@ export async function updateShootItemById(itemId, input, actor) {
         data.shootType = input.shootType;
     }
 
+    const effectiveArticleId = data.articleId ?? existing.articleId;
+    const effectiveShootType = data.shootType ?? existing.shootType;
+    const nextStatus = input.qaStatus ?? existing.qaStatus;
+
+    if (nextStatus !== 'cancelled') {
+        const conflict = await findActiveShootItemLock(
+            effectiveArticleId,
+            effectiveShootType,
+            existing.id,
+        );
+        if (conflict) {
+            throw createHttpError(
+                409,
+                'ITEM_LOCKED',
+                `Shoot type "${effectiveShootType}" is already assigned in an active work order (${conflict.qaStatus})`,
+            );
+        }
+    }
+
     if (input.size !== undefined) {
         data.size = input.size;
     }
@@ -191,7 +230,6 @@ export async function updateShootItemById(itemId, input, actor) {
         data.price = input.price;
     } else if (input.agencyId !== undefined || input.shootType !== undefined) {
         const effectiveAgencyId = data.agencyId ?? existing.agencyId;
-        const effectiveShootType = data.shootType ?? existing.shootType;
         const agency = nextAgencyWithRates ?? (await findAgencyWithRatesById(effectiveAgencyId));
         if (agency) {
             const { shootRateMap } = buildAgencyRateMaps(agency);
@@ -215,8 +253,6 @@ export async function updateShootItemById(itemId, input, actor) {
     const updated = await updateShootItem(itemId, data);
 
     if (input.qaStatus === 'approved') {
-        const effectiveArticleId = data.articleId ?? existing.articleId;
-        const effectiveShootType = data.shootType ?? existing.shootType;
         await syncArticleStepOnApproval(effectiveArticleId, effectiveShootType, actor.id);
     }
 

@@ -64,6 +64,28 @@ export function findActiveContentTypeById(contentTypeId) {
     });
 }
 
+export function findActiveSocialItemLock(
+    articleId,
+    contentTypeId,
+    excludeItemId = null,
+    tx = prisma,
+) {
+    return tx.socialWorkOrderItem.findFirst({
+        where: {
+            articleId,
+            contentTypeId,
+            qaStatus: { not: 'cancelled' },
+            ...(excludeItemId ? { id: { not: excludeItemId } } : {}),
+        },
+        select: {
+            id: true,
+            workOrderId: true,
+            agencyId: true,
+            qaStatus: true,
+        },
+    });
+}
+
 export function findAgencySummaryById(agencyId) {
     return prisma.agency.findUnique({
         where: { id: agencyId },
