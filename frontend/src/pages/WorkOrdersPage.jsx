@@ -424,13 +424,7 @@ function WorkOrderCreateFullPage({
                                                 </Typography>
                                             }
                                         />
-                                        {history?.hasRejected && (
-                                            <Chip
-                                                size="small"
-                                                label="Rejected"
-                                                sx={{ bgcolor: tokens.coralTint, color: tokens.coralText, fontSize: 11.5, height: 22 }}
-                                            />
-                                        )}
+
                                     </Stack>
 
                                     {rowState.checked && (
@@ -783,11 +777,17 @@ function WorkOrderDetailFullPage({
                                                                 Send back
                                                             </Button>
                                                         )}
-                                                        {!isCancelled && !isLive && (
-                                                            <Button size="small" disabled={isBusy} onClick={() => onCancelItem(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.inkSoft, textTransform: 'none', px: 1 }}>
+                                                        {!isApproved && !isCancelled && !isLive && (
+                                                            <Button
+                                                                size="small"
+                                                                disabled={isBusy}
+                                                                onClick={() => onCancelItem(item.id)}
+                                                                sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.inkSoft, textTransform: 'none', px: 1 }}
+                                                            >
                                                                 {isBusy ? 'Cancelling...' : 'Cancel item'}
                                                             </Button>
                                                         )}
+
                                                         {isViewingSocial && isApproved && !isCancelled && (
                                                             item.postLink ? (
                                                                 <Link href={item.postLink} target="_blank" rel="noopener noreferrer" sx={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 0.4 }}>
