@@ -103,9 +103,42 @@ export function findWorkOrderById(id) {
 }
 
 export function findWorkOrderByCode(workOrderCode) {
+    const normalized = typeof workOrderCode === 'string' ? workOrderCode.trim().toUpperCase() : workOrderCode;
     return prisma.workOrder.findUnique({
-        where: { workOrderCode },
+        where: { workOrderCode: normalized },
         select: { id: true, workOrderCode: true, agencyId: true },
+    });
+}
+
+export function findActiveSocialItemLock(articleId, contentTypeId, tx = prisma) {
+    return tx.socialWorkOrderItem.findFirst({
+        where: {
+            articleId,
+            contentTypeId,
+            qaStatus: { not: 'cancelled' },
+        },
+        select: {
+            id: true,
+            workOrderId: true,
+            agencyId: true,
+            qaStatus: true,
+        },
+    });
+}
+
+export function findActiveShootItemLock(articleId, shootType, tx = prisma) {
+    return tx.shootWorkOrderItem.findFirst({
+        where: {
+            articleId,
+            shootType,
+            qaStatus: { not: 'cancelled' },
+        },
+        select: {
+            id: true,
+            workOrderId: true,
+            agencyId: true,
+            qaStatus: true,
+        },
     });
 }
 
@@ -150,65 +183,34 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
 
     if (!articles.length) return [];
 
-    // Agar agencyId nahi diya gaya, to un articles ko eligible rakho jinke
-    // saare active content types abhi approved nahi hain (ya koi item hi nahi).
-    if (!agencyId) {
-        const activeContentTypes = await prisma.contentType.findMany({
-            where: { active: true },
-            select: { id: true },
-        });
-        const requiredTypeIds = activeContentTypes.map((ct) => ct.id);
-        if (!requiredTypeIds.length) return articles;
+    const activeContentTypes = await prisma.contentType.findMany({
+        where: { active: true },
+        select: { id: true },
+    });
+    const allActiveTypeIds = activeContentTypes.map((ct) => ct.id);
+    if (!allActiveTypeIds.length) return [];
 
-        const items = await prisma.socialWorkOrderItem.findMany({
+    let agencyEnabledTypeIds = allActiveTypeIds;
+
+    if (agencyId) {
+        const enabledRates = await prisma.agencyContentRate.findMany({
             where: {
-                articleId: { in: articles.map((a) => a.id) },
-                contentTypeId: { in: requiredTypeIds },
+                agencyId,
+                enabled: true,
+                contentType: { active: true },
             },
-            select: {
-                articleId: true,
-                contentTypeId: true,
-                qaStatus: true,
-                createdAt: true,
-                updatedAt: true,
-            },
+            select: { contentTypeId: true },
         });
-
-        const itemsByArticle = new Map();
-        for (const item of items) {
-            const list = itemsByArticle.get(item.articleId) || [];
-            list.push(item);
-            itemsByArticle.set(item.articleId, list);
-        }
-
-        return articles.filter((article) => {
-            const latestByType = getLatestItemByType(
-                itemsByArticle.get(article.id) || [],
-                (it) => it.contentTypeId,
-            );
-            const allApproved = requiredTypeIds.every(
-                (typeId) => latestByType.get(typeId)?.qaStatus === 'approved',
-            );
-            return !allApproved;
-        });
+        const enabledSet = new Set(enabledRates.map((r) => r.contentTypeId));
+        agencyEnabledTypeIds = allActiveTypeIds.filter((id) => enabledSet.has(id));
+        if (!agencyEnabledTypeIds.length) return [];
     }
 
-    const enabledRates = await prisma.agencyContentRate.findMany({
-        where: {
-            agencyId,
-            enabled: true,
-            contentType: { active: true },
-        },
-        select: { contentTypeId: true },
-    });
-    const requiredTypeIds = enabledRates.map((r) => r.contentTypeId);
-    if (!requiredTypeIds.length) return [];
-
+    // Cross-agency lookup: agencyId filter intentionally omitted so work from other agencies counts.
     const items = await prisma.socialWorkOrderItem.findMany({
         where: {
-            agencyId,
             articleId: { in: articles.map((a) => a.id) },
-            contentTypeId: { in: requiredTypeIds },
+            contentTypeId: { in: allActiveTypeIds },
         },
         select: {
             articleId: true,
@@ -231,10 +233,17 @@ export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
             itemsByArticle.get(article.id) || [],
             (it) => it.contentTypeId,
         );
-        const allApproved = requiredTypeIds.every(
+
+        const allCompanyActiveApproved = allActiveTypeIds.every(
             (typeId) => latestByType.get(typeId)?.qaStatus === 'approved',
         );
-        return !allApproved;
+        if (allCompanyActiveApproved) return false;
+
+        if (!agencyId) return true;
+
+        return agencyEnabledTypeIds.some(
+            (typeId) => latestByType.get(typeId)?.qaStatus !== 'approved',
+        );
     });
 }
 
@@ -263,54 +272,25 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 
     if (!articles.length) return [];
 
-    if (!agencyId) {
-        const requiredShootTypes = ['web_shoot', 'ai_shoot'];
-        const items = await prisma.shootWorkOrderItem.findMany({
+    const requiredShootTypes = ['web_shoot', 'ai_shoot'];
+    let agencyEnabledShootTypes = requiredShootTypes;
+
+    if (agencyId) {
+        const enabledRates = await prisma.agencyShootRate.findMany({
             where: {
-                articleId: { in: articles.map((a) => a.id) },
-                shootType: { in: requiredShootTypes },
+                agencyId,
+                enabled: true,
             },
-            select: {
-                articleId: true,
-                shootType: true,
-                qaStatus: true,
-                createdAt: true,
-                updatedAt: true,
-            },
+            select: { shootType: true },
         });
-
-        const itemsByArticle = new Map();
-        for (const item of items) {
-            const list = itemsByArticle.get(item.articleId) || [];
-            list.push(item);
-            itemsByArticle.set(item.articleId, list);
-        }
-
-        return articles.filter((article) => {
-            const latestByType = getLatestItemByType(
-                itemsByArticle.get(article.id) || [],
-                (it) => it.shootType,
-            );
-            const allApproved = requiredShootTypes.every(
-                (shootType) => latestByType.get(shootType)?.qaStatus === 'approved',
-            );
-            return !allApproved;
-        });
+        const enabledSet = new Set(enabledRates.map((r) => r.shootType));
+        agencyEnabledShootTypes = requiredShootTypes.filter((t) => enabledSet.has(t));
+        if (!agencyEnabledShootTypes.length) return [];
     }
 
-    const enabledRates = await prisma.agencyShootRate.findMany({
-        where: {
-            agencyId,
-            enabled: true,
-        },
-        select: { shootType: true },
-    });
-    const requiredShootTypes = enabledRates.map((r) => r.shootType);
-    if (!requiredShootTypes.length) return [];
-
+    // Cross-agency lookup: agencyId filter intentionally omitted.
     const items = await prisma.shootWorkOrderItem.findMany({
         where: {
-            agencyId,
             articleId: { in: articles.map((a) => a.id) },
             shootType: { in: requiredShootTypes },
         },
@@ -335,10 +315,17 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
             itemsByArticle.get(article.id) || [],
             (it) => it.shootType,
         );
-        const allApproved = requiredShootTypes.every(
+
+        const allCompanyShootApproved = requiredShootTypes.every(
             (shootType) => latestByType.get(shootType)?.qaStatus === 'approved',
         );
-        return !allApproved;
+        if (allCompanyShootApproved) return false;
+
+        if (!agencyId) return true;
+
+        return agencyEnabledShootTypes.some(
+            (shootType) => latestByType.get(shootType)?.qaStatus !== 'approved',
+        );
     });
 }
 

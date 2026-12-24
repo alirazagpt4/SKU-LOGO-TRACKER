@@ -3,6 +3,8 @@ import { prisma } from '../../config/db.js';
 import {
     createWorkOrder,
     deleteWorkOrder,
+    findActiveShootItemLock,
+    findActiveSocialItemLock,
     findAgencySummaryById,
     findAgencyWithRatesById,
     findArticleSummaryById,
@@ -23,8 +25,15 @@ function generateWorkOrderCode() {
     return `WO-${code}`;
 }
 
+function createHttpError(statusCode, code, message) {
+    const err = new Error(message);
+    err.statusCode = statusCode;
+    err.code = code;
+    return err;
+}
+
 async function resolveUniqueWorkOrderCode(providedCode) {
-    const trimmed = providedCode?.trim();
+    const trimmed = typeof providedCode === 'string' ? providedCode.trim().toUpperCase() : '';
     if (trimmed) {
         return trimmed;
     }
@@ -37,14 +46,7 @@ async function resolveUniqueWorkOrderCode(providedCode) {
         }
     }
 
-    throw new Error('Failed to generate a unique workOrderCode');
-}
-
-function createHttpError(statusCode, code, message) {
-    const err = new Error(message);
-    err.statusCode = statusCode;
-    err.code = code;
-    return err;
+    throw createHttpError(409, 'CONFLICT', 'Failed to generate a unique workOrderCode');
 }
 
 function isAgencyScopedUser(actor) {
@@ -158,7 +160,7 @@ function buildListWhere(filters, actor) {
         where.OR = [
             { workOrderCode: { contains: filters.q, mode: 'insensitive' } },
             { article: { is: { skuCode: { contains: filters.q, mode: 'insensitive' } } } },
-            { article: { is: { name: { contains: filters.q, mode: 'insensitive' } } } },
+            { article: { is: { name: { contains: q, mode: 'insensitive' } } } },
         ];
     }
 
@@ -264,20 +266,57 @@ export async function createNewWorkOrder(input, actor) {
         }))
         : undefined;
 
+    if (socialCreate) {
+        for (const item of socialCreate) {
+            const lock = await findActiveSocialItemLock(item.articleId, item.contentTypeId);
+            if (lock) {
+                throw createHttpError(
+                    409,
+                    'ITEM_LOCKED',
+                    `Content type is already assigned in an active work order (${lock.qaStatus})`,
+                );
+            }
+        }
+    }
+
+    if (shootCreate) {
+        for (const item of shootCreate) {
+            const lock = await findActiveShootItemLock(item.articleId, item.shootType);
+            if (lock) {
+                throw createHttpError(
+                    409,
+                    'ITEM_LOCKED',
+                    `Shoot type "${item.shootType}" is already assigned in an active work order (${lock.qaStatus})`,
+                );
+            }
+        }
+    }
+
     const qaStatus = input.qaStatus ?? 'pending';
     const qaAudit = buildQaAuditFields(qaStatus, actor.id);
 
-    return createWorkOrder({
-        workOrderCode,
-        category: input.category,
-        articleId: input.articleId,
-        agencyId: resolvedAgencyId,
-        qaStatus,
-        ...qaAudit,
-        createdById: actor.id,
-        ...(socialCreate ? { socialItems: { create: socialCreate } } : {}),
-        ...(shootCreate ? { shootItems: { create: shootCreate } } : {}),
-    });
+    try {
+        return await createWorkOrder({
+            workOrderCode,
+            category: input.category,
+            articleId: input.articleId,
+            agencyId: resolvedAgencyId,
+            qaStatus,
+            ...qaAudit,
+            createdById: actor.id,
+            ...(socialCreate ? { socialItems: { create: socialCreate } } : {}),
+            ...(shootCreate ? { shootItems: { create: shootCreate } } : {}),
+        });
+    } catch (err) {
+        if (err?.code === 'P2002') {
+            throw createHttpError(
+                409,
+                'CONFLICT',
+                `Work order with code "${workOrderCode}" already exists`,
+            );
+        }
+        throw err;
+    }
 }
 
 export async function updateWorkOrderById(id, input, actor) {
