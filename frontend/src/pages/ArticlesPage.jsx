@@ -10,6 +10,8 @@ import {
     DialogTitle,
     IconButton,
     InputAdornment,
+    Menu,
+    MenuItem,
     Paper,
     Stack,
     Table,
@@ -28,6 +30,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
+import TuneIcon from '@mui/icons-material/Tune';
 import { keyframes } from '@mui/material/styles';
 import ArticleDetailDrawer from '../components/ArticleDetailDrawer';
 import PageHeaderBanner from '../components/PageHeaderBanner';
@@ -91,6 +94,15 @@ const MANUAL_STEP_KEYS = new Set([
     'step5ProductionReceived',
     'step6LiveOnShopify',
 ]);
+
+const ACTION_MENU_STEPS = [
+    { key: 'step1SampleReceived', label: 'Sample Received', manual: true },
+    { key: 'step2WebShootReceived', label: 'Web Shoot (Automated)', manual: false },
+    { key: 'step3AiShootReceived', label: 'AI Shoot (Automated)', manual: false },
+    { key: 'step4SampleReturned', label: 'Sample Returned', manual: true },
+    { key: 'step5ProductionReceived', label: 'Production Received', manual: true },
+    { key: 'step6LiveOnShopify', label: 'Live on Website', manual: true },
+];
 
 const ping = keyframes`
   0% { transform: scale(.6); opacity: .9; }
@@ -166,10 +178,10 @@ function getStepDetails(article) {
                 ? 'Done'
                 : 'Received'
             : inProgress
-              ? 'In Progress'
-              : isManual
-                ? 'Pending'
-                : 'Auto';
+                ? 'In Progress'
+                : isManual
+                    ? 'Pending'
+                    : 'Auto';
 
         return {
             key: st.key,
@@ -247,8 +259,9 @@ function NeedsAction({ article }) {
     );
 }
 
-function EnterpriseStepCell({ step, isPending, disabled, onToggle }) {
-    const { done, inProgress, isManual, label, statusText, dateTime } = step;
+// Tick icon is rendered ONLY when step is done; pending/in-progress stay read-only in list.
+function EnterpriseStepCell({ step }) {
+    const { done, inProgress, statusText, dateTime } = step;
 
     return (
         <Box
@@ -261,57 +274,27 @@ function EnterpriseStepCell({ step, isPending, disabled, onToggle }) {
                 py: 0.5,
                 px: 0.75,
                 borderRadius: '8px',
-                bgcolor: done
-                    ? tokens.surfaceMuted
-                    : inProgress
-                      ? tokens.bg
-                      : 'transparent',
-                border: `1px solid ${
-                    done || inProgress ? tokens.line : 'transparent'
-                }`,
+                bgcolor: done ? tokens.surfaceMuted : inProgress ? tokens.bg : 'transparent',
+                border: `1px solid ${done || inProgress ? tokens.line : 'transparent'}`,
             }}
         >
             <Stack direction="row" spacing={0.7} alignItems="center" justifyContent="center">
-                {isManual ? (
-                    <Tooltip
-                        disableInteractive
-                        placement="top"
-                        title={done ? `Undo ${label}` : `Mark ${label} done`}
+                {done ? (
+                    <Box
+                        sx={{
+                            width: 22,
+                            height: 22,
+                            borderRadius: '50%',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            bgcolor: tokens.accent,
+                            color: '#FAFAFA',
+                            border: `1px solid ${tokens.accent}`,
+                        }}
                     >
-                        <span>
-                            <IconButton
-                                size="small"
-                                type="button"
-                                disabled={disabled}
-                                onClick={onToggle}
-                                aria-label={done ? `Mark ${label} pending` : `Mark ${label} done`}
-                                sx={{
-                                    width: 22,
-                                    height: 22,
-                                    borderRadius: '50%',
-                                    p: 0,
-                                    bgcolor: done ? tokens.accent : tokens.paper,
-                                    color: done ? '#FAFAFA' : tokens.inkSoft,
-                                    border: `1px solid ${done ? tokens.accent : tokens.lineStrong || tokens.line}`,
-                                    transition: 'background-color 150ms ease, border-color 150ms ease, transform 140ms ease',
-                                    '&:hover': {
-                                        bgcolor: done ? tokens.accentHover : tokens.surfaceMuted,
-                                        borderColor: tokens.accent,
-                                        transform: 'scale(1.06)',
-                                    },
-                                    '&:active': {
-                                        transform: 'scale(0.94)',
-                                    },
-                                }}
-                            >
-                                {isPending ? (
-                                    <CircularProgress size={11} color="inherit" />
-                                ) : (
-                                    <CheckIcon sx={{ fontSize: 12, strokeWidth: 2.5 }} />
-                                )}
-                            </IconButton>
-                        </span>
-                    </Tooltip>
+                        <CheckIcon sx={{ fontSize: 12, strokeWidth: 2.5 }} />
+                    </Box>
                 ) : (
                     <Box
                         sx={{
@@ -321,23 +304,18 @@ function EnterpriseStepCell({ step, isPending, disabled, onToggle }) {
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            bgcolor: done ? tokens.accent : tokens.paper,
-                            color: done ? '#FAFAFA' : tokens.inkSoft,
-                            border: `1px solid ${done ? tokens.accent : tokens.line}`,
+                            bgcolor: tokens.paper,
+                            border: `1px solid ${tokens.line}`,
                         }}
                     >
-                        {done ? (
-                            <CheckIcon sx={{ fontSize: 12, strokeWidth: 2.5 }} />
-                        ) : (
-                            <Box
-                                sx={{
-                                    width: 5,
-                                    height: 5,
-                                    borderRadius: '50%',
-                                    bgcolor: inProgress ? tokens.ink : '#BDBDBD',
-                                }}
-                            />
-                        )}
+                        <Box
+                            sx={{
+                                width: 5,
+                                height: 5,
+                                borderRadius: '50%',
+                                bgcolor: inProgress ? tokens.ink : '#BDBDBD',
+                            }}
+                        />
                     </Box>
                 )}
 
@@ -405,6 +383,7 @@ export default function ArticlesPage() {
     const [selectedArticleId, setSelectedArticleId] = useState(null);
     const [updatingKey, setUpdatingKey] = useState(null);
     const [stepError, setStepError] = useState('');
+    const [actionMenu, setActionMenu] = useState({ anchorEl: null, article: null });
 
     const queryParams = useMemo(() => {
         const p = {};
@@ -469,6 +448,14 @@ export default function ArticlesPage() {
         } finally {
             setUpdatingKey(null);
         }
+    };
+
+    const openActionMenu = (event, article) => {
+        setActionMenu({ anchorEl: event.currentTarget, article });
+    };
+
+    const closeActionMenu = () => {
+        setActionMenu({ anchorEl: null, article: null });
     };
 
     return (
@@ -560,7 +547,7 @@ export default function ArticlesPage() {
                             setSearch(e.target.value);
                             setPage(0);
                         }}
-                        placeholder="Search SKU or name..."
+                        placeholder="Search SKU or category..."
                         InputProps={{
                             startAdornment: (
                                 <InputAdornment position="start">
@@ -610,7 +597,7 @@ export default function ArticlesPage() {
                 }}
             >
                 <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 1290, tableLayout: 'fixed' }}>
+                    <Table sx={{ minWidth: 1330, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
                                 <TableCell
@@ -670,7 +657,7 @@ export default function ArticlesPage() {
                                 <TableCell
                                     align="center"
                                     sx={{
-                                        width: 80,
+                                        width: 110,
                                         px: 1,
                                         py: 1.5,
                                         fontSize: 11.5,
@@ -680,7 +667,7 @@ export default function ArticlesPage() {
                                         whiteSpace: 'nowrap',
                                     }}
                                 >
-                                    View
+                                    Actions
                                 </TableCell>
                             </TableRow>
                         </TableHead>
@@ -733,27 +720,19 @@ export default function ArticlesPage() {
                                                     {row.skuCode}
                                                 </Typography>
                                                 <Typography noWrap sx={{ fontSize: 12, color: tokens.inkSoft, mt: 0.15 }}>
-                                                    {row.name || 'No article name'}
+                                                    {row.name || 'No article category'}
                                                 </Typography>
                                             </TableCell>
 
-                                            {steps.map((st) => {
-                                                const stepLockId = `${row.id}:${st.key}`;
-                                                return (
-                                                    <TableCell
-                                                        key={st.key}
-                                                        align="center"
-                                                        sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}
-                                                    >
-                                                        <EnterpriseStepCell
-                                                            step={st}
-                                                            isPending={updatingKey === stepLockId}
-                                                            disabled={Boolean(updatingKey)}
-                                                            onToggle={() => handleToggleStep(row, st.key)}
-                                                        />
-                                                    </TableCell>
-                                                );
-                                            })}
+                                            {steps.map((st) => (
+                                                <TableCell
+                                                    key={st.key}
+                                                    align="center"
+                                                    sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}
+                                                >
+                                                    <EnterpriseStepCell step={st} />
+                                                </TableCell>
+                                            ))}
 
                                             <TableCell
                                                 align="center"
@@ -779,29 +758,60 @@ export default function ArticlesPage() {
                                             </TableCell>
 
                                             <TableCell align="center" sx={{ px: 1 }}>
-                                                <Tooltip disableInteractive title="View details & work orders" placement="top">
-                                                    <IconButton
-                                                        size="small"
-                                                        type="button"
-                                                        onClick={() => setSelectedArticleId(row.id)}
-                                                        aria-label="View article details"
-                                                        sx={{
-                                                            width: 30,
-                                                            height: 30,
-                                                            borderRadius: '8px',
-                                                            border: `1px solid ${tokens.line}`,
-                                                            bgcolor: tokens.paper,
-                                                            color: tokens.ink,
-                                                            '&:hover': {
-                                                                bgcolor: tokens.accent,
-                                                                borderColor: tokens.accent,
-                                                                color: '#FAFAFA',
-                                                            },
-                                                        }}
-                                                    >
-                                                        <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
-                                                    </IconButton>
-                                                </Tooltip>
+                                                <Stack direction="row" spacing={0.6} justifyContent="center" alignItems="center">
+                                                    <Tooltip disableInteractive title="Step actions" placement="top">
+                                                        <span>
+                                                            <IconButton
+                                                                size="small"
+                                                                type="button"
+                                                                disabled={Boolean(updatingKey)}
+                                                                onClick={(e) => openActionMenu(e, row)}
+                                                                aria-label="Article actions"
+                                                                sx={{
+                                                                    width: 30,
+                                                                    height: 30,
+                                                                    borderRadius: '8px',
+                                                                    border: `1px solid ${tokens.line}`,
+                                                                    bgcolor: tokens.paper,
+                                                                    color: tokens.ink,
+                                                                    '&:hover': {
+                                                                        bgcolor: tokens.surfaceMuted,
+                                                                    },
+                                                                }}
+                                                            >
+                                                                {updatingKey?.startsWith(`${row.id}:`) ? (
+                                                                    <CircularProgress size={14} color="inherit" />
+                                                                ) : (
+                                                                    <TuneIcon sx={{ fontSize: 15 }} />
+                                                                )}
+                                                            </IconButton>
+                                                        </span>
+                                                    </Tooltip>
+
+                                                    <Tooltip disableInteractive title="View details & work orders" placement="top">
+                                                        <IconButton
+                                                            size="small"
+                                                            type="button"
+                                                            onClick={() => setSelectedArticleId(row.id)}
+                                                            aria-label="View article details"
+                                                            sx={{
+                                                                width: 30,
+                                                                height: 30,
+                                                                borderRadius: '8px',
+                                                                border: `1px solid ${tokens.line}`,
+                                                                bgcolor: tokens.paper,
+                                                                color: tokens.ink,
+                                                                '&:hover': {
+                                                                    bgcolor: tokens.accent,
+                                                                    borderColor: tokens.accent,
+                                                                    color: '#FAFAFA',
+                                                                },
+                                                            }}
+                                                        >
+                                                            <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                </Stack>
                                             </TableCell>
                                         </TableRow>
                                     );
@@ -830,6 +840,46 @@ export default function ArticlesPage() {
                     }}
                 />
             </Paper>
+
+            {/* Row Actions Menu */}
+            <Menu
+                anchorEl={actionMenu.anchorEl}
+                open={Boolean(actionMenu.anchorEl && actionMenu.article)}
+                onClose={closeActionMenu}
+                PaperProps={{
+                    sx: {
+                        bgcolor: tokens.paper,
+                        border: `1px solid ${tokens.line}`,
+                        borderRadius: '10px',
+                        minWidth: 230,
+                    },
+                }}
+            >
+                {actionMenu.article &&
+                    ACTION_MENU_STEPS.map((st) => {
+                        const isDone = Boolean(actionMenu.article[st.key]);
+                        const isBusy = updatingKey === `${actionMenu.article.id}:${st.key}`;
+                        return (
+                            <MenuItem
+                                key={st.key}
+                                disabled={!st.manual || isBusy}
+                                onClick={async () => {
+                                    const target = actionMenu.article;
+                                    closeActionMenu();
+                                    if (st.manual) {
+                                        await handleToggleStep(target, st.key);
+                                    }
+                                }}
+                                sx={{ fontSize: 13, justifyContent: 'space-between', gap: 2 }}
+                            >
+                                <span>{st.label}</span>
+                                <Typography sx={{ fontSize: 11.5, color: isDone ? tokens.ink : tokens.inkSoft }}>
+                                    {!st.manual ? (isDone ? 'Done' : 'Auto') : isDone ? 'Undo' : 'Mark Done'}
+                                </Typography>
+                            </MenuItem>
+                        );
+                    })}
+            </Menu>
 
             <Dialog
                 open={openCreate}
@@ -863,14 +913,14 @@ export default function ArticlesPage() {
                             </Alert>
                         )}
                         <TextField
-                            label="SKU Code"
+                            label="Article Name"
                             size="small"
                             required
                             value={form.skuCode}
                             onChange={(e) => setForm((f) => ({ ...f, skuCode: e.target.value }))}
                         />
                         <TextField
-                            label="Name"
+                            label="Category"
                             size="small"
                             value={form.name}
                             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
@@ -908,4 +958,3 @@ export default function ArticlesPage() {
         </Box>
     );
 }
-
