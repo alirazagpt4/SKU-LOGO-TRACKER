@@ -88,14 +88,14 @@ function buildQaAuditFields(qaStatus, actorId) {
     if (qaStatus === 'approved') {
         return {
             qaApprovedAt: new Date(),
-            qaApprovedById: actorId,
+            ...(actorId ? { qaApprovedById: actorId } : {}),
         };
     }
     return {
         qaApprovedAt: null,
-        qaApprovedById: null,
     };
 }
+
 
 function buildAgencyRateMaps(agency) {
     const shootRateMap = new Map(
