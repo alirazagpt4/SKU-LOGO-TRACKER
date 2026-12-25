@@ -442,13 +442,14 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
                 select: { price: true, qaStatus: true, liveAt: true, postLink: true },
             },
             shootItems: {
-                select: { price: true, qaStatus: true, liveAt: true, postLink: true },
+                select: { price: true, qaStatus: true },
             },
         },
     });
     if (!wo) return null;
 
-    const items = wo.category === 'web_shoot' ? wo.shootItems : wo.socialItems;
+    const isShoot = wo.category === 'web_shoot';
+    const items = isShoot ? wo.shootItems : wo.socialItems;
     const activeItems = items.filter((it) => it.qaStatus !== 'cancelled');
 
     const totalAmount = activeItems.reduce((sum, it) => {
@@ -459,8 +460,10 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
     let status = 'pending';
     if (activeItems.length > 0) {
         const hasRejected = activeItems.some((it) => it.qaStatus === 'rejected');
-        const allDone = activeItems.every(
-            (it) => it.qaStatus === 'approved' || Boolean(it.liveAt || it.postLink),
+        const allDone = activeItems.every((it) =>
+            isShoot
+                ? it.qaStatus === 'approved'
+                : it.qaStatus === 'approved' || Boolean(it.liveAt || it.postLink),
         );
 
         if (hasRejected) status = 'delayed';
@@ -474,6 +477,7 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
         include: workOrderInclude,
     });
 }
+
 
 
 export { workOrderInclude };
