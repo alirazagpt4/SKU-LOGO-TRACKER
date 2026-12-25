@@ -136,6 +136,8 @@ model WorkOrder {
   qaStatus       QaStatus          @default(pending) @map("qa_status")
   qaApprovedAt   DateTime?         @map("qa_approved_at") @db.Timestamptz(6)
   qaApprovedById String?           @map("qa_approved_by") @db.Uuid
+  status         OverallStatus     @default(pending) @map("status")
+  totalAmount    Float             @default(0) @map("total_amount")
   createdById    String?           @map("created_by") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
