@@ -11,6 +11,7 @@ import {
     listShootEligibleArticles,
     listSocialEligibleArticles,
     listWorkOrders,
+    syncWorkOrderSummary,
     updateWorkOrderAndArticleStep,
     workOrderInclude,
 } from './work-orders.repository.js';
@@ -330,7 +331,7 @@ export async function createNewWorkOrder(input, actor) {
                 }
             }
 
-            return tx.workOrder.create({
+            const created = await tx.workOrder.create({
                 data: {
                     workOrderCode,
                     category: input.category,
@@ -344,6 +345,8 @@ export async function createNewWorkOrder(input, actor) {
                 },
                 include: workOrderInclude,
             });
+
+            return syncWorkOrderSummary(created.id, tx);
         });
     } catch (err) {
         if (err?.code === 'P2002') {
@@ -453,10 +456,7 @@ export async function updateWorkOrderById(id, input, actor) {
             });
         }
 
-        return tx.workOrder.findUnique({
-            where: { id },
-            include: workOrderInclude,
-        });
+        return syncWorkOrderSummary(id, tx);
     });
 }
 

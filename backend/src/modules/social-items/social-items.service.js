@@ -1,5 +1,8 @@
 import { prisma } from '../../config/db.js';
-import { findAgencyWithRatesById } from '../work-orders/work-orders.repository.js';
+import {
+    findAgencyWithRatesById,
+    syncWorkOrderSummary,
+} from '../work-orders/work-orders.repository.js';
 import {
     buildAgencyRateMaps,
     resolveItemPrice,
@@ -154,7 +157,7 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
                 );
             }
 
-            return createSocialItem(
+            const created = await createSocialItem(
                 {
                     workOrderId,
                     articleId: input.articleId,
@@ -169,6 +172,9 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
                 },
                 tx,
             );
+
+            await syncWorkOrderSummary(workOrderId, tx);
+            return created;
         });
     } catch (err) {
         if (err?.code === 'P2002') {
@@ -302,7 +308,9 @@ export async function updateSocialItemById(itemId, input, actor) {
                 );
             }
         }
-        return updateSocialItem(itemId, data, tx);
+        const saved = await updateSocialItem(itemId, data, tx);
+        await syncWorkOrderSummary(existing.workOrderId, tx);
+        return saved;
     });
 }
 
@@ -312,5 +320,9 @@ export async function removeSocialItemById(itemId, actor) {
         throw createHttpError(404, 'NOT_FOUND', 'Social work order item not found');
     }
     assertAgencyAccess(actor, existing.workOrder.agencyId);
-    return deleteSocialItem(itemId);
+    return prisma.$transaction(async (tx) => {
+        const deleted = await deleteSocialItem(itemId, tx);
+        await syncWorkOrderSummary(deleted.workOrderId, tx);
+        return deleted;
+    });
 }

@@ -430,4 +430,50 @@ export function deleteWorkOrder(id) {
     });
 }
 
+export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
+    if (!workOrderId) return null;
+
+    const wo = await tx.workOrder.findUnique({
+        where: { id: workOrderId },
+        select: {
+            id: true,
+            category: true,
+            socialItems: {
+                select: { price: true, qaStatus: true, liveAt: true, postLink: true },
+            },
+            shootItems: {
+                select: { price: true, qaStatus: true, liveAt: true, postLink: true },
+            },
+        },
+    });
+    if (!wo) return null;
+
+    const items = wo.category === 'web_shoot' ? wo.shootItems : wo.socialItems;
+    const activeItems = items.filter((it) => it.qaStatus !== 'cancelled');
+
+    const totalAmount = activeItems.reduce((sum, it) => {
+        const val = Number(it.price);
+        return sum + (Number.isFinite(val) ? val : 0);
+    }, 0);
+
+    let status = 'pending';
+    if (activeItems.length > 0) {
+        const hasRejected = activeItems.some((it) => it.qaStatus === 'rejected');
+        const allDone = activeItems.every(
+            (it) => it.qaStatus === 'approved' || Boolean(it.liveAt || it.postLink),
+        );
+
+        if (hasRejected) status = 'delayed';
+        else if (allDone) status = 'done';
+        else status = 'pending';
+    }
+
+    return tx.workOrder.update({
+        where: { id: workOrderId },
+        data: { totalAmount, status },
+        include: workOrderInclude,
+    });
+}
+
+
 export { workOrderInclude };
