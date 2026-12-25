@@ -5,7 +5,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import { useAuth } from '../context/AuthContext';
 import { tokens } from '../theme/theme';
 
-export default function Navbar({ onToggleSidebar, pageTitle = 'SKU Lifecycle Portal' }) {
+export default function Navbar({ onToggleSidebar, pageTitle = 'SKU Media Tracker' }) {
     const { actor, logout } = useAuth();
 
     return (
