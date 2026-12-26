@@ -7,7 +7,12 @@ import {
     updateAgency,
 } from './agencies.repository.js';
 
-const VALID_SHOOT_TYPES = ['web_shoot', 'ai_shoot'];
+const VALID_SHOOT_TYPES = ['web_and_ai_shoot'];
+const SHOOT_TYPE_ALIAS_MAP = {
+    web_shoot: 'web_and_ai_shoot',
+    ai_shoot: 'web_and_ai_shoot',
+    web_and_ai_shoot: 'web_and_ai_shoot',
+};
 
 function createHttpError(statusCode, message) {
     const err = new Error(message);
@@ -31,13 +36,18 @@ function normalizeShootRates(rawShootRates) {
 
     const map = new Map();
     for (const item of rawShootRates) {
-        if (!VALID_SHOOT_TYPES.includes(item?.shootType)) continue;
+        const canonicalType = SHOOT_TYPE_ALIAS_MAP[item?.shootType];
+        if (!canonicalType || !VALID_SHOOT_TYPES.includes(canonicalType)) continue;
+
         const enabled = Boolean(item.enabled);
-        const price = enabled ? normalizePrice(item.price, `${item.shootType} price`) : null;
-        map.set(item.shootType, {
-            shootType: item.shootType,
-            enabled,
-            price,
+        const price = enabled ? normalizePrice(item.price, `${canonicalType} price`) : null;
+
+        // Agar pehle se set hai to enabled/price ko preserve ya overwrite karo
+        const prev = map.get(canonicalType);
+        map.set(canonicalType, {
+            shootType: canonicalType,
+            enabled: prev?.enabled || enabled,
+            price: enabled ? price : prev?.enabled ? prev.price : null,
         });
     }
 
