@@ -8,7 +8,7 @@ export const shootItemIdParamSchema = z.object({
     itemId: z.string().uuid('Invalid shoot work order item id'),
 });
 
-export const shootTypeEnum = z.enum(['web_shoot', 'ai_shoot']);
+export const shootTypeEnum = z.enum(['web_and_ai_shoot']);
 export const shootQaStatusEnum = z.enum(['pending', 'approved', 'rejected', 'cancelled']);
 
 export const createShootItemSchema = z.object({

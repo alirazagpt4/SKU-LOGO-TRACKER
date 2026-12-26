@@ -18,6 +18,7 @@ const workOrderInclude = {
             id: true,
             name: true,
             active: true,
+            dateLimit: true,
         },
     },
     createdBy: {
@@ -48,13 +49,13 @@ const workOrderInclude = {
                     sortOrder: true,
                 },
             },
-            agency: { select: { id: true, name: true } },
+            agency: { select: { id: true, name: true, dateLimit: true } },
         },
         orderBy: { createdAt: 'asc' },
     },
     shootItems: {
         include: {
-            agency: { select: { id: true, name: true } },
+            agency: { select: { id: true, name: true, dateLimit: true } },
         },
         orderBy: { createdAt: 'asc' },
     },
@@ -295,7 +296,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 
     if (!articles.length) return [];
 
-    const requiredShootTypes = ['web_shoot', 'ai_shoot'];
+    const requiredShootTypes = ['web_and_ai_shoot'];
     let agencyEnabledShootTypes = requiredShootTypes;
 
     if (agencyId) {
@@ -340,7 +341,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
             (it) => it.shootType,
         );
 
-        // Hide only when BOTH web_shoot and ai_shoot are approved.
+        // Hide only when merged web_and_ai_shoot is approved.
         const allCompanyShootApproved = requiredShootTypes.every(
             (shootType) => latestByType.get(shootType)?.qaStatus === 'approved',
         );
@@ -358,7 +359,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
 export function findAgencySummaryById(agencyId) {
     return prisma.agency.findUnique({
         where: { id: agencyId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, dateLimit: true },
     });
 }
 
@@ -369,6 +370,7 @@ export function findAgencyWithRatesById(agencyId) {
             id: true,
             name: true,
             active: true,
+            dateLimit: true,
             shootRates: {
                 select: {
                     id: true,
@@ -439,7 +441,7 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
             id: true,
             category: true,
             socialItems: {
-                select: { price: true, qaStatus: true, liveAt: true, postLink: true },
+                select: { qty: true, price: true, qaStatus: true, liveAt: true, postLink: true },
             },
             shootItems: {
                 select: { price: true, qaStatus: true },
@@ -452,9 +454,20 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
     const items = isShoot ? wo.shootItems : wo.socialItems;
     const activeItems = items.filter((it) => it.qaStatus !== 'cancelled');
 
+    const totalQuantity = isShoot
+        ? 0
+        : activeItems.reduce((sum, it) => {
+            const q = Number(it.qty);
+            return sum + (Number.isFinite(q) && q > 0 ? q : 1);
+        }, 0);
+
     const totalAmount = activeItems.reduce((sum, it) => {
-        const val = Number(it.price);
-        return sum + (Number.isFinite(val) ? val : 0);
+        const price = Number(it.price);
+        const safePrice = Number.isFinite(price) ? price : 0;
+        if (isShoot) return sum + safePrice;
+        const q = Number(it.qty);
+        const safeQty = Number.isFinite(q) && q > 0 ? q : 1;
+        return sum + safeQty * safePrice;
     }, 0);
 
     let status = 'pending';
@@ -473,11 +486,9 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
 
     return tx.workOrder.update({
         where: { id: workOrderId },
-        data: { totalAmount, status },
+        data: { totalQuantity, totalAmount, status },
         include: workOrderInclude,
     });
 }
-
-
 
 export { workOrderInclude };

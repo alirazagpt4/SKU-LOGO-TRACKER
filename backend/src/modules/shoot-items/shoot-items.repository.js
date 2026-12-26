@@ -12,7 +12,7 @@ const shootItemInclude = {
         },
     },
     agency: {
-        select: { id: true, name: true, active: true },
+        select: { id: true, name: true, active: true, dateLimit: true },
     },
     qaApprovedBy: {
         select: { id: true, name: true, email: true },
@@ -49,7 +49,7 @@ export function findArticleGateInfo(articleId, tx = prisma) {
 export function findAgencySummaryById(agencyId, tx = prisma) {
     return tx.agency.findUnique({
         where: { id: agencyId },
-        select: { id: true, name: true, active: true },
+        select: { id: true, name: true, active: true, dateLimit: true },
     });
 }
 

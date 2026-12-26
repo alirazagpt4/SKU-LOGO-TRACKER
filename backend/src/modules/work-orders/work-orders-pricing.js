@@ -37,3 +37,13 @@ export function resolveItemPrice({ rate, overridePrice, label, strict = false })
 
     return parsed;
 }
+
+export function calculateLineTotal({ price, qty = 1, isShoot = false }) {
+    const unitPrice = Number(price);
+    const safePrice = Number.isFinite(unitPrice) && unitPrice >= 0 ? unitPrice : 0;
+    if (isShoot) return safePrice;
+
+    const parsedQty = Number(qty);
+    const safeQty = Number.isInteger(parsedQty) && parsedQty >= 1 ? parsedQty : 1;
+    return safeQty * safePrice;
+}

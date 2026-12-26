@@ -22,8 +22,9 @@ const socialItemInclude = {
         },
     },
     agency: {
-        select: { id: true, name: true, active: true },
+        select: { id: true, name: true, active: true, dateLimit: true },
     },
+
     qaApprovedBy: {
         select: { id: true, name: true, email: true },
     },

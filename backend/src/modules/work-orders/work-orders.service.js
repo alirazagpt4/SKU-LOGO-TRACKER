@@ -32,6 +32,15 @@ function createHttpError(statusCode, code, message) {
     return err;
 }
 
+function normalizePositiveQty(value, label = 'qty') {
+    if (value === undefined || value === null || value === '') return 1;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+        throw createHttpError(400, 'VALIDATION_ERROR', `${label} must be a positive integer`);
+    }
+    return parsed;
+}
+
 async function resolveUniqueWorkOrderCode(providedCode) {
     const trimmed = typeof providedCode === 'string' ? providedCode.trim().toUpperCase() : '';
     if (trimmed) {
@@ -95,7 +104,6 @@ function buildQaAuditFields(qaStatus, actorId) {
         qaApprovedAt: null,
     };
 }
-
 
 function buildAgencyRateMaps(agency) {
     const shootRateMap = new Map(
@@ -251,6 +259,7 @@ export async function createNewWorkOrder(input, actor) {
             agencyId: resolvedAgencyId,
             size: item.size ?? null,
             color: item.color ?? null,
+            qty: normalizePositiveQty(item.qty, 'qty'),
             postLink: item.postLink ?? null,
             price: resolveItemPrice({
                 rate: contentRateMap.get(item.contentTypeId),

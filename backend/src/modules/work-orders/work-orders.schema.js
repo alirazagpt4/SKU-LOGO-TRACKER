@@ -6,8 +6,7 @@ export const workOrderCategoryEnum = z.enum([
 ]);
 
 export const shootContentTypeEnum = z.enum([
-    'web_shoot',
-    'ai_shoot',
+    'web_and_ai_shoot',
 ]);
 
 export const workOrderQaStatusEnum = z.enum([
@@ -17,10 +16,14 @@ export const workOrderQaStatusEnum = z.enum([
     'cancelled',
 ]);
 
-
 const optionalPriceSchema = z.preprocess(
     (v) => (v === '' ? null : v),
     z.coerce.number().finite().min(0).nullable().optional(),
+);
+
+const optionalQtySchema = z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? undefined : v),
+    z.coerce.number().int().min(1).optional(),
 );
 
 export const socialWorkOrderItemInputSchema = z.object({
@@ -28,6 +31,7 @@ export const socialWorkOrderItemInputSchema = z.object({
     contentTypeId: z.string().trim().min(1, 'contentTypeId is required'),
     size: z.string().trim().max(100).nullable().optional(),
     color: z.string().trim().max(100).nullable().optional(),
+    qty: optionalQtySchema,
     postLink: z.string().trim().max(500).nullable().optional(),
     price: optionalPriceSchema,
 });

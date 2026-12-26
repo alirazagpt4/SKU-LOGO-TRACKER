@@ -73,8 +73,12 @@ function buildShootQaFields(qaStatus, actorId) {
 }
 
 async function syncArticleStepOnApproval(articleId, shootType, actorId) {
-    const flag = shootType === 'web_shoot' ? 'step2WebShootReceived' : 'step3AiShootReceived';
-    await updateArticleById(articleId, { [flag]: true }, actorId);
+    const stepData =
+        shootType === 'web_and_ai_shoot'
+            ? { step2WebShootReceived: true, step3AiShootReceived: true }
+            : { step2WebShootReceived: true };
+
+    await updateArticleById(articleId, stepData, actorId);
 }
 
 export async function getShootItemsForWorkOrder(workOrderId, actor) {
@@ -109,7 +113,7 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
         throw createHttpError(
             400,
             'STEP_1_REQUIRED',
-            `Article ${article.skuCode} needs Sample Received (Step 1) done before Web Shoot / AI Shoot can be requested`,
+            `Article ${article.skuCode} needs Sample Received (Step 1) done before Web & AI Shoot can be requested`,
         );
     }
 
@@ -194,7 +198,7 @@ export async function updateShootItemById(itemId, input, actor) {
             throw createHttpError(
                 400,
                 'STEP_1_REQUIRED',
-                `Article ${article.skuCode} needs Sample Received (Step 1) done before Web Shoot / AI Shoot can be requested`,
+                `Article ${article.skuCode} needs Sample Received (Step 1) done before Web & AI Shoot can be requested`,
             );
         }
         data.articleId = input.articleId;

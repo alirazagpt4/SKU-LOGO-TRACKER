@@ -10,12 +10,18 @@ export const socialItemIdParamSchema = z.object({
 
 export const socialQaStatusEnum = z.enum(['pending', 'approved', 'rejected', 'cancelled']);
 
+const optionalQtySchema = z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? undefined : v),
+    z.coerce.number().int().min(1, 'qty must be at least 1').optional(),
+);
+
 export const createSocialItemSchema = z.object({
     articleId: z.string().uuid('articleId must be a valid UUID'),
     contentTypeId: z.string().uuid('contentTypeId must be a valid UUID'),
     agencyId: z.string().uuid('agencyId must be a valid UUID').optional(),
     size: z.string().trim().min(1, 'size is required').max(50),
     color: z.string().trim().max(50).optional().nullable(),
+    qty: optionalQtySchema,
     price: z.number().nonnegative('price must be zero or greater').optional().nullable(),
     postLink: z.string().trim().url('postLink must be a valid URL').max(1000).optional().nullable(),
     liveAt: z.string().datetime({ offset: true }).optional().nullable(),
@@ -29,6 +35,7 @@ export const updateSocialItemSchema = z
         contentTypeId: z.string().uuid('contentTypeId must be a valid UUID').optional(),
         size: z.string().trim().min(1, 'size cannot be empty').max(50).optional(),
         color: z.string().trim().max(50).optional().nullable(),
+        qty: optionalQtySchema,
         price: z.number().nonnegative('price must be zero or greater').optional().nullable(),
         qaStatus: socialQaStatusEnum.optional(),
         qaNote: z.string().trim().max(1000).optional().nullable(),

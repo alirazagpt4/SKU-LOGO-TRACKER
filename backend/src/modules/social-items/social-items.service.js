@@ -26,6 +26,15 @@ function createHttpError(statusCode, code, message) {
     return err;
 }
 
+function normalizePositiveQty(value, label = 'qty') {
+    if (value === undefined || value === null || value === '') return 1;
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+        throw createHttpError(400, 'VALIDATION_ERROR', `${label} must be a positive integer`);
+    }
+    return parsed;
+}
+
 function assertAgencyAccess(actor, agencyId) {
     if (actor?.role !== 'admin' && actor?.agencyId && actor.agencyId !== agencyId) {
         throw createHttpError(403, 'FORBIDDEN', 'Forbidden: outside your agency scope');
@@ -134,6 +143,8 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
         strict: Boolean(input.strictRates),
     });
 
+    const normalizedQty = normalizePositiveQty(input.qty, 'qty');
+
     const parsedLiveAt = input.liveAt ? new Date(input.liveAt) : null;
     const effectiveLiveAt = parsedLiveAt ?? (input.postLink ? new Date() : null);
 
@@ -165,6 +176,7 @@ export async function addSocialItemToWorkOrder(workOrderId, input, actor) {
                     agencyId: resolvedAgencyId,
                     size: input.size,
                     color: input.color ?? null,
+                    qty: normalizedQty,
                     price: resolvedPrice,
                     postLink: input.postLink ?? null,
                     liveAt: effectiveLiveAt,
@@ -247,6 +259,10 @@ export async function updateSocialItemById(itemId, input, actor) {
 
     if (input.color !== undefined) {
         data.color = input.color;
+    }
+
+    if (input.qty !== undefined) {
+        data.qty = normalizePositiveQty(input.qty, 'qty');
     }
 
     if (input.price !== undefined) {
