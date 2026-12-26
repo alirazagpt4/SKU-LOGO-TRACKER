@@ -14,7 +14,6 @@ import {
     DialogTitle,
     Divider,
     FormControl,
-    FormControlLabel,
     IconButton,
     InputAdornment,
     InputLabel,
@@ -351,7 +350,6 @@ function WorkOrderCreateFullPage({
     const isSocial = form.category === 'social_media';
     const [activeTab, setActiveTab] = useState('lines');
     const [articleFilter, setArticleFilter] = useState('');
-    const [expandedArticleIds, setExpandedArticleIds] = useState(() => new Set());
     const [notes, setNotes] = useState('');
 
     const selectedAgency = agenciesById.get(activeCreateAgencyId);
@@ -367,15 +365,40 @@ function WorkOrderCreateFullPage({
         );
     }, [eligibleArticles, articleFilter]);
 
-    const toggleExpand = (articleId) => {
-        const key = String(articleId);
-        setExpandedArticleIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(key)) next.delete(key);
-            else next.add(key);
-            return next;
-        });
-    };
+    const flatRows = useMemo(() => {
+        const rows = [];
+        for (const art of visibleArticles) {
+            const history = articleOrderHistory.get(String(art.id));
+            const lockedTypeKeys = history?.lockedTypeKeys || new Set();
+            for (const opt of typeOptions) {
+                const kStr = String(opt.key);
+                const isAssignedLocked = lockedTypeKeys.has(kStr);
+                const isRateEnabled = enabledTypeKeySet.size === 0 || enabledTypeKeySet.has(kStr);
+                const isLocked = isAssignedLocked || !isRateEnabled;
+                const latestItem = history?.latestByType?.get(kStr);
+                const isLive = Boolean(latestItem?.liveAt || latestItem?.postLink);
+                const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
+                const unitPrice =
+                    rateEntry?.enabled !== false && rateEntry?.price != null
+                        ? Number(rateEntry.price)
+                        : null;
+
+                rows.push({
+                    rowKey: `${art.id}::${opt.key}`,
+                    article: art,
+                    opt,
+                    kStr,
+                    isAssignedLocked,
+                    isRateEnabled,
+                    isLocked,
+                    latestItem,
+                    isLive,
+                    unitPrice,
+                });
+            }
+        }
+        return rows;
+    }, [visibleArticles, typeOptions, articleOrderHistory, enabledTypeKeySet, form.category, createRateMaps]);
 
     const draftSummary = useMemo(() => {
         let itemCount = 0;
@@ -554,7 +577,7 @@ function WorkOrderCreateFullPage({
                                     </Typography>
                                 </Box>
                                 <Box sx={{ display: 'grid', gridTemplateColumns: '140px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Reference</Typography>
+                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>WO NO:</Typography>
                                     <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
                                         {previewWorkOrderCode}
                                     </Typography>
@@ -646,206 +669,110 @@ function WorkOrderCreateFullPage({
                         <Box sx={{ px: 3, py: 4 }}>
                             <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft }}>Loading eligible articles...</Typography>
                         </Box>
-                    ) : visibleArticles.length === 0 ? (
+                    ) : flatRows.length === 0 ? (
                         <Box sx={{ px: 3, py: 4 }}>
                             <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft }}>No eligible articles available.</Typography>
                         </Box>
                     ) : (
                         <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                            <Table size="small" sx={{ minWidth: 820 }}>
+                            <Table size="small" sx={{ minWidth: isSocial ? 920 : 800 }}>
                                 <TableHead>
                                     <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                        <TableCell sx={{ width: 48 }} />
+                                        <TableCell padding="checkbox" sx={{ width: 44 }} />
                                         <TableCell sx={{ fontWeight: 600, fontSize: 12.5 }}>Article</TableCell>
-                                        <TableCell sx={{ fontWeight: 600, fontSize: 12.5 }}>Remaining / Status</TableCell>
-                                        <TableCell align="right" sx={{ width: 140, fontWeight: 600, fontSize: 12.5 }}>Amount</TableCell>
-                                        <TableCell align="right" sx={{ width: 110, fontWeight: 600, fontSize: 12.5 }}>Lines</TableCell>
+                                        {isSocial && (
+                                            <TableCell sx={{ width: 92, fontWeight: 600, fontSize: 12.5 }}>Qty</TableCell>
+                                        )}
+                                        <TableCell sx={{ width: 170, fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
+                                        <TableCell sx={{ width: 115, fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
+                                        <TableCell sx={{ width: 125, fontWeight: 600, fontSize: 12.5 }}>Color</TableCell>
+                                        <TableCell align="right" sx={{ width: 150, fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
+                                        <TableCell sx={{ width: 145, fontWeight: 600, fontSize: 12.5 }}>Status</TableCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
-                                    {visibleArticles.map((art) => {
+                                    {flatRows.map((r) => {
+                                        const art = r.article;
+                                        const opt = r.opt;
                                         const rowState = itemSelections[art.id] ?? EMPTY_ARTICLE_ROW;
-                                        const history = articleOrderHistory.get(String(art.id));
-                                        const lockedTypeKeys = history?.lockedTypeKeys || new Set();
-                                        const isExpanded = expandedArticleIds.has(String(art.id));
-
-                                        const lockedCount = typeOptions.filter((o) => lockedTypeKeys.has(String(o.key))).length;
-                                        const remainingTypes = typeOptions.filter((o) => !lockedTypeKeys.has(String(o.key)));
-
-                                        let articleAmount = 0;
-                                        let selectedCount = 0;
-                                        for (const opt of typeOptions) {
-                                            const kStr = String(opt.key);
-                                            if (lockedTypeKeys.has(kStr)) continue;
-                                            const tRow = rowState.types?.[opt.key] ?? EMPTY_TYPE_ROW;
-                                            if (rowState.checked && tRow.checked) {
-                                                selectedCount += 1;
-                                                const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
-                                                const unitPrice =
-                                                    rateEntry?.enabled !== false && rateEntry?.price != null
-                                                        ? Number(rateEntry.price)
-                                                        : Number(tRow.price) || 0;
-                                                const qty = isSocial ? normalizeQty(tRow.qty) : 1;
-                                                articleAmount += unitPrice * qty;
-                                            }
-                                        }
+                                        const tRow = rowState.types?.[opt.key] ?? EMPTY_TYPE_ROW;
+                                        const checked = r.isAssignedLocked ? true : Boolean(rowState.checked && tRow.checked);
+                                        const qty = isSocial ? normalizeQty(tRow.qty) : 1;
+                                        const unitPrice = r.unitPrice ?? (Number(tRow.price) || 0);
+                                        const lineTotal = unitPrice * qty;
 
                                         return (
-                                            <Fragment key={art.id}>
-                                                <TableRow
-                                                    hover
-                                                    onClick={() => toggleExpand(art.id)}
-                                                    sx={{ cursor: 'pointer', bgcolor: isExpanded ? tokens.bg : 'transparent' }}
-                                                >
-                                                    <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
-                                                        <Checkbox
+                                            <TableRow
+                                                key={r.rowKey}
+                                                hover={!r.isLocked}
+                                                sx={{
+                                                    opacity: r.isLocked ? 0.65 : 1,
+                                                    bgcolor: checked && !r.isAssignedLocked ? tokens.bg : 'transparent',
+                                                }}
+                                            >
+                                                <TableCell padding="checkbox">
+                                                    <Checkbox
+                                                        size="small"
+                                                        disabled={r.isLocked}
+                                                        checked={checked}
+                                                        onChange={() => toggleItemType(art.id, opt.key)}
+                                                    />
+                                                </TableCell>
+                                                <TableCell sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
+                                                    {art.skuCode}
+                                                    {art.name ? ` — ${art.name}` : ''}
+                                                </TableCell>
+                                                {isSocial && (
+                                                    <TableCell>
+                                                        <TextField
                                                             size="small"
-                                                            checked={Boolean(rowState.checked)}
-                                                            disabled={remainingTypes.length === 0}
-                                                            onChange={() => {
-                                                                toggleArticleSelection(art.id);
-                                                                if (!rowState.checked) {
-                                                                    setExpandedArticleIds((prev) => new Set(prev).add(String(art.id)));
-                                                                }
-                                                            }}
+                                                            type="number"
+                                                            inputProps={{ min: 1, step: 1 }}
+                                                            disabled={r.isLocked}
+                                                            value={tRow.qty ?? '1'}
+                                                            onChange={(e) => updateItemTypeField(art.id, opt.key, 'qty', e.target.value)}
+                                                            sx={{ width: 76, bgcolor: tokens.paper }}
                                                         />
                                                     </TableCell>
-                                                    <TableCell sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>
-                                                        {art.skuCode}
-                                                        {art.name ? ` — ${art.name}` : ''}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                                                            {remainingTypes.map((opt) => (
-                                                                <Chip
-                                                                    key={opt.key}
-                                                                    size="small"
-                                                                    variant="outlined"
-                                                                    label={opt.label}
-                                                                    sx={{ height: 22, fontSize: 11 }}
-                                                                />
-                                                            ))}
-                                                            {lockedCount > 0 && (
-                                                                <Chip
-                                                                    size="small"
-                                                                    label={`${lockedCount}/${typeOptions.length} done/locked`}
-                                                                    sx={{ height: 22, fontSize: 11, bgcolor: tokens.surfaceMuted, color: tokens.inkSoft }}
-                                                                />
-                                                            )}
-                                                        </Stack>
-                                                    </TableCell>
-                                                    <TableCell align="right" sx={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                                                        {formatMoney(articleAmount)}
-                                                    </TableCell>
-                                                    <TableCell align="right">
-                                                        <Button
-                                                            size="small"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                toggleExpand(art.id);
-                                                            }}
-                                                            sx={{ textTransform: 'none', fontSize: 12, color: tokens.accent }}
-                                                        >
-                                                            {isExpanded ? 'Hide' : `Configure (${selectedCount})`}
-                                                        </Button>
-                                                    </TableCell>
-                                                </TableRow>
-
-                                                {isExpanded && (
-                                                    <TableRow>
-                                                        <TableCell colSpan={5} sx={{ bgcolor: tokens.bg, px: 3, py: 2, borderBottom: `1px solid ${tokens.line}` }}>
-                                                            <Stack spacing={1.25}>
-                                                                {typeOptions.map((opt) => {
-                                                                    const kStr = String(opt.key);
-                                                                    const isAssignedLocked = lockedTypeKeys.has(kStr);
-                                                                    const isRateEnabled = enabledTypeKeySet.size === 0 || enabledTypeKeySet.has(kStr);
-                                                                    const isLocked = isAssignedLocked || !isRateEnabled;
-                                                                    const latestItem = history?.latestByType?.get(kStr);
-                                                                    const isLive = Boolean(latestItem?.liveAt || latestItem?.postLink);
-                                                                    const tRow = rowState.types?.[opt.key] ?? EMPTY_TYPE_ROW;
-                                                                    const checked = isAssignedLocked ? true : Boolean(tRow.checked);
-                                                                    const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
-                                                                    const unitPrice =
-                                                                        rateEntry?.enabled !== false && rateEntry?.price != null
-                                                                            ? Number(rateEntry.price)
-                                                                            : Number(tRow.price) || 0;
-                                                                    const qty = isSocial ? normalizeQty(tRow.qty) : 1;
-                                                                    const lineTotal = unitPrice * qty;
-
-                                                                    return (
-                                                                        <Box
-                                                                            key={opt.key}
-                                                                            sx={{
-                                                                                display: 'grid',
-                                                                                gridTemplateColumns: isSocial
-                                                                                    ? { xs: '1fr', md: '180px 110px 120px 85px 120px 1fr' }
-                                                                                    : { xs: '1fr', md: '180px 120px 130px 120px 1fr' },
-                                                                                gap: 1.5,
-                                                                                alignItems: 'center',
-                                                                                opacity: isLocked ? 0.65 : 1,
-                                                                            }}
-                                                                        >
-                                                                            <FormControlLabel
-                                                                                sx={{ m: 0 }}
-                                                                                control={
-                                                                                    <Checkbox
-                                                                                        size="small"
-                                                                                        disabled={isLocked}
-                                                                                        checked={checked}
-                                                                                        onChange={() => {
-                                                                                            if (!rowState.checked) toggleArticleSelection(art.id);
-                                                                                            toggleItemType(art.id, opt.key);
-                                                                                        }}
-                                                                                    />
-                                                                                }
-                                                                                label={<Typography sx={{ fontSize: 13, fontWeight: 500 }}>{opt.label}</Typography>}
-                                                                            />
-                                                                            <TextField
-                                                                                size="small"
-                                                                                placeholder="Size *"
-                                                                                disabled={isLocked || !checked}
-                                                                                value={tRow.size}
-                                                                                onChange={(e) => updateItemTypeField(art.id, opt.key, 'size', e.target.value)}
-                                                                                sx={{ bgcolor: tokens.paper }}
-                                                                            />
-                                                                            <TextField
-                                                                                size="small"
-                                                                                placeholder="Color"
-                                                                                disabled={isLocked || !checked}
-                                                                                value={tRow.color}
-                                                                                onChange={(e) => updateItemTypeField(art.id, opt.key, 'color', e.target.value)}
-                                                                                sx={{ bgcolor: tokens.paper }}
-                                                                            />
-                                                                            {isSocial && (
-                                                                                <TextField
-                                                                                    size="small"
-                                                                                    type="number"
-                                                                                    label="Qty"
-                                                                                    inputProps={{ min: 1, step: 1 }}
-                                                                                    disabled={isLocked || !checked}
-                                                                                    value={tRow.qty ?? '1'}
-                                                                                    onChange={(e) => updateItemTypeField(art.id, opt.key, 'qty', e.target.value)}
-                                                                                    sx={{ bgcolor: tokens.paper }}
-                                                                                />
-                                                                            )}
-                                                                            <Typography sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
-                                                                                {isSocial ? `${formatMoney(lineTotal)} (${qty}×)` : formatMoney(unitPrice)}
-                                                                            </Typography>
-                                                                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
-                                                                                {isAssignedLocked
-                                                                                    ? `${isLive ? 'Live' : QA_STYLE[latestItem?.qaStatus]?.label || latestItem?.qaStatus || 'Assigned'} · Locked`
-                                                                                    : !isRateEnabled
-                                                                                        ? 'Not in agency rate card'
-                                                                                        : 'Ready'}
-                                                                            </Typography>
-                                                                        </Box>
-                                                                    );
-                                                                })}
-                                                            </Stack>
-                                                        </TableCell>
-                                                    </TableRow>
                                                 )}
-                                            </Fragment>
+                                                <TableCell sx={{ fontSize: 13, fontWeight: 500, color: tokens.ink }}>
+                                                    {opt.label}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <TextField
+                                                        size="small"
+                                                        placeholder="Size *"
+                                                        disabled={r.isLocked}
+                                                        value={tRow.size}
+                                                        onChange={(e) => updateItemTypeField(art.id, opt.key, 'size', e.target.value)}
+                                                        sx={{ width: 100, bgcolor: tokens.paper }}
+                                                    />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <TextField
+                                                        size="small"
+                                                        placeholder="Color"
+                                                        disabled={r.isLocked}
+                                                        value={tRow.color}
+                                                        onChange={(e) => updateItemTypeField(art.id, opt.key, 'color', e.target.value)}
+                                                        sx={{ width: 110, bgcolor: tokens.paper }}
+                                                    />
+                                                </TableCell>
+                                                <TableCell align="right" sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                                                    {r.unitPrice == null
+                                                        ? '—'
+                                                        : isSocial
+                                                            ? `${formatMoney(lineTotal)} (${qty}×)`
+                                                            : formatMoney(unitPrice)}
+                                                </TableCell>
+                                                <TableCell sx={{ fontSize: 12, color: tokens.inkSoft, whiteSpace: 'nowrap' }}>
+                                                    {r.isAssignedLocked
+                                                        ? `${r.isLive ? 'Live' : QA_STYLE[r.latestItem?.qaStatus]?.label || r.latestItem?.qaStatus || 'Assigned'} · Locked`
+                                                        : !r.isRateEnabled
+                                                            ? 'Not in rate card'
+                                                            : 'Ready'}
+                                                </TableCell>
+                                            </TableRow>
                                         );
                                     })}
                                 </TableBody>
@@ -875,14 +802,14 @@ function WorkOrderCreateFullPage({
                         />
 
                         <Stack spacing={1}>
-                            <Stack direction="row" justifyContent="space-between">
+                            <Stack direction="row" justifyContent="space-between" alignItems="center" gap={2}>
                                 <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>Selected Lines</Typography>
                                 <Typography sx={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                                     {draftSummary.itemCount}
                                 </Typography>
                             </Stack>
                             {isSocial && (
-                                <Stack direction="row" justifyContent="space-between">
+                                <Stack direction="row" justifyContent="space-between" alignItems="center" gap={2}>
                                     <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>Total Qty</Typography>
                                     <Typography sx={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                                         {draftSummary.totalQty}
@@ -890,7 +817,7 @@ function WorkOrderCreateFullPage({
                                 </Stack>
                             )}
                             <Divider sx={{ borderColor: tokens.line }} />
-                            <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                            <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={2}>
                                 <Typography sx={{ fontSize: 15, fontWeight: 700, color: tokens.ink }}>Total:</Typography>
                                 <Typography sx={{ fontSize: 17, fontWeight: 700, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
                                     {formatMoney(draftSummary.total)}
@@ -949,7 +876,7 @@ function WorkOrderDetailFullPage({
     const approvedItemCount = allItems.filter((it) => it.qaStatus === 'approved').length;
 
     return (
-        <Box sx={{ width: '100%', fontFamily: SANS_FONT }}>
+        <Box sx={{ width: '100%', maxWidth: '100%', minWidth: 0, fontFamily: SANS_FONT }}>
             <Paper
                 elevation={0}
                 sx={{
@@ -957,11 +884,12 @@ function WorkOrderDetailFullPage({
                     border: `1px solid ${tokens.line}`,
                     bgcolor: tokens.paper,
                     overflow: 'hidden',
+                    maxWidth: '100%',
                 }}
             >
                 <Box
                     sx={{
-                        px: 3,
+                        px: { xs: 2, md: 3 },
                         py: 1.5,
                         borderBottom: `1px solid ${tokens.line}`,
                         bgcolor: tokens.bg,
@@ -997,7 +925,7 @@ function WorkOrderDetailFullPage({
                     <Chip size="small" label={categoryLabel} variant="outlined" sx={{ fontWeight: 500 }} />
                 </Box>
 
-                <Box sx={{ px: 3, pt: 3, pb: 2.5 }}>
+                <Box sx={{ px: { xs: 2, md: 3 }, pt: 3, pb: 2.5 }}>
                     <Typography
                         sx={{
                             fontFamily: SANS_FONT,
@@ -1056,7 +984,7 @@ function WorkOrderDetailFullPage({
 
                 <Box
                     sx={{
-                        px: 3,
+                        px: { xs: 2, md: 3 },
                         borderTop: `1px solid ${tokens.line}`,
                         borderBottom: `1px solid ${tokens.line}`,
                         bgcolor: tokens.bg,
@@ -1090,7 +1018,7 @@ function WorkOrderDetailFullPage({
                 </Box>
 
                 {activeTab === 'summary' ? (
-                    <Box sx={{ px: 3, py: 3 }}>
+                    <Box sx={{ px: { xs: 2, md: 3 }, py: 3 }}>
                         <Stack spacing={1.25} sx={{ maxWidth: 480 }}>
                             <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>
                                 Work Order Metrics
@@ -1105,12 +1033,12 @@ function WorkOrderDetailFullPage({
                         </Stack>
                     </Box>
                 ) : (
-                    <Box sx={{ p: 3 }}>
+                    <Box sx={{ p: { xs: 2, md: 3 }, overflowX: 'hidden' }}>
                         <Box
                             sx={{
                                 display: 'grid',
-                                gridTemplateColumns: groupedItems.length === 1 ? '1fr' : { xs: '1fr', lg: '1fr 1fr' },
-                                gap: 2.25,
+                                gridTemplateColumns: groupedItems.length === 1 ? '1fr' : { xs: '1fr', xl: '1fr 1fr' },
+                                gap: 2,
                                 alignItems: 'stretch',
                             }}
                         >
@@ -1130,13 +1058,15 @@ function WorkOrderDetailFullPage({
                                         key={group.key}
                                         elevation={0}
                                         sx={{
-                                            p: 2.25,
+                                            p: 2,
                                             borderRadius: '8px',
                                             border: `1px solid ${tokens.line}`,
                                             bgcolor: tokens.bg,
                                             display: 'flex',
                                             flexDirection: 'column',
-                                            gap: 1.4,
+                                            gap: 1.25,
+                                            minWidth: 0,
+                                            overflow: 'hidden',
                                         }}
                                     >
                                         <Typography sx={{ fontFamily: SANS_FONT, fontSize: 14, fontWeight: 600, color: tokens.ink, lineHeight: 1.35 }}>
@@ -1144,7 +1074,7 @@ function WorkOrderDetailFullPage({
                                             {group.name ? ` — ${group.name}` : ''}
                                         </Typography>
 
-                                        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                                        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', maxWidth: '100%' }}>
                                             {group.items.map((item) => {
                                                 const isLive = Boolean(item.liveAt || item.postLink);
                                                 const statusKey = item.qaStatus || 'pending';
@@ -1168,26 +1098,31 @@ function WorkOrderDetailFullPage({
                                                             bgcolor: statusKey === 'rejected' ? tokens.coralTint : tokens.paper,
                                                             color: statusKey === 'rejected' ? tokens.coralText : tokens.ink,
                                                             border: `1px solid ${tokens.line}`,
-                                                            fontSize: 12,
-                                                            height: 26,
+                                                            fontSize: 11.5,
+                                                            height: 24,
+                                                            maxWidth: '100%',
+                                                            '& .MuiChip-label': {
+                                                                overflow: 'hidden',
+                                                                textOverflow: 'ellipsis',
+                                                            },
                                                         }}
                                                     />
                                                 );
                                             })}
-                                        </Stack>
+                                        </Box>
 
-                                        <Stack direction="row" spacing={3.5} flexWrap="wrap">
-                                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                        <Stack direction="row" spacing={2.5} flexWrap="wrap" useFlexGap>
+                                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
                                                 Request date: <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>{formatDateTime(group.requestedAt)}</Box>
                                             </Typography>
-                                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
                                                 Completed date: <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>{latestCompleted ? formatDateTime(latestCompleted) : 'Pending'}</Box>
                                             </Typography>
                                         </Stack>
 
                                         <Divider sx={{ borderColor: tokens.line }} />
 
-                                        <Stack spacing={1.5}>
+                                        <Stack spacing={1}>
                                             {group.items.map((item) => {
                                                 const isApproved = item.qaStatus === 'approved';
                                                 const isCancelled = item.qaStatus === 'cancelled';
@@ -1228,48 +1163,70 @@ function WorkOrderDetailFullPage({
                                                 const isExpanded = Boolean(expandedHistoryByItemId[item.id]);
 
                                                 return (
-                                                    <Box key={item.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                                                    <Box key={item.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
                                                         <Box
                                                             sx={{
-                                                                display: 'grid',
-                                                                gridTemplateColumns: { xs: '1fr', md: 'minmax(130px, 1fr) auto' },
+                                                                display: 'flex',
                                                                 alignItems: 'center',
-                                                                columnGap: 2.5,
-                                                                rowGap: 1,
-                                                                py: 0.25,
+                                                                justifyContent: 'space-between',
+                                                                flexWrap: 'wrap',
+                                                                gap: 1,
+                                                                px: 1,
+                                                                py: 0.45,
+                                                                borderRadius: '6px',
+                                                                bgcolor: tokens.paper,
+                                                                border: `1px solid ${tokens.line}`,
+                                                                minWidth: 0,
                                                             }}
                                                         >
-                                                            <Typography noWrap sx={{ fontFamily: SANS_FONT, fontSize: 13, fontWeight: 500, color: tokens.ink, minWidth: 0 }}>
+                                                            <Typography
+                                                                noWrap
+                                                                sx={{
+                                                                    fontFamily: SANS_FONT,
+                                                                    fontSize: 13,
+                                                                    fontWeight: 500,
+                                                                    color: tokens.ink,
+                                                                    minWidth: 0,
+                                                                    flex: '1 1 110px',
+                                                                }}
+                                                            >
                                                                 {getItemTypeLabel(item, wo?.category, contentTypesById)}
                                                                 {item.qaStatus === 'rejected' && item.qaNote && (
-                                                                    <Box component="span" sx={{ fontWeight: 400, color: tokens.coralText, ml: 1 }}>
+                                                                    <Box component="span" sx={{ fontWeight: 400, color: tokens.coralText, ml: 0.75 }}>
                                                                         “{item.qaNote}”
                                                                     </Box>
                                                                 )}
                                                             </Typography>
 
                                                             {isRejecting ? (
-                                                                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                                                                    <TextField size="small" label="Reason for rejection" required value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} sx={{ width: 210, bgcolor: tokens.paper }} />
-                                                                    <Button size="small" variant="contained" color="error" disabled={!rejectReason.trim() || isBusy} onClick={() => confirmRejectItem(item.id)} sx={{ textTransform: 'none' }}>
+                                                                <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                                                                    <TextField
+                                                                        size="small"
+                                                                        label="Reason for rejection"
+                                                                        required
+                                                                        value={rejectReason}
+                                                                        onChange={(e) => setRejectReason(e.target.value)}
+                                                                        sx={{ width: 175, bgcolor: tokens.paper }}
+                                                                    />
+                                                                    <Button size="small" variant="contained" color="error" disabled={!rejectReason.trim() || isBusy} onClick={() => confirmRejectItem(item.id)} sx={{ textTransform: 'none', minWidth: 'auto', px: 1.1 }}>
                                                                         Confirm
                                                                     </Button>
-                                                                    <Button size="small" onClick={cancelRejectItem} sx={{ textTransform: 'none' }}>Cancel</Button>
+                                                                    <Button size="small" onClick={cancelRejectItem} sx={{ textTransform: 'none', minWidth: 'auto', px: 0.9 }}>Cancel</Button>
                                                                 </Stack>
                                                             ) : (
-                                                                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" justifyContent={{ xs: 'flex-start', md: 'flex-end' }}>
+                                                                <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ flexShrink: 0 }}>
                                                                     {item.qaStatus === 'pending' && (
                                                                         <>
-                                                                            <Button size="small" variant="outlined" disabled={isBusy} onClick={() => onApprove(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 12, borderColor: tokens.line, color: tokens.ink, bgcolor: tokens.paper, textTransform: 'none', px: 1.5 }}>
+                                                                            <Button size="small" variant="outlined" disabled={isBusy} onClick={() => onApprove(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 11.5, borderColor: tokens.line, color: tokens.ink, bgcolor: tokens.bg, textTransform: 'none', minWidth: 'auto', px: 1.1, py: 0.35 }}>
                                                                                 Approve
                                                                             </Button>
-                                                                            <Button size="small" disabled={isBusy} onClick={() => startRejectItem(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.coralText, textTransform: 'none', px: 1 }}>
+                                                                            <Button size="small" disabled={isBusy} onClick={() => startRejectItem(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 11.5, color: tokens.coralText, textTransform: 'none', minWidth: 'auto', px: 0.85, py: 0.35 }}>
                                                                                 Reject
                                                                             </Button>
                                                                         </>
                                                                     )}
                                                                     {item.qaStatus !== 'pending' && !isCancelled && !isLive && (
-                                                                        <Button size="small" disabled={isBusy} onClick={() => onSendBack(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 12, textTransform: 'none', px: 1 }}>
+                                                                        <Button size="small" disabled={isBusy} onClick={() => onSendBack(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 11.5, textTransform: 'none', minWidth: 'auto', px: 0.85, py: 0.35 }}>
                                                                             Send back
                                                                         </Button>
                                                                     )}
@@ -1278,7 +1235,7 @@ function WorkOrderDetailFullPage({
                                                                             size="small"
                                                                             disabled={isBusy}
                                                                             onClick={() => onCancelItem(item.id)}
-                                                                            sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.inkSoft, textTransform: 'none', px: 1 }}
+                                                                            sx={{ fontFamily: SANS_FONT, fontSize: 11.5, color: tokens.inkSoft, textTransform: 'none', minWidth: 'auto', px: 0.85, py: 0.35 }}
                                                                         >
                                                                             {isBusy ? 'Cancelling...' : 'Cancel item'}
                                                                         </Button>
@@ -1286,7 +1243,7 @@ function WorkOrderDetailFullPage({
 
                                                                     {isViewingSocial && isApproved && !isCancelled && (
                                                                         item.postLink ? (
-                                                                            <Link href={item.postLink} target="_blank" rel="noopener noreferrer" sx={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 0.4 }}>
+                                                                            <Link href={item.postLink} target="_blank" rel="noopener noreferrer" sx={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 0.35, px: 0.5 }}>
                                                                                 View live post <OpenInNewIcon fontSize="inherit" />
                                                                             </Link>
                                                                         ) : (
@@ -1296,16 +1253,16 @@ function WorkOrderDetailFullPage({
                                                                                     placeholder="Paste post link"
                                                                                     value={liveLinkDrafts[item.id] || ''}
                                                                                     onChange={(e) => setLiveLinkDrafts((p) => ({ ...p, [item.id]: e.target.value }))}
-                                                                                    sx={{ width: 170, bgcolor: tokens.paper }}
+                                                                                    sx={{ width: 135, bgcolor: tokens.paper }}
                                                                                 />
-                                                                                <Button size="small" variant="outlined" disabled={isBusy} onClick={() => onMarkLive(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 12, borderColor: tokens.line, color: tokens.ink, bgcolor: tokens.paper, textTransform: 'none', px: 1.5 }}>
+                                                                                <Button size="small" variant="outlined" disabled={isBusy} onClick={() => onMarkLive(item.id)} sx={{ fontFamily: SANS_FONT, fontSize: 11.5, borderColor: tokens.line, color: tokens.ink, bgcolor: tokens.bg, textTransform: 'none', minWidth: 'auto', px: 1, py: 0.35 }}>
                                                                                     Mark live
                                                                                 </Button>
                                                                             </>
                                                                         )
                                                                     )}
                                                                     {!isApproved && !isCancelled && !isLive && (
-                                                                        <Button size="small" disabled={isBusy} onClick={() => startEditItem(item)} sx={{ fontFamily: SANS_FONT, fontSize: 12, color: tokens.ink, textTransform: 'none', px: 1 }}>
+                                                                        <Button size="small" disabled={isBusy} onClick={() => startEditItem(item)} sx={{ fontFamily: SANS_FONT, fontSize: 11.5, color: tokens.ink, textTransform: 'none', minWidth: 'auto', px: 0.85, py: 0.35 }}>
                                                                             Edit
                                                                         </Button>
                                                                     )}
@@ -1369,7 +1326,7 @@ function WorkOrderDetailFullPage({
 
                 <Box
                     sx={{
-                        px: 3,
+                        px: { xs: 2, md: 3 },
                         py: 2.25,
                         borderTop: `1px solid ${tokens.line}`,
                         bgcolor: tokens.bg,
@@ -1390,14 +1347,14 @@ function WorkOrderDetailFullPage({
                     />
 
                     <Stack spacing={1}>
-                        <Stack direction="row" justifyContent="space-between">
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={2}>
                             <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>Active Items</Typography>
                             <Typography sx={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                                 {activeItemCount}
                             </Typography>
                         </Stack>
                         {isViewingSocial && (
-                            <Stack direction="row" justifyContent="space-between">
+                            <Stack direction="row" justifyContent="space-between" alignItems="center" gap={2}>
                                 <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>Total Qty</Typography>
                                 <Typography sx={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                                     {totalQty}
@@ -1405,7 +1362,7 @@ function WorkOrderDetailFullPage({
                             </Stack>
                         )}
                         <Divider sx={{ borderColor: tokens.line }} />
-                        <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                        <Stack direction="row" justifyContent="space-between" alignItems="baseline" gap={2}>
                             <Typography sx={{ fontSize: 15, fontWeight: 700, color: tokens.ink }}>Total:</Typography>
                             <Typography sx={{ fontSize: 17, fontWeight: 700, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
                                 {formatMoney(totalAmount)}
@@ -1417,6 +1374,7 @@ function WorkOrderDetailFullPage({
         </Box>
     );
 }
+
 
 export default function WorkOrdersPage() {
     const { isAgencyScoped, agencyId, user } = useAuth();
@@ -1676,13 +1634,15 @@ export default function WorkOrdersPage() {
             const art = prev[articleId] ?? EMPTY_ARTICLE_ROW;
             const cur = art.types[typeKey] ?? EMPTY_TYPE_ROW;
             if (cur.checked) {
-                return { ...prev, [articleId]: { ...art, types: { ...art.types, [typeKey]: EMPTY_TYPE_ROW } } };
+                const nextTypes = { ...art.types, [typeKey]: EMPTY_TYPE_ROW };
+                const anyChecked = Object.values(nextTypes).some((t) => t?.checked);
+                return { ...prev, [articleId]: { checked: anyChecked, types: nextTypes } };
             }
             const rate = lookupRateEntry(form.category, typeKey, createRateMaps);
             return {
                 ...prev,
                 [articleId]: {
-                    ...art,
+                    checked: true,
                     types: {
                         ...art.types,
                         [typeKey]: {
@@ -1700,10 +1660,32 @@ export default function WorkOrdersPage() {
 
     const updateItemTypeField = (articleId, typeKey, field, value) => {
         if (field === 'price') return;
+        if (selectedAgency && enabledTypeKeySet.size > 0 && !enabledTypeKeySet.has(String(typeKey))) return;
+        const lockedTypeKeys = articleOrderHistory.get(String(articleId))?.lockedTypeKeys;
+        if (lockedTypeKeys?.has(String(typeKey))) return;
+
+        setCreateFormError('');
         setItemSelections((prev) => {
             const art = prev[articleId] ?? EMPTY_ARTICLE_ROW;
             const cur = art.types[typeKey] ?? EMPTY_TYPE_ROW;
-            return { ...prev, [articleId]: { ...art, types: { ...art.types, [typeKey]: { ...cur, [field]: value } } } };
+            const rate = lookupRateEntry(form.category, typeKey, createRateMaps);
+            return {
+                ...prev,
+                [articleId]: {
+                    checked: true,
+                    types: {
+                        ...art.types,
+                        [typeKey]: {
+                            ...cur,
+                            checked: true,
+                            qty: cur.qty || '1',
+                            price: rate?.enabled !== false && rate?.price != null ? String(rate.price) : cur.price || '',
+                            priceSource: 'rate_card',
+                            [field]: value,
+                        },
+                    },
+                },
+            };
         });
     };
 
@@ -2220,6 +2202,10 @@ export default function WorkOrdersPage() {
                                 <TableCell align="center" sx={{ width: '13%', px: 1.5, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Type</TableCell>
                                 <TableCell align="left" sx={{ width: '18%', px: 1.5, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Agency</TableCell>
                                 <TableCell align="center" sx={{ width: '10%', px: 1.25, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Articles #</TableCell>
+                                <TableCell align="center" sx={{ width: '9%', px: 1.25, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>
+                                    Total Qty
+                                </TableCell>
+
                                 <TableCell align="right" sx={{ width: '13%', px: 1.5, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Total Amount</TableCell>
                                 <TableCell align="center" sx={{ width: '11%', px: 1.25, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Status</TableCell>
                                 <TableCell align="center" sx={{ width: '8%', px: 1.25, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}` }}>Action</TableCell>
@@ -2235,6 +2221,8 @@ export default function WorkOrdersPage() {
                                     const derivedStatus = getDerivedWorkOrderStatus(row);
                                     const statusMeta = WO_STATUS_META[derivedStatus] || WO_STATUS_META.pending;
                                     const totalAmount = getWorkOrderTotalAmount(row);
+                                    const totalQty = row.category === 'web_shoot' ? '—' : getWorkOrderTotalQty(row);
+
 
                                     return (
                                         <TableRow key={row.id} hover sx={{ '& td': { borderBottom: `1px solid ${tokens.line}`, verticalAlign: 'middle', py: 1.4 } }}>
@@ -2253,6 +2241,10 @@ export default function WorkOrdersPage() {
                                             <TableCell align="center" sx={{ px: 1.25, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography sx={{ ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' }}>{getArticleCount(row)}</Typography>
                                             </TableCell>
+                                            <TableCell align="center" sx={{ px: 1.25, borderRight: `1px solid ${tokens.line}` }}>
+                                                <Typography sx={{ ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' }}>{totalQty}</Typography>
+                                            </TableCell>
+
                                             <TableCell align="right" sx={{ px: 1.5, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography noWrap sx={{ ...CELL_TEXT_SX, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                                                     {formatMoney(totalAmount)}
