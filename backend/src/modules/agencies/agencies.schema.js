@@ -1,7 +1,19 @@
 import { z } from 'zod';
 
+const SHOOT_CONTENT_TYPES = ['web_and_ai_shoot'];
+
+const shootTypeSchema = z.preprocess(
+    (val) => {
+        if (val === 'web_shoot' || val === 'ai_shoot') {
+            return 'web_and_ai_shoot';
+        }
+        return val;
+    },
+    z.enum(SHOOT_CONTENT_TYPES),
+);
+
 const shootRateInputSchema = z.object({
-    shootType: z.enum(['web_shoot', 'ai_shoot']),
+    shootType: shootTypeSchema,
     enabled: z.boolean().optional().default(false),
     price: z.union([z.number().min(0), z.string(), z.null()]).optional(),
 });

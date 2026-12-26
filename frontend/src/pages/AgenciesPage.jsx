@@ -47,9 +47,9 @@ const INITIAL_FILTERS = {
 };
 
 const SHOOT_OPTIONS = [
-    { shootType: 'web_shoot', label: 'Web Shoot' },
-    { shootType: 'ai_shoot', label: 'AI Shoot' },
+    { shootType: 'web_and_ai_shoot', label: 'Web & AI Shoot' },
 ];
+
 
 function formatAmount(val) {
     if (val === null || val === undefined || val === '') return '—';
@@ -90,7 +90,10 @@ function normalizeWorkOrder(wo) {
     const category = wo?.category || 'social_media';
     const shootItems = Array.isArray(wo?.shootItems) ? wo.shootItems : [];
     const socialItems = Array.isArray(wo?.socialItems) ? wo.socialItems : [];
-    const items = category === 'web_shoot' ? shootItems : socialItems;
+    const items =
+        category === 'web_and_ai_shoot' || category === 'web_shoot'
+            ? shootItems
+            : socialItems;
 
     const articleIds = new Set(
         [wo?.articleId, wo?.article?.id, ...items.map((it) => it?.articleId)].filter(Boolean),
@@ -607,7 +610,8 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                 <Chip
                                     key={r.id || r.shootType}
                                     size="small"
-                                    label={`${r.shootType === 'web_shoot' ? 'Web Shoot' : 'AI Shoot'}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
+                                    label={`${r.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : r.shootType}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
+
                                     sx={{ fontSize: 11.5, bgcolor: tokens.surfaceMuted }}
                                 />
                             ))}
@@ -675,7 +679,8 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                     const combinedItems = [
                                         ...wo.shootItems.map((it) => ({
                                             ...it,
-                                            kindLabel: it.shootType === 'web_shoot' ? 'Web Shoot' : 'AI Shoot',
+                                            kindLabel: it.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : it.shootType || 'Shoot',
+
                                         })),
                                         ...wo.socialItems.map((it) => ({
                                             ...it,

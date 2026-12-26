@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
     Alert,
@@ -79,11 +79,13 @@ const WO_STATUS_META = {
 };
 
 const CATEGORY_META = {
-    web_shoot: { label: 'Web Shoot' },
+    web_shoot: { label: 'Web & AI Shoot' },
     social_media: { label: 'Social Media' },
 };
 
-const EMPTY_TYPE_ROW = { checked: false, size: '', color: '', price: '', priceSource: 'rate_card' };
+const SHOOT_TYPE_KEY = 'web_and_ai_shoot';
+
+const EMPTY_TYPE_ROW = { checked: false, size: '', color: '', qty: '1', price: '', priceSource: 'rate_card' };
 const EMPTY_ARTICLE_ROW = { checked: false, types: {} };
 const EDIT_AUDIT_STORAGE_KEY = 'wo_item_edit_audit_v1';
 const ACTION_AUDIT_STORAGE_KEY = 'wo_item_action_audit_v1';
@@ -101,6 +103,11 @@ function extractErrorMessage(err, fallback) {
         err?.message ||
         fallback
     );
+}
+
+function normalizeQty(value) {
+    const parsed = Number.parseInt(value, 10);
+    return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1;
 }
 
 function makeAuditId(itemId) {
@@ -217,15 +224,34 @@ function getDerivedWorkOrderStatus(wo) {
     return allDone ? 'done' : 'pending';
 }
 
+function getItemLineTotal(item, isSocial) {
+    const unitPrice = Number.isFinite(Number(item?.price)) ? Number(item.price) : 0;
+    if (!isSocial) return unitPrice;
+    return normalizeQty(item?.qty) * unitPrice;
+}
+
 function getWorkOrderTotalAmount(wo) {
     if (wo?.totalAmount !== null && wo?.totalAmount !== undefined) {
         const parsed = Number(wo.totalAmount);
         if (Number.isFinite(parsed)) return parsed;
     }
 
+    const isSocial = wo?.category !== 'web_shoot';
     return getRowItems(wo)
         .filter((it) => it.qaStatus !== 'cancelled')
-        .reduce((sum, it) => sum + (Number.isFinite(Number(it.price)) ? Number(it.price) : 0), 0);
+        .reduce((sum, it) => sum + getItemLineTotal(it, isSocial), 0);
+}
+
+function getWorkOrderTotalQty(wo) {
+    if (wo?.totalQuantity !== null && wo?.totalQuantity !== undefined) {
+        const parsed = Number(wo.totalQuantity);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+
+    if (wo?.category === 'web_shoot') return 0;
+    return getRowItems(wo)
+        .filter((it) => it.qaStatus !== 'cancelled')
+        .reduce((sum, it) => sum + normalizeQty(it?.qty), 0);
 }
 
 function formatMoney(amount) {
@@ -266,18 +292,24 @@ function formatDateTime(value) {
         });
 }
 
+function isPastDateLimit(dateLimit) {
+    if (!dateLimit) return false;
+    const limitDate = new Date(dateLimit);
+    if (Number.isNaN(limitDate.getTime())) return false;
+    const endOfLimitDay = new Date(limitDate);
+    endOfLimitDay.setHours(23, 59, 59, 999);
+    return Date.now() > endOfLimitDay.getTime();
+}
+
 function getTypeOptions(category, contentTypes) {
     if (category === 'web_shoot') {
-        return [
-            { key: 'web_shoot', label: 'Web Shoot' },
-            { key: 'ai_shoot', label: 'AI Shoot' },
-        ];
+        return [{ key: SHOOT_TYPE_KEY, label: 'Web & AI Shoot' }];
     }
     return contentTypes.map((ct) => ({ key: ct.id, label: ct.label || ct.name || ct.key }));
 }
 
 function getItemTypeLabel(item, category, contentTypesById) {
-    if (category === 'web_shoot') return item.shootType === 'web_shoot' ? 'Web Shoot' : 'AI Shoot';
+    if (category === 'web_shoot') return 'Web & AI Shoot';
     const ct = item?.contentType || contentTypesById.get(item?.contentTypeId);
     return ct?.label || ct?.name || ct?.key || item?.contentTypeId || 'Social Item';
 }
@@ -285,13 +317,6 @@ function getItemTypeLabel(item, category, contentTypesById) {
 function lookupRateEntry(category, typeKey, rateMaps) {
     if (!typeKey) return null;
     return category === 'web_shoot' ? rateMaps.shootRateMap.get(typeKey) : rateMaps.contentRateMap.get(typeKey);
-}
-
-function getRateWarning(rateEntry, label) {
-    if (!rateEntry) return `No rate card entry for ${label} on this agency.`;
-    if (rateEntry.enabled === false) return `${label} rate is disabled on this agency's rate card.`;
-    if (rateEntry.price == null) return `${label} rate has no price set on this agency's rate card.`;
-    return '';
 }
 
 function WorkOrderCreateFullPage({
@@ -329,10 +354,10 @@ function WorkOrderCreateFullPage({
     const [expandedArticleIds, setExpandedArticleIds] = useState(() => new Set());
     const [notes, setNotes] = useState('');
 
-    const selectedAgencyName =
-        agenciesById.get(activeCreateAgencyId)?.name ||
-        agenciesById.get(activeCreateAgencyId)?.title ||
-        '';
+    const selectedAgency = agenciesById.get(activeCreateAgencyId);
+    const selectedAgencyName = selectedAgency?.name || selectedAgency?.title || '';
+    const agencyDateLimit = selectedAgency?.dateLimit || null;
+    const dateLimitExpired = isPastDateLimit(agencyDateLimit);
 
     const visibleArticles = useMemo(() => {
         const q = articleFilter.trim().toLowerCase();
@@ -354,6 +379,7 @@ function WorkOrderCreateFullPage({
 
     const draftSummary = useMemo(() => {
         let itemCount = 0;
+        let totalQty = 0;
         let total = 0;
         for (const articleId of checkedArticleIds) {
             const lockedTypeKeys = articleOrderHistory.get(String(articleId))?.lockedTypeKeys || new Set();
@@ -363,15 +389,17 @@ function WorkOrderCreateFullPage({
                 if (!tRow.checked || lockedTypeKeys.has(String(typeKey))) continue;
                 itemCount += 1;
                 const rateEntry = lookupRateEntry(form.category, typeKey, createRateMaps);
-                const p =
+                const unitPrice =
                     rateEntry?.enabled !== false && rateEntry?.price != null
                         ? Number(rateEntry.price)
                         : Number(tRow.price);
-                if (Number.isFinite(p)) total += p;
+                const qty = isSocial ? normalizeQty(tRow.qty) : 1;
+                if (isSocial) totalQty += qty;
+                if (Number.isFinite(unitPrice)) total += unitPrice * qty;
             }
         }
-        return { itemCount, total };
-    }, [checkedArticleIds, itemSelections, articleOrderHistory, form.category, createRateMaps]);
+        return { itemCount, totalQty, total };
+    }, [checkedArticleIds, itemSelections, articleOrderHistory, form.category, createRateMaps, isSocial]);
 
     return (
         <Box sx={{ width: '100%', fontFamily: SANS_FONT }}>
@@ -385,7 +413,6 @@ function WorkOrderCreateFullPage({
                         overflow: 'hidden',
                     }}
                 >
-                    {/* Top Action Bar */}
                     <Box
                         sx={{
                             px: 3,
@@ -440,13 +467,12 @@ function WorkOrderCreateFullPage({
 
                         <Chip
                             size="small"
-                            label={isSocial ? 'Social Media' : 'Web Shoot'}
+                            label={isSocial ? 'Social Media' : 'Web & AI Shoot'}
                             variant="outlined"
                             sx={{ fontWeight: 500 }}
                         />
                     </Box>
 
-                    {/* Odoo Header: Big Title + 2-Column Metadata */}
                     <Box sx={{ px: 3, pt: 3, pb: 2.5 }}>
                         <Typography sx={{ fontFamily: SANS_FONT, fontSize: 32, fontWeight: 600, color: tokens.ink, lineHeight: 1.15, mb: 2.5 }}>
                             New
@@ -503,8 +529,20 @@ function WorkOrderCreateFullPage({
                                 <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
                                     <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Category</Typography>
                                     <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft }}>
-                                        {isSocial ? 'Social Media Deliverables' : 'Web Shoot Deliverables'}
+                                        {isSocial ? 'Social Media Deliverables' : 'Web & AI Shoot Deliverables'}
                                     </Typography>
+                                </Box>
+
+                                <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
+                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Date Limit</Typography>
+                                    <Stack direction="row" spacing={1} alignItems="center">
+                                        <Typography sx={{ fontSize: 13.5, color: dateLimitExpired ? tokens.coralText : tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
+                                            {formatDateOnly(agencyDateLimit)}
+                                        </Typography>
+                                        {agencyDateLimit && dateLimitExpired && (
+                                            <Chip size="small" label="Past limit" color="error" variant="outlined" sx={{ height: 22, fontSize: 11 }} />
+                                        )}
+                                    </Stack>
                                 </Box>
                             </Stack>
 
@@ -530,6 +568,12 @@ function WorkOrderCreateFullPage({
                             </Stack>
                         </Box>
 
+                        {agencyDateLimit && dateLimitExpired && (
+                            <Alert severity="warning" sx={{ mt: 2, borderRadius: '8px' }}>
+                                This agency&apos;s date limit ({formatDateOnly(agencyDateLimit)}) has passed. Confirm with billing before submitting.
+                            </Alert>
+                        )}
+
                         {createFormError && (
                             <Alert severity="error" sx={{ mt: 2, borderRadius: '8px' }}>
                                 {createFormError}
@@ -537,7 +581,6 @@ function WorkOrderCreateFullPage({
                         )}
                     </Box>
 
-                    {/* Tabs + Search */}
                     <Box sx={{ px: 3, borderBottom: `1px solid ${tokens.line}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                         <Stack direction="row" spacing={3}>
                             {[
@@ -582,12 +625,16 @@ function WorkOrderCreateFullPage({
                         )}
                     </Box>
 
-                    {/* Master-Detail Articles */}
                     {activeTab === 'info' ? (
                         <Box sx={{ px: 3, py: 3 }}>
-                            <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>
-                                Pricing Policy: Agency rate card is locked ({form.strictRates ? 'Strict' : 'Flexible'}).
-                            </Typography>
+                            <Stack spacing={0.75}>
+                                <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>
+                                    Pricing Policy: Agency rate card is locked ({form.strictRates ? 'Strict' : 'Flexible'}).
+                                </Typography>
+                                <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>
+                                    Agency Date Limit: {formatDateOnly(agencyDateLimit)}
+                                </Typography>
+                            </Stack>
                         </Box>
                     ) : !activeCreateAgencyId ? (
                         <Box sx={{ px: 3, py: 4 }}>
@@ -634,18 +681,18 @@ function WorkOrderCreateFullPage({
                                             if (rowState.checked && tRow.checked) {
                                                 selectedCount += 1;
                                                 const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
-                                                const p =
+                                                const unitPrice =
                                                     rateEntry?.enabled !== false && rateEntry?.price != null
                                                         ? Number(rateEntry.price)
                                                         : Number(tRow.price) || 0;
-                                                articleAmount += p;
+                                                const qty = isSocial ? normalizeQty(tRow.qty) : 1;
+                                                articleAmount += unitPrice * qty;
                                             }
                                         }
 
                                         return (
-                                            <>
+                                            <Fragment key={art.id}>
                                                 <TableRow
-                                                    key={art.id}
                                                     hover
                                                     onClick={() => toggleExpand(art.id)}
                                                     sx={{ cursor: 'pointer', bgcolor: isExpanded ? tokens.bg : 'transparent' }}
@@ -705,7 +752,7 @@ function WorkOrderCreateFullPage({
                                                 </TableRow>
 
                                                 {isExpanded && (
-                                                    <TableRow key={`${art.id}-detail`}>
+                                                    <TableRow>
                                                         <TableCell colSpan={5} sx={{ bgcolor: tokens.bg, px: 3, py: 2, borderBottom: `1px solid ${tokens.line}` }}>
                                                             <Stack spacing={1.25}>
                                                                 {typeOptions.map((opt) => {
@@ -718,17 +765,21 @@ function WorkOrderCreateFullPage({
                                                                     const tRow = rowState.types?.[opt.key] ?? EMPTY_TYPE_ROW;
                                                                     const checked = isAssignedLocked ? true : Boolean(tRow.checked);
                                                                     const rateEntry = lookupRateEntry(form.category, opt.key, createRateMaps);
-                                                                    const priceNum =
+                                                                    const unitPrice =
                                                                         rateEntry?.enabled !== false && rateEntry?.price != null
                                                                             ? Number(rateEntry.price)
                                                                             : Number(tRow.price) || 0;
+                                                                    const qty = isSocial ? normalizeQty(tRow.qty) : 1;
+                                                                    const lineTotal = unitPrice * qty;
 
                                                                     return (
                                                                         <Box
                                                                             key={opt.key}
                                                                             sx={{
                                                                                 display: 'grid',
-                                                                                gridTemplateColumns: { xs: '1fr', md: '180px 120px 130px 120px 1fr' },
+                                                                                gridTemplateColumns: isSocial
+                                                                                    ? { xs: '1fr', md: '180px 110px 120px 85px 120px 1fr' }
+                                                                                    : { xs: '1fr', md: '180px 120px 130px 120px 1fr' },
                                                                                 gap: 1.5,
                                                                                 alignItems: 'center',
                                                                                 opacity: isLocked ? 0.65 : 1,
@@ -765,8 +816,20 @@ function WorkOrderCreateFullPage({
                                                                                 onChange={(e) => updateItemTypeField(art.id, opt.key, 'color', e.target.value)}
                                                                                 sx={{ bgcolor: tokens.paper }}
                                                                             />
+                                                                            {isSocial && (
+                                                                                <TextField
+                                                                                    size="small"
+                                                                                    type="number"
+                                                                                    label="Qty"
+                                                                                    inputProps={{ min: 1, step: 1 }}
+                                                                                    disabled={isLocked || !checked}
+                                                                                    value={tRow.qty ?? '1'}
+                                                                                    onChange={(e) => updateItemTypeField(art.id, opt.key, 'qty', e.target.value)}
+                                                                                    sx={{ bgcolor: tokens.paper }}
+                                                                                />
+                                                                            )}
                                                                             <Typography sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
-                                                                                {formatMoney(priceNum)}
+                                                                                {isSocial ? `${formatMoney(lineTotal)} (${qty}×)` : formatMoney(unitPrice)}
                                                                             </Typography>
                                                                             <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
                                                                                 {isAssignedLocked
@@ -782,7 +845,7 @@ function WorkOrderCreateFullPage({
                                                         </TableCell>
                                                     </TableRow>
                                                 )}
-                                            </>
+                                            </Fragment>
                                         );
                                     })}
                                 </TableBody>
@@ -790,7 +853,6 @@ function WorkOrderCreateFullPage({
                         </TableContainer>
                     )}
 
-                    {/* Footer: Notes Left, Totals Right */}
                     <Box
                         sx={{
                             px: 3,
@@ -819,6 +881,14 @@ function WorkOrderCreateFullPage({
                                     {draftSummary.itemCount}
                                 </Typography>
                             </Stack>
+                            {isSocial && (
+                                <Stack direction="row" justifyContent="space-between">
+                                    <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>Total Qty</Typography>
+                                    <Typography sx={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+                                        {draftSummary.totalQty}
+                                    </Typography>
+                                </Stack>
+                            )}
                             <Divider sx={{ borderColor: tokens.line }} />
                             <Stack direction="row" justifyContent="space-between" alignItems="baseline">
                                 <Typography sx={{ fontSize: 15, fontWeight: 700, color: tokens.ink }}>Total:</Typography>
@@ -833,8 +903,6 @@ function WorkOrderCreateFullPage({
         </Box>
     );
 }
-
-
 
 function WorkOrderDetailFullPage({
     wo,
@@ -875,6 +943,7 @@ function WorkOrderDetailFullPage({
     const statusMeta = WO_STATUS_META[derivedStatus] || WO_STATUS_META.pending;
     const allItems = getRowItems(wo);
     const totalAmount = getWorkOrderTotalAmount(wo);
+    const totalQty = getWorkOrderTotalQty(wo);
     const activeItemCount = allItems.filter((it) => it.qaStatus !== 'cancelled').length;
     const liveItemCount = allItems.filter((it) => Boolean(it.liveAt || it.postLink)).length;
     const approvedItemCount = allItems.filter((it) => it.qaStatus === 'approved').length;
@@ -890,7 +959,6 @@ function WorkOrderDetailFullPage({
                     overflow: 'hidden',
                 }}
             >
-                {/* Top Action Bar */}
                 <Box
                     sx={{
                         px: 3,
@@ -929,7 +997,6 @@ function WorkOrderDetailFullPage({
                     <Chip size="small" label={categoryLabel} variant="outlined" sx={{ fontWeight: 500 }} />
                 </Box>
 
-                {/* Sheet Header: Big Title + 2-Column Metadata */}
                 <Box sx={{ px: 3, pt: 3, pb: 2.5 }}>
                     <Typography
                         sx={{
@@ -987,7 +1054,6 @@ function WorkOrderDetailFullPage({
                     </Box>
                 </Box>
 
-                {/* Notebook Tabs */}
                 <Box
                     sx={{
                         px: 3,
@@ -1023,7 +1089,6 @@ function WorkOrderDetailFullPage({
                     })}
                 </Box>
 
-                {/* Tab Body */}
                 {activeTab === 'summary' ? (
                     <Box sx={{ px: 3, py: 3 }}>
                         <Stack spacing={1.25} sx={{ maxWidth: 480 }}>
@@ -1031,7 +1096,8 @@ function WorkOrderDetailFullPage({
                                 Work Order Metrics
                             </Typography>
                             <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>
-                                Total lines: {allItems.length} · Active lines: {activeItemCount} · Approved: {approvedItemCount} · Live: {liveItemCount}
+                                Total lines: {allItems.length} · Active lines: {activeItemCount}
+                                {isViewingSocial ? ` · Total qty: ${totalQty}` : ''} · Approved: {approvedItemCount} · Live: {liveItemCount}
                             </Typography>
                             <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>
                                 Summary totals stay synced via backend work-order summary logic after every item mutation.
@@ -1083,10 +1149,13 @@ function WorkOrderDetailFullPage({
                                                 const isLive = Boolean(item.liveAt || item.postLink);
                                                 const statusKey = item.qaStatus || 'pending';
                                                 const statusLabel = isLive ? 'Live' : QA_STYLE[statusKey]?.label || 'Pending';
+                                                const qty = normalizeQty(item?.qty);
+                                                const lineTotal = getItemLineTotal(item, isViewingSocial);
                                                 const parts = [getItemTypeLabel(item, wo?.category, contentTypesById)];
                                                 if (item.size) parts.push(`Size ${item.size}`);
                                                 if (item.color) parts.push(item.color);
-                                                if (item.price != null) parts.push(formatMoney(item.price));
+                                                if (isViewingSocial) parts.push(`Qty ${qty}`);
+                                                if (item.price != null) parts.push(formatMoney(lineTotal));
                                                 parts.push(statusLabel);
 
                                                 return (
@@ -1268,9 +1337,20 @@ function WorkOrderDetailFullPage({
 
                                         {activeEditItem && editForm && (
                                             <Stack spacing={1.25} sx={{ mt: 0.5, pt: 1.5, borderTop: `1px solid ${tokens.line}` }}>
-                                                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' }, gap: 1.25 }}>
+                                                <Box sx={{ display: 'grid', gridTemplateColumns: isViewingSocial ? { xs: '1fr', sm: '1fr 1fr 90px 1fr' } : { xs: '1fr', sm: '1fr 1fr 1fr' }, gap: 1.25 }}>
                                                     <TextField size="small" label="Size" value={editForm.size} onChange={(e) => setEditForm((f) => ({ ...f, size: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
                                                     <TextField size="small" label="Color" value={editForm.color} onChange={(e) => setEditForm((f) => ({ ...f, color: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
+                                                    {isViewingSocial && (
+                                                        <TextField
+                                                            size="small"
+                                                            type="number"
+                                                            label="Qty"
+                                                            inputProps={{ min: 1, step: 1 }}
+                                                            value={editForm.qty ?? '1'}
+                                                            onChange={(e) => setEditForm((f) => ({ ...f, qty: e.target.value }))}
+                                                            sx={{ bgcolor: tokens.paper }}
+                                                        />
+                                                    )}
                                                     <TextField size="small" label="Price (locked)" disabled value={editForm.price} InputProps={{ readOnly: true }} sx={{ bgcolor: tokens.paper }} />
                                                 </Box>
                                                 <TextField size="small" label="Edit remark" value={editForm.remark} onChange={(e) => setEditForm((f) => ({ ...f, remark: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
@@ -1287,7 +1367,6 @@ function WorkOrderDetailFullPage({
                     </Box>
                 )}
 
-                {/* Odoo Footer: Notes Left, Totals Right */}
                 <Box
                     sx={{
                         px: 3,
@@ -1317,6 +1396,14 @@ function WorkOrderDetailFullPage({
                                 {activeItemCount}
                             </Typography>
                         </Stack>
+                        {isViewingSocial && (
+                            <Stack direction="row" justifyContent="space-between">
+                                <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>Total Qty</Typography>
+                                <Typography sx={{ fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+                                    {totalQty}
+                                </Typography>
+                            </Stack>
+                        )}
                         <Divider sx={{ borderColor: tokens.line }} />
                         <Stack direction="row" justifyContent="space-between" alignItems="baseline">
                             <Typography sx={{ fontSize: 15, fontWeight: 700, color: tokens.ink }}>Total:</Typography>
@@ -1330,7 +1417,6 @@ function WorkOrderDetailFullPage({
         </Box>
     );
 }
-
 
 export default function WorkOrdersPage() {
     const { isAgencyScoped, agencyId, user } = useAuth();
@@ -1602,6 +1688,7 @@ export default function WorkOrdersPage() {
                         [typeKey]: {
                             ...cur,
                             checked: true,
+                            qty: cur.qty || '1',
                             price: rate?.enabled !== false && rate?.price != null ? String(rate.price) : '',
                             priceSource: 'rate_card',
                         },
@@ -1650,11 +1737,21 @@ export default function WorkOrdersPage() {
                     return setCreateFormError('Yeh content type is agency ke liye active nahi hai.');
                 }
                 if (!typeRow.size.trim()) return setCreateFormError('Enter a shoe size for every ticked content type.');
+                const parsedQty = Number(typeRow.qty ?? 1);
+                if (isSocial && (!Number.isInteger(parsedQty) || parsedQty < 1)) {
+                    return setCreateFormError('Quantity must be a positive integer (1 or more).');
+                }
                 const rate = lookupRateEntry(form.category, typeKey, createRateMaps);
                 if (rate?.enabled === false || rate?.price == null) {
                     return setCreateFormError('Rate card par yeh content type active/priced nahi hai.');
                 }
-                entries.push({ articleId, typeKey, ...typeRow, lockedPrice: Number(rate.price) });
+                entries.push({
+                    articleId,
+                    typeKey,
+                    ...typeRow,
+                    qty: isSocial ? parsedQty : 1,
+                    lockedPrice: Number(rate.price),
+                });
             }
         }
 
@@ -1686,12 +1783,12 @@ export default function WorkOrdersPage() {
                 if (isSocial) {
                     await addSocialItemMutation.mutateAsync({
                         workOrderId,
-                        payload: { ...payload, contentTypeId: entry.typeKey },
+                        payload: { ...payload, contentTypeId: entry.typeKey, qty: entry.qty },
                     });
                 } else {
                     await addShootItemMutation.mutateAsync({
                         workOrderId,
-                        payload: { ...payload, shootType: entry.typeKey },
+                        payload: { ...payload, shootType: SHOOT_TYPE_KEY },
                     });
                 }
             }
@@ -1734,11 +1831,13 @@ export default function WorkOrdersPage() {
         setEditForm({
             articleId: item.articleId || item.article?.id || '',
             agencyId: item.agencyId || item.agency?.id || '',
-            typeKey: activeViewWo?.category === 'web_shoot' ? item.shootType : item.contentTypeId || item.contentType?.id || '',
+            typeKey: activeViewWo?.category === 'web_shoot' ? SHOOT_TYPE_KEY : item.contentTypeId || item.contentType?.id || '',
             originalSize: item.size || '',
             originalColor: item.color || '',
+            originalQty: normalizeQty(item.qty),
             size: item.size || '',
             color: item.color || '',
+            qty: String(normalizeQty(item.qty)),
             price: item.price != null ? String(item.price) : '',
             remark: '',
         });
@@ -1746,12 +1845,26 @@ export default function WorkOrdersPage() {
 
     const saveEditItem = async () => {
         if (!editForm?.size?.trim()) return;
+        const isSocialEdit = activeViewWo?.category !== 'web_shoot';
+        const nextQty = normalizeQty(editForm.qty);
+        if (isSocialEdit && (!Number.isInteger(Number(editForm.qty)) || Number(editForm.qty) < 1)) return;
+
         const targetItemId = editingItemId;
         const nextSize = editForm.size.trim();
         const nextColor = editForm.color.trim() || null;
-        const payload = { articleId: editForm.articleId, agencyId: editForm.agencyId, size: nextSize, color: nextColor, strictRates: true };
-        if (activeViewWo?.category === 'web_shoot') payload.shootType = editForm.typeKey;
-        else payload.contentTypeId = editForm.typeKey;
+        const payload = {
+            articleId: editForm.articleId,
+            agencyId: editForm.agencyId,
+            size: nextSize,
+            color: nextColor,
+            strictRates: true,
+        };
+        if (activeViewWo?.category === 'web_shoot') {
+            payload.shootType = SHOOT_TYPE_KEY;
+        } else {
+            payload.contentTypeId = editForm.typeKey;
+            payload.qty = nextQty;
+        }
 
         setBusyItemId(targetItemId);
         try {
@@ -1761,6 +1874,7 @@ export default function WorkOrdersPage() {
             const parts = [];
             if (nextSize !== (editForm.originalSize || '').trim()) parts.push(`size: ${editForm.originalSize || '—'} → ${nextSize}`);
             if ((nextColor || '') !== (editForm.originalColor || '').trim()) parts.push(`color: ${editForm.originalColor || '—'} → ${nextColor || '—'}`);
+            if (isSocialEdit && nextQty !== (editForm.originalQty || 1)) parts.push(`qty: ${editForm.originalQty || 1} → ${nextQty}`);
             const remark = editForm.remark.trim()
                 ? `${parts.join(', ') || 'updated'} — ${editForm.remark.trim()}`
                 : `${parts.join(', ') || 'updated'} (price locked)`;
@@ -1869,7 +1983,7 @@ export default function WorkOrdersPage() {
             const art = item?.article || articlesById.get(item?.articleId);
             const sku = art?.skuCode || item?.articleId || 'Unknown SKU';
             const name = art?.name || '';
-            const key = `${sku}::${name}`;
+            const key = String(item?.articleId || art?.id || `${sku}::${name}`);
             if (!map.has(key)) map.set(key, { key, sku, name, requestedAt: item?.createdAt || activeViewWo.createdAt, items: [] });
             map.get(key).items.push(item);
         }
@@ -1917,7 +2031,7 @@ export default function WorkOrdersPage() {
                     <CardActionArea onClick={() => handleSelectCategory('web_shoot')} sx={{ p: 2.5, textAlign: 'center' }}>
                         <CardContent sx={{ p: 0 }}>
                             <CameraAltIcon sx={{ mb: 0.75, color: tokens.ink }} />
-                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Web Shoot</Typography>
+                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Web & AI Shoot</Typography>
                         </CardContent>
                     </CardActionArea>
                 </Card>
@@ -1968,7 +2082,7 @@ export default function WorkOrdersPage() {
                 wo={activeViewWo}
                 groupedItems={groupedViewedItems}
                 agencyLabel={getAgencyLabel(activeViewWo)}
-                isViewingSocial={activeViewWo.category === 'social_media'}
+                isViewingSocial={activeViewWo.category !== 'web_shoot'}
                 contentTypesById={contentTypesById}
                 onBack={() => setViewMode('list')}
                 editingItemId={editingItemId}
@@ -2003,7 +2117,7 @@ export default function WorkOrdersPage() {
             {typePickerModal}
             <PageHeaderBanner
                 title="Work Orders"
-                subtitle="Manage Web Shoot and Social Media work orders and deliverables."
+                subtitle="Manage Web & AI Shoot and Social Media work orders and deliverables."
                 action={
                     <Button
                         variant="contained"
@@ -2061,7 +2175,7 @@ export default function WorkOrdersPage() {
                         <InputLabel>Category</InputLabel>
                         <Select label="Category" value={filters.category} onChange={(e) => { setFilters((p) => ({ ...p, category: e.target.value })); setPage(0); }} sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}>
                             <MenuItem value="all">All Categories</MenuItem>
-                            <MenuItem value="web_shoot">Web Shoot</MenuItem>
+                            <MenuItem value="web_shoot">Web & AI Shoot</MenuItem>
                             <MenuItem value="social_media">Social Media</MenuItem>
                         </Select>
                     </FormControl>
