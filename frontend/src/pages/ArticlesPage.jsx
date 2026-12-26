@@ -27,475 +27,384 @@ import CheckIcon from '@mui/icons-material/Check';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import { keyframes } from '@mui/material/styles';
 import ArticleDetailDrawer from '../components/ArticleDetailDrawer';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useArticles, useCreateArticle } from '../hooks/useArticles';
+import { useSocialMediaTracker } from '../hooks/useSocialMediaTracker';
+import { combineArticlesWithSocial } from '../utils/mergeArticleSocial';
 import { tokens } from '../theme/theme';
 
-const FILTER_TABS = [
-    { key: 'all', label: 'All' },
-    { key: 'live_on_website', label: 'Live on website' },
-    { key: 'web_shoot_in_progress', label: 'Shoot in progress' },
-    { key: 'sample_received', label: 'Sample Received' },
+const GREEN_BG = '#EAF6EE';
+const GREEN_BORDER = '#2E7D32';
+const GREEN_TEXT = '#1B5E20';
+
+const ORANGE_BG = '#FFF4E5';
+const ORANGE_BORDER = '#ED6C02';
+const ORANGE_TEXT = '#B25000';
+
+const INITIAL_FORM = { skuCode: '', name: '' };
+
+const MANUAL_STEP_KEYS = [
+    'step1SampleReceived',
+    'step4SampleReturned',
+    'step5ProductionReceived',
+    'step6LiveOnShopify',
 ];
 
-const INITIAL_FORM = {
-    skuCode: '',
-    name: '',
-};
+function hasShootWorkOrderActivity(article) {
+    const items = Array.isArray(article?.shootWorkOrderItems)
+        ? article.shootWorkOrderItems
+        : [];
+    return items.some((item) => {
+        const status = String(item?.qaStatus || item?.workOrder?.status || '').toLowerCase();
+        return Boolean(item?.workOrderId || item?.workOrder?.id) && status !== 'cancelled';
+    });
+}
+
+function isShootWorkOrderDone(article) {
+    if (article?.step2WebShootReceived || article?.step3AiShootReceived) return true;
+    const items = Array.isArray(article?.shootWorkOrderItems)
+        ? article.shootWorkOrderItems
+        : [];
+    if (items.length === 0) return false;
+    return items.some((item) => {
+        const status = String(item?.qaStatus || item?.workOrder?.status || '').toLowerCase();
+        return status === 'approved' || status === 'done' || Boolean(item?.qaApprovedAt);
+    });
+}
 
 const ARTICLE_STEPS = [
     {
         key: 'step1SampleReceived',
         label: 'Sample Received',
         width: 148,
-        dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
+        manual: true,
+        dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'],
         isDone: (a) => Boolean(a?.step1SampleReceived),
     },
     {
         key: 'step2ShootReceived',
-        label: 'Web / AI Shoot',
+        label: 'Web & AI Shoot',
         width: 164,
-        dateKeys: [
-            'step2WebShootReceivedAt',
-            'webShootReceivedAt',
-            'step2Date',
-            'step3AiShootReceivedAt',
-            'aiShootReceivedAt',
-            'step3Date',
-        ],
-        isDone: (a) => Boolean(a?.step2WebShootReceived || a?.step3AiShootReceived),
+        manual: false,
+        dateKeys: ['step2WebShootReceivedAt', 'step3AiShootReceivedAt'],
+        isDone: (a) => isShootWorkOrderDone(a),
+        isInProgress: (a) => !isShootWorkOrderDone(a) && hasShootWorkOrderActivity(a),
     },
     {
         key: 'step4SampleReturned',
         label: 'Sample Returned',
         width: 148,
-        dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
+        manual: true,
+        dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'],
         isDone: (a) => Boolean(a?.step4SampleReturned),
     },
     {
         key: 'step5ProductionReceived',
         label: 'Production Received',
         width: 158,
-        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'],
+        manual: true,
+        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'],
         isDone: (a) => Boolean(a?.step5ProductionReceived),
     },
     {
         key: 'step6LiveOnShopify',
-        label: 'Live on Website',
+        label: 'Live on Shopify',
         width: 148,
-        dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'],
+        manual: true,
+        dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt'],
         isDone: (a) => Boolean(a?.step6LiveOnShopify),
     },
 ];
 
-const MANUAL_STEP_KEYS = new Set([
-    'step1SampleReceived',
-    'step4SampleReturned',
-    'step5ProductionReceived',
-    'step6LiveOnShopify',
-]);
+const SOCIAL_DELIVERABLE_COLS = [
+    { key: 'reel', label: 'Reel', width: 136, matchers: ['reel', 'reels'] },
+    { key: 'story', label: 'Story', width: 136, matchers: ['story', 'stories'] },
+    { key: 'post', label: 'Post', width: 136, matchers: ['post', 'posts', 'feed'] },
+    { key: 'carousel', label: 'Carousel', width: 136, matchers: ['carousel', 'carousels'] },
+];
 
-const ping = keyframes`
-  0% { transform: scale(.6); opacity: .9; }
-  100% { transform: scale(1.8); opacity: 0; }
-`;
-
-const blink = keyframes`
-  0%, 100% { opacity: 1; }
-  50% { opacity: .15; }
-`;
-
-function getUniqueWorkOrderCount(article) {
-    const shootItems = Array.isArray(article?.shootWorkOrderItems)
-        ? article.shootWorkOrderItems
-        : [];
-    const socialItems = Array.isArray(article?.socialWorkOrderItems)
-        ? article.socialWorkOrderItems
-        : [];
-
-    const uniqueIds = new Set();
-
-    for (const item of shootItems) {
-        const key = item?.workOrder?.id || item?.workOrderId || item?.workOrder?.workOrderCode;
-        if (key) uniqueIds.add(key);
-    }
-
-    for (const item of socialItems) {
-        const key = item?.workOrder?.id || item?.workOrderId || item?.workOrder?.workOrderCode;
-        if (key) uniqueIds.add(key);
-    }
-
-    if (shootItems.length > 0 || socialItems.length > 0) {
-        return uniqueIds.size;
-    }
-
-    return article?._count?.workOrders ?? 0;
-}
-
-function formatDateTimeParts(article, dateKeys = []) {
-    let bestDate = null;
-    let fallbackRaw = null;
-
-    for (const k of dateKeys) {
-        const val = article?.[k];
-        if (!val) continue;
-        const d = new Date(val);
-        if (!Number.isNaN(d.getTime())) {
-            if (!bestDate || d.getTime() > bestDate.getTime()) bestDate = d;
-        } else if (!fallbackRaw) {
-            fallbackRaw = String(val);
-        }
-    }
-
-    if (bestDate) {
-        return {
-            date: bestDate.toLocaleDateString('en-GB', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric',
-            }),
-            time: bestDate.toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true,
-            }),
-        };
-    }
-
-    if (fallbackRaw) return { date: fallbackRaw, time: null };
-    return null;
-}
-
-function getStepDetails(article) {
-    return ARTICLE_STEPS.map((st, idx) => {
-        const done = st.isDone(article);
-        const prevDone = idx === 0 ? true : ARTICLE_STEPS[idx - 1].isDone(article);
-        const inProgress = !done && prevDone;
-        const dateTime = formatDateTimeParts(article, st.dateKeys);
-        const statusText = done ? 'Done' : inProgress ? 'In Progress' : 'Pending';
-
-        return {
-            key: st.key,
-            label: st.label,
-            width: st.width,
-            done,
-            inProgress,
-            statusText,
-            dateTime,
-        };
+function formatDateShort(rawDate) {
+    if (!rawDate) return null;
+    const d = new Date(rawDate);
+    if (Number.isNaN(d.getTime())) return String(rawDate);
+    return d.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
     });
 }
 
-function matchesFilter(article, filterKey) {
-    if (filterKey === 'all') return true;
+function getStepDetails(article) {
+    let foundManualCurrent = false;
 
-    const isLive =
-        Boolean(article.step6LiveOnShopify) ||
-        String(article.overallStatus || '').toLowerCase() === 'done';
+    return ARTICLE_STEPS.map((st) => {
+        const done = st.isDone(article);
+        const rawDate = st.dateKeys.map((k) => article?.[k]).find(Boolean);
+        const dateText = formatDateShort(rawDate);
 
-    const hasShoot = Boolean(article.step2WebShootReceived || article.step3AiShootReceived);
-    const isShootInProgress = !hasShoot && Boolean(article.step1SampleReceived) && !isLive;
-    const isSampleReceived = Boolean(article.step1SampleReceived);
+        if (done) {
+            return { ...st, variant: 'done', statusText: 'Done', dateText };
+        }
 
-    if (filterKey === 'live_on_website') return isLive;
-    if (filterKey === 'web_shoot_in_progress') return isShootInProgress;
-    if (filterKey === 'sample_received') return isSampleReceived;
+        if (!st.manual) {
+            const inProgress = typeof st.isInProgress === 'function' && st.isInProgress(article);
+            if (inProgress || dateText) {
+                return { ...st, variant: 'pending', statusText: 'In Progress', dateText };
+            }
+            return { ...st, variant: 'dash', statusText: '—', dateText: null };
+        }
 
-    return true;
+        if (!foundManualCurrent) {
+            foundManualCurrent = true;
+            return { ...st, variant: 'pending', statusText: 'In Progress', dateText };
+        }
+
+        return { ...st, variant: 'dash', statusText: '—', dateText: null };
+    });
 }
 
-function hasNextActionableStep(article) {
-    return Array.from(MANUAL_STEP_KEYS).some((key) => !article[key]);
+function findSocialCell(socialTrackerRows = [], targetCol) {
+    const candidates = [];
+
+    for (const row of socialTrackerRows) {
+        const cols = row?.columns || {};
+        if (cols[targetCol.key]) {
+            candidates.push(cols[targetCol.key]);
+            continue;
+        }
+        for (const [k, cell] of Object.entries(cols)) {
+            const lower = String(k).toLowerCase();
+            if (targetCol.matchers.some((m) => lower.includes(m))) {
+                candidates.push(cell);
+                break;
+            }
+        }
+    }
+
+    const active = candidates.filter(
+        (c) =>
+            c &&
+            (c.itemId ||
+                c.postLink ||
+                c.liveAt ||
+                c.approvedAt ||
+                c.submittedAt ||
+                c.updatedAt ||
+                (c.status && String(c.status).toLowerCase() !== 'pending'))
+    );
+
+    if (active.length === 0) {
+        return { ...targetCol, variant: 'dash', statusText: '—', dateText: null };
+    }
+
+    const doneCell = active.find((c) => {
+        const st = String(c.status || '').toLowerCase();
+        return st === 'approved' || st === 'live';
+    });
+
+    const chosen = doneCell || active[0];
+    const st = String(chosen.status || '').toLowerCase();
+    const isDone = st === 'approved' || st === 'live';
+    const rawDate = chosen.liveAt || chosen.approvedAt || chosen.updatedAt || chosen.submittedAt;
+
+    return {
+        ...targetCol,
+        variant: isDone ? 'done' : 'pending',
+        statusText: isDone
+            ? st === 'live'
+                ? 'Live'
+                : 'Done'
+            : st === 'rejected'
+                ? 'Rejected'
+                : st === 'needs_qa'
+                    ? 'Needs QA'
+                    : 'Pending',
+        dateText: formatDateShort(rawDate),
+    };
+}
+
+function hasNextManualStep(article) {
+    return MANUAL_STEP_KEYS.some((key) => !article?.[key]);
 }
 
 function NeedsAction({ article }) {
-    if (article.overallStatus === 'done' || !hasNextActionableStep(article)) return null;
+    if (article?.overallStatus === 'done' || !hasNextManualStep(article)) return null;
     return (
-        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.7, mb: 0.35 }}>
-            <Box
-                sx={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: '50%',
-                    bgcolor: tokens.ink,
-                    position: 'relative',
-                    flexShrink: 0,
-                    animation: `${blink} 1.2s ease-in-out infinite`,
-                    '&::after': {
-                        content: '""',
-                        position: 'absolute',
-                        inset: -3,
-                        borderRadius: '50%',
-                        border: `1px solid ${tokens.ink}`,
-                        animation: `${ping} 1.8s cubic-bezier(.2,.7,.2,1) infinite`,
-                    },
-                }}
-            />
-            <Typography
-                sx={{
-                    fontSize: 9.5,
-                    fontWeight: 600,
-                    letterSpacing: '0.06em',
-                    textTransform: 'uppercase',
-                    color: tokens.inkSoft,
-                }}
-            >
-                Needs action
-            </Typography>
-        </Box>
+        <Typography
+            sx={{
+                fontSize: 9.5,
+                fontWeight: 600,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                color: tokens.inkSoft,
+                mb: 0.25,
+            }}
+        >
+            Needs action
+        </Typography>
     );
 }
 
-function EnterpriseStepCell({ step }) {
-    const { done, inProgress, statusText, dateTime } = step;
+function StatusCell({ variant, statusText, dateText }) {
+    if (variant === 'dash') {
+        return (
+            <Box
+                sx={{
+                    minHeight: 46,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: '8px',
+                    bgcolor: tokens.bg,
+                    border: `1px dashed ${tokens.line}`,
+                }}
+            >
+                <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.inkSoft }}>
+                    —
+                </Typography>
+            </Box>
+        );
+    }
+
+    const isDone = variant === 'done';
+    const bg = isDone ? GREEN_BG : ORANGE_BG;
+    const border = isDone ? GREEN_BORDER : ORANGE_BORDER;
+    const color = isDone ? GREEN_TEXT : ORANGE_TEXT;
 
     return (
         <Box
             sx={{
+                minHeight: 46,
+                py: 0.55,
+                px: 0.75,
+                borderRadius: '8px',
+                bgcolor: bg,
+                border: `1px solid ${border}`,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 0.45,
-                py: 0.5,
-                px: 0.75,
-                borderRadius: '8px',
-                bgcolor: done ? tokens.surfaceMuted : inProgress ? tokens.bg : 'transparent',
-                border: `1px solid ${done || inProgress ? tokens.line : 'transparent'}`,
+                gap: 0.25,
             }}
         >
-            <Stack direction="row" spacing={0.7} alignItems="center" justifyContent="center">
-                {done ? (
-                    <Box
-                        sx={{
-                            width: 22,
-                            height: 22,
-                            borderRadius: '50%',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            bgcolor: tokens.accent,
-                            color: '#FAFAFA',
-                            border: `1px solid ${tokens.accent}`,
-                        }}
-                    >
-                        <CheckIcon sx={{ fontSize: 12, strokeWidth: 2.5 }} />
-                    </Box>
+            <Stack direction="row" spacing={0.5} alignItems="center">
+                {isDone ? (
+                    <CheckIcon sx={{ fontSize: 13, color }} />
                 ) : (
-                    <Box
-                        sx={{
-                            width: 22,
-                            height: 22,
-                            borderRadius: '50%',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            bgcolor: tokens.paper,
-                            border: `1px solid ${tokens.line}`,
-                        }}
-                    >
-                        <Box
-                            sx={{
-                                width: 5,
-                                height: 5,
-                                borderRadius: '50%',
-                                bgcolor: inProgress ? tokens.ink : '#BDBDBD',
-                            }}
-                        />
-                    </Box>
+                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: ORANGE_BORDER }} />
                 )}
-
-                <Typography
-                    noWrap
-                    sx={{
-                        fontSize: 11,
-                        fontWeight: done || inProgress ? 600 : 500,
-                        color: done ? tokens.ink : tokens.inkSoft,
-                    }}
-                >
+                <Typography noWrap sx={{ fontSize: 11, fontWeight: 600, color }}>
                     {statusText}
                 </Typography>
             </Stack>
-
-            {dateTime ? (
-                <Box sx={{ textAlign: 'center', lineHeight: 1.2 }}>
-                    <Typography
-                        noWrap
-                        sx={{
-                            fontSize: 10.5,
-                            fontWeight: 500,
-                            color: tokens.ink,
-                            fontVariantNumeric: 'tabular-nums',
-                        }}
-                    >
-                        {dateTime.date}
-                    </Typography>
-                    {dateTime.time && (
-                        <Typography
-                            noWrap
-                            sx={{
-                                fontSize: 10,
-                                color: tokens.inkSoft,
-                                fontVariantNumeric: 'tabular-nums',
-                            }}
-                        >
-                            {dateTime.time}
-                        </Typography>
-                    )}
-                </Box>
-            ) : (
-                <Typography
-                    sx={{
-                        fontSize: 10.5,
-                        color: tokens.inkSoft,
-                        lineHeight: 1.2,
-                        fontVariantNumeric: 'tabular-nums',
-                    }}
-                >
-                    No timestamp
+            {dateText && (
+                <Typography noWrap sx={{ fontSize: 10, color, fontVariantNumeric: 'tabular-nums' }}>
+                    {dateText}
                 </Typography>
             )}
         </Box>
     );
 }
 
+const gridHeaderCellSx = {
+    px: 1,
+    py: 1.4,
+    fontSize: 11.5,
+    fontWeight: 600,
+    color: tokens.ink,
+    borderBottom: `1px solid ${tokens.lineStrong || tokens.line}`,
+    borderRight: `1px solid ${tokens.line}`,
+    whiteSpace: 'nowrap',
+};
+
+const gridBodyCellSx = {
+    px: 0.75,
+    py: 1.15,
+    borderBottom: `1px solid ${tokens.line}`,
+    borderRight: `1px solid ${tokens.line}`,
+    verticalAlign: 'middle',
+};
+
 export default function ArticlesPage() {
     const [search, setSearch] = useState('');
-    const [activeFilter, setActiveFilter] = useState('all');
     const [page, setPage] = useState(0);
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [openCreate, setOpenCreate] = useState(false);
     const [form, setForm] = useState(INITIAL_FORM);
     const [selectedArticleId, setSelectedArticleId] = useState(null);
 
-    const queryParams = useMemo(() => {
-        const p = {};
-        if (search.trim()) p.q = search.trim();
-        return p;
-    }, [search]);
-
-    const { articles = [], isLoading, isError, error } = useArticles(queryParams);
+    const { articles = [], isLoading, isError, error } = useArticles();
+    const {
+        rows: socialRows = [],
+        columns: socialColumns = [],
+        isError: isSocialError,
+        error: socialError,
+    } = useSocialMediaTracker();
     const createMutation = useCreateArticle();
+
+    const combinedArticles = useMemo(
+        () => combineArticlesWithSocial(articles, socialRows),
+        [articles, socialRows]
+    );
 
     const filteredArticles = useMemo(() => {
         const q = search.trim().toLowerCase();
-        const list = articles.filter((a) => {
-            if (!matchesFilter(a, activeFilter)) return false;
-            if (!q) return true;
-            const sku = String(a.skuCode || '').toLowerCase();
-            const name = String(a.name || '').toLowerCase();
-            return sku.includes(q) || name.includes(q);
-        });
-
-        return [...list].sort(
-            (a, b) => (a.overallStatus === 'done' ? 1 : 0) - (b.overallStatus === 'done' ? 1 : 0)
+        if (!q) return combinedArticles;
+        return combinedArticles.filter(
+            (a) =>
+                String(a.skuCode || '').toLowerCase().includes(q) ||
+                String(a.name || '').toLowerCase().includes(q)
         );
-    }, [articles, activeFilter, search]);
+    }, [combinedArticles, search]);
 
-    const paginatedArticles = useMemo(() => {
-        const start = page * rowsPerPage;
-        return filteredArticles.slice(start, start + rowsPerPage);
-    }, [filteredArticles, page, rowsPerPage]);
+    const paginatedArticles = useMemo(
+        () => filteredArticles.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
+        [filteredArticles, page, rowsPerPage]
+    );
 
-    const handleReset = () => {
-        setSearch('');
-        setActiveFilter('all');
-        setPage(0);
-    };
+    const selectedArticle = useMemo(
+        () => combinedArticles.find((a) => a.id === selectedArticleId) || null,
+        [combinedArticles, selectedArticleId]
+    );
 
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
-        const payload = { skuCode: form.skuCode.trim() };
-        if (form.name.trim()) payload.name = form.name.trim();
-
-        await createMutation.mutateAsync(payload);
+        await createMutation.mutateAsync({
+            skuCode: form.skuCode.trim(),
+            ...(form.name.trim() ? { name: form.name.trim() } : {}),
+        });
         setForm(INITIAL_FORM);
         setOpenCreate(false);
     };
 
+    const totalCols = 1 + ARTICLE_STEPS.length + SOCIAL_DELIVERABLE_COLS.length + 1;
+
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
-                title="Articles List"
-                subtitle="Track all 5 lifecycle steps with timestamps and linked work orders."
+                title="Articles & Social Tracker"
+                subtitle="Lifecycle steps (with work-order shoot sync) and social deliverables in one grid."
                 action={
                     <Button
                         variant="contained"
                         startIcon={<AddIcon fontSize="small" />}
                         onClick={() => setOpenCreate(true)}
-                        sx={{
-                            bgcolor: tokens.accent,
-                            color: '#FAFAFA',
-                            borderRadius: '8px',
-                            px: 2.2,
-                            py: 0.95,
-                            fontSize: 13,
-                            fontWeight: 500,
-                            boxShadow: 'none',
-                            '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
-                        }}
+                        sx={{ bgcolor: tokens.accent, '&:hover': { bgcolor: tokens.accentHover } }}
                     >
                         New Article
                     </Button>
                 }
             />
 
-            {isError && (
-                <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
-                    {error?.message || 'Failed to load articles.'}
+            {(isError || isSocialError) && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                    {error?.message || socialError?.message || 'Failed to load data.'}
                 </Alert>
             )}
 
-            <Paper
-                elevation={0}
-                sx={{
-                    bgcolor: tokens.paper,
-                    border: `1px solid ${tokens.line}`,
-                    borderRadius: '10px',
-                    p: 1.5,
-                    mb: 2,
-                    display: 'flex',
-                    flexDirection: { xs: 'column', lg: 'row' },
-                    justifyContent: 'space-between',
-                    alignItems: { xs: 'stretch', lg: 'center' },
-                    gap: 1.5,
-                }}
-            >
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                    {FILTER_TABS.map((tab) => {
-                        const isSelected = activeFilter === tab.key;
-                        return (
-                            <Button
-                                key={tab.key}
-                                size="small"
-                                onClick={() => {
-                                    setActiveFilter(tab.key);
-                                    setPage(0);
-                                }}
-                                sx={{
-                                    borderRadius: '8px',
-                                    px: 1.5,
-                                    py: 0.7,
-                                    fontSize: 12.5,
-                                    fontWeight: isSelected ? 600 : 500,
-                                    bgcolor: isSelected ? tokens.accent : tokens.surfaceMuted,
-                                    color: isSelected ? '#FAFAFA' : tokens.inkSoft,
-                                    border: `1px solid ${isSelected ? tokens.accent : tokens.line}`,
-                                    '&:hover': {
-                                        bgcolor: isSelected ? tokens.accentHover : tokens.surface,
-                                        color: isSelected ? '#FAFAFA' : tokens.ink,
-                                    },
-                                }}
-                            >
-                                {tab.label}
-                            </Button>
-                        );
-                    })}
-                </Stack>
-
-                <Stack direction="row" spacing={1} alignItems="center">
+            <Paper elevation={0} sx={{ p: 1.5, mb: 2, border: `1px solid ${tokens.line}`, borderRadius: '10px' }}>
+                <Stack direction="row" spacing={1} justifyContent="flex-end">
                     <TextField
                         size="small"
                         value={search}
@@ -507,32 +416,18 @@ export default function ArticlesPage() {
                         InputProps={{
                             startAdornment: (
                                 <InputAdornment position="start">
-                                    <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
+                                    <SearchIcon fontSize="small" />
                                 </InputAdornment>
                             ),
                         }}
-                        sx={{
-                            minWidth: { xs: '100%', sm: 240 },
-                            '& .MuiOutlinedInput-root': {
-                                bgcolor: tokens.bg,
-                                borderRadius: '8px',
-                                fontSize: 13,
-                                '& fieldset': { borderColor: tokens.line },
-                                '&:hover fieldset': { borderColor: tokens.inkSoft },
-                                '&.Mui-focused fieldset': { borderColor: tokens.accent },
-                            },
-                        }}
                     />
-                    {(activeFilter !== 'all' || search) && (
-                        <Tooltip title="Reset filters">
+                    {search && (
+                        <Tooltip title="Reset">
                             <IconButton
                                 size="small"
-                                onClick={handleReset}
-                                sx={{
-                                    border: `1px solid ${tokens.line}`,
-                                    borderRadius: '8px',
-                                    color: tokens.inkSoft,
-                                    '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
+                                onClick={() => {
+                                    setSearch('');
+                                    setPage(0);
                                 }}
                             >
                                 <RestartAltIcon fontSize="small" />
@@ -542,200 +437,90 @@ export default function ArticlesPage() {
                 </Stack>
             </Paper>
 
-            <Paper
-                elevation={0}
-                sx={{
-                    bgcolor: tokens.paper,
-                    border: `1px solid ${tokens.line}`,
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                }}
-            >
-                <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 1180, tableLayout: 'fixed' }}>
+            <Paper elevation={0} sx={{ border: `1px solid ${tokens.line}`, borderRadius: '10px', overflow: 'hidden' }}>
+                <TableContainer sx={{ overflowX: 'auto' }}>
+                    <Table
+                        sx={{
+                            minWidth: 1620,
+                            tableLayout: 'fixed',
+                            borderCollapse: 'separate',
+                            borderSpacing: 0,
+                        }}
+                    >
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell
-                                    align="left"
-                                    sx={{
-                                        width: 210,
-                                        px: 2,
-                                        py: 1.5,
-                                        fontSize: 11.5,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        borderRight: `1px solid ${tokens.line}`,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
-                                    Article
-                                </TableCell>
-
+                                <TableCell sx={{ ...gridHeaderCellSx, width: 220, px: 2 }}>Article</TableCell>
                                 {ARTICLE_STEPS.map((st) => (
-                                    <TableCell
-                                        key={st.key}
-                                        align="center"
-                                        sx={{
-                                            width: st.width,
-                                            px: 1,
-                                            py: 1.5,
-                                            fontSize: 11.5,
-                                            fontWeight: 600,
-                                            color: tokens.ink,
-                                            borderBottom: `1px solid ${tokens.line}`,
-                                            borderRight: `1px solid ${tokens.line}`,
-                                            whiteSpace: 'nowrap',
-                                        }}
-                                    >
+                                    <TableCell key={st.key} align="center" sx={{ ...gridHeaderCellSx, width: st.width }}>
                                         {st.label}
                                     </TableCell>
                                 ))}
-
-                                <TableCell
-                                    align="center"
-                                    sx={{
-                                        width: 90,
-                                        px: 1,
-                                        py: 1.5,
-                                        fontSize: 11.5,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        borderRight: `1px solid ${tokens.line}`,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
-                                    # Orders
-                                </TableCell>
-
-                                <TableCell
-                                    align="center"
-                                    sx={{
-                                        width: 80,
-                                        px: 1,
-                                        py: 1.5,
-                                        fontSize: 11.5,
-                                        fontWeight: 600,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        whiteSpace: 'nowrap',
-                                    }}
-                                >
+                                {SOCIAL_DELIVERABLE_COLS.map((col) => (
+                                    <TableCell key={col.key} align="center" sx={{ ...gridHeaderCellSx, width: col.width }}>
+                                        {col.label}
+                                    </TableCell>
+                                ))}
+                                <TableCell align="center" sx={{ ...gridHeaderCellSx, width: 80, borderRight: 'none' }}>
                                     View
                                 </TableCell>
                             </TableRow>
                         </TableHead>
-
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={8} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={totalCols} align="center" sx={{ py: 5 }}>
                                         Loading articles...
                                     </TableCell>
                                 </TableRow>
                             ) : paginatedArticles.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={8} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
-                                        No articles match the current filters.
+                                    <TableCell colSpan={totalCols} align="center" sx={{ py: 5 }}>
+                                        No articles found.
                                     </TableCell>
                                 </TableRow>
                             ) : (
                                 paginatedArticles.map((row) => {
-                                    const steps = getStepDetails(row);
-                                    const orderCount = getUniqueWorkOrderCount(row);
+                                    const stepCells = getStepDetails(row);
+                                    const socialCells = SOCIAL_DELIVERABLE_COLS.map((col) =>
+                                        findSocialCell(row.socialTrackerRows, col)
+                                    );
 
                                     return (
-                                        <TableRow
-                                            key={row.id}
-                                            hover
-                                            sx={{
-                                                '&:hover': { bgcolor: tokens.bg },
-                                                '& td': {
-                                                    borderBottom: `1px solid ${tokens.line}`,
-                                                    verticalAlign: 'middle',
-                                                    py: 1.2,
-                                                },
-                                            }}
-                                        >
-                                            <TableCell
-                                                align="left"
-                                                sx={{ px: 2, borderRight: `1px solid ${tokens.line}` }}
-                                            >
+                                        <TableRow key={row.id} hover sx={{ '&:hover': { bgcolor: tokens.bg } }}>
+                                            <TableCell sx={{ ...gridBodyCellSx, px: 2 }}>
                                                 <NeedsAction article={row} />
-                                                <Typography
-                                                    noWrap
-                                                    sx={{
-                                                        fontSize: 13,
-                                                        fontWeight: 600,
-                                                        color: tokens.ink,
-                                                        fontVariantNumeric: 'tabular-nums',
-                                                    }}
-                                                >
+                                                <Typography noWrap sx={{ fontSize: 13, fontWeight: 600 }}>
                                                     {row.skuCode}
                                                 </Typography>
-                                                <Typography noWrap sx={{ fontSize: 12, color: tokens.inkSoft, mt: 0.15 }}>
+                                                <Typography noWrap sx={{ fontSize: 12, color: tokens.inkSoft }}>
                                                     {row.name || 'No article category'}
                                                 </Typography>
                                             </TableCell>
 
-                                            {steps.map((st) => (
-                                                <TableCell
-                                                    key={st.key}
-                                                    align="center"
-                                                    sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}
-                                                >
-                                                    <EnterpriseStepCell step={st} />
+                                            {stepCells.map((st) => (
+                                                <TableCell key={st.key} align="center" sx={gridBodyCellSx}>
+                                                    <StatusCell
+                                                        variant={st.variant}
+                                                        statusText={st.statusText}
+                                                        dateText={st.dateText}
+                                                    />
                                                 </TableCell>
                                             ))}
 
-                                            <TableCell
-                                                align="center"
-                                                sx={{ px: 1, borderRight: `1px solid ${tokens.line}` }}
-                                            >
-                                                <Box
-                                                    component="span"
-                                                    sx={{
-                                                        display: 'inline-block',
-                                                        px: 1.25,
-                                                        py: 0.35,
-                                                        borderRadius: '6px',
-                                                        bgcolor: tokens.surfaceMuted,
-                                                        border: `1px solid ${tokens.line}`,
-                                                        fontSize: 12,
-                                                        fontWeight: 600,
-                                                        color: tokens.ink,
-                                                        fontVariantNumeric: 'tabular-nums',
-                                                    }}
-                                                >
-                                                    {orderCount}
-                                                </Box>
-                                            </TableCell>
+                                            {socialCells.map((cell) => (
+                                                <TableCell key={cell.key} align="center" sx={gridBodyCellSx}>
+                                                    <StatusCell
+                                                        variant={cell.variant}
+                                                        statusText={cell.statusText}
+                                                        dateText={cell.dateText}
+                                                    />
+                                                </TableCell>
+                                            ))}
 
-                                            <TableCell align="center" sx={{ px: 1 }}>
-                                                <Tooltip disableInteractive title="View details & work orders" placement="top">
-                                                    <IconButton
-                                                        size="small"
-                                                        type="button"
-                                                        onClick={() => setSelectedArticleId(row.id)}
-                                                        aria-label="View article details"
-                                                        sx={{
-                                                            width: 30,
-                                                            height: 30,
-                                                            borderRadius: '8px',
-                                                            border: `1px solid ${tokens.line}`,
-                                                            bgcolor: tokens.paper,
-                                                            color: tokens.ink,
-                                                            '&:hover': {
-                                                                bgcolor: tokens.accent,
-                                                                borderColor: tokens.accent,
-                                                                color: '#FAFAFA',
-                                                            },
-                                                        }}
-                                                    >
-                                                        <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
-                                                    </IconButton>
-                                                </Tooltip>
+                                            <TableCell align="center" sx={{ ...gridBodyCellSx, borderRight: 'none' }}>
+                                                <IconButton size="small" onClick={() => setSelectedArticleId(row.id)}>
+                                                    <VisibilityOutlinedIcon fontSize="small" />
+                                                </IconButton>
                                             </TableCell>
                                         </TableRow>
                                     );
@@ -749,53 +534,20 @@ export default function ArticlesPage() {
                     component="div"
                     count={filteredArticles.length}
                     page={page}
-                    onPageChange={(_, nextPage) => setPage(nextPage)}
+                    onPageChange={(_, p) => setPage(p)}
                     rowsPerPage={rowsPerPage}
                     onRowsPerPageChange={(e) => {
                         setRowsPerPage(parseInt(e.target.value, 10));
                         setPage(0);
                     }}
                     rowsPerPageOptions={[10, 20, 50]}
-                    sx={{
-                        borderTop: `1px solid ${tokens.line}`,
-                        bgcolor: tokens.paper,
-                        color: tokens.inkSoft,
-                        fontSize: 12.5,
-                    }}
                 />
             </Paper>
 
-            <Dialog
-                open={openCreate}
-                onClose={() => setOpenCreate(false)}
-                fullWidth
-                maxWidth="xs"
-                PaperProps={{
-                    elevation: 0,
-                    sx: {
-                        bgcolor: tokens.paper,
-                        border: `1px solid ${tokens.line}`,
-                        borderRadius: '12px',
-                    },
-                }}
-            >
+            <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="xs">
                 <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle
-                        sx={{
-                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
-                            fontSize: 24,
-                            fontWeight: 700,
-                            color: tokens.ink,
-                        }}
-                    >
-                        Create Article
-                    </DialogTitle>
+                    <DialogTitle>Create Article</DialogTitle>
                     <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-                        {createMutation.isError && (
-                            <Alert severity="error">
-                                {createMutation.error?.message || 'Could not create article.'}
-                            </Alert>
-                        )}
                         <TextField
                             label="Article Name"
                             size="small"
@@ -810,24 +562,9 @@ export default function ArticlesPage() {
                             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                         />
                     </DialogContent>
-                    <DialogActions sx={{ px: 3, pb: 2 }}>
-                        <Button
-                            onClick={() => setOpenCreate(false)}
-                            disabled={createMutation.isPending}
-                            sx={{ color: tokens.inkSoft }}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            type="submit"
-                            variant="contained"
-                            disabled={createMutation.isPending}
-                            sx={{
-                                bgcolor: tokens.accent,
-                                color: '#FAFAFA',
-                                '&:hover': { bgcolor: tokens.accentHover },
-                            }}
-                        >
+                    <DialogActions>
+                        <Button onClick={() => setOpenCreate(false)}>Cancel</Button>
+                        <Button type="submit" variant="contained" disabled={createMutation.isPending}>
                             {createMutation.isPending ? 'Saving...' : 'Create'}
                         </Button>
                     </DialogActions>
@@ -836,7 +573,8 @@ export default function ArticlesPage() {
 
             <ArticleDetailDrawer
                 articleId={selectedArticleId}
-                fallbackArticle={articles.find((a) => a.id === selectedArticleId) || null}
+                fallbackArticle={selectedArticle}
+                socialColumns={socialColumns}
                 onClose={() => setSelectedArticleId(null)}
             />
         </Box>

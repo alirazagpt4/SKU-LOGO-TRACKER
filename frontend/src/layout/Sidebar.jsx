@@ -23,8 +23,8 @@ const DRAWER_WIDTH = 240;
 const RAIL_WIDTH = 72;
 
 const NAV_ITEMS = [
-    { label: 'Articles', path: '/articles', icon: <Inventory2Icon fontSize="small" /> },
-    { label: 'Social Media Tracker', path: '/social-media-tracker', icon: <ShareIcon fontSize="small" /> },
+    { label: 'Social Media Tracker', path: '/articles', icon: <ShareIcon fontSize="small" /> },
+    // { label: 'Social Media Tracker', path: '/social-media-tracker', icon: <ShareIcon fontSize="small" /> },
     { label: 'Work Orders', path: '/work-orders', icon: <AssignmentIcon fontSize="small" /> },
     { label: 'Master Data', path: '/master-data', icon: <Database fontSize="small" /> },
 ];

@@ -2117,9 +2117,9 @@ export default function WorkOrdersPage() {
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
                 {[
                     { key: 'all', label: `All (${statusCounts.all})` },
+                    { key: 'done', label: `Done (${statusCounts.done})` },
                     { key: 'pending', label: `Pending (${statusCounts.pending})` },
                     { key: 'delayed', label: `Delayed (${statusCounts.delayed})` },
-                    { key: 'done', label: `Done (${statusCounts.done})` },
                     { key: 'cancelled', label: `Cancelled (${statusCounts.cancelled})` },
                 ].map((chip) => (
                     <Chip

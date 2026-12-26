@@ -1,18 +1,21 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
     Alert,
     Box,
     Button,
+    Chip,
     CircularProgress,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
     Divider,
+    Link,
     Paper,
     Stack,
     Typography,
 } from '@mui/material';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { articlesApi } from '../api/articles.api';
 import { workOrdersApi } from '../api/workOrders.api';
@@ -38,7 +41,7 @@ const STEPS_SUMMARY = [
             'aiShootReceivedAt',
             'step3Date',
         ],
-        manual: true,
+        manual: false,
     },
     {
         key: 'step4SampleReturned',
@@ -61,6 +64,13 @@ const STEPS_SUMMARY = [
         dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'],
         manual: true,
     },
+];
+
+const SOCIAL_DELIVERABLE_DEFS = [
+    { key: 'reel', label: 'Reel', matchers: ['reel', 'reels'] },
+    { key: 'story', label: 'Story', matchers: ['story', 'stories'] },
+    { key: 'post', label: 'Post', matchers: ['post', 'posts', 'feed'] },
+    { key: 'carousel', label: 'Carousel', matchers: ['carousel', 'carousels'] },
 ];
 
 function formatDateTime(value) {
@@ -125,7 +135,6 @@ function buildStatusLabel(flags, allApproved, article) {
         return article?.step6LiveOnShopify ? 'Approved · Live' : 'Completed';
     }
     if (article?.step6LiveOnShopify) return 'Live';
-    if (flags.has('social') && flags.size === 1) return 'In Progress';
     return 'In Progress';
 }
 
@@ -230,7 +239,92 @@ function normalizeWorkOrderItems(article, fallbackList) {
     });
 }
 
-export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClose }) {
+function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = []) {
+    const rows = Array.isArray(article?.socialTrackerRows)
+        ? article.socialTrackerRows
+        : Array.isArray(fallbackArticle?.socialTrackerRows)
+            ? fallbackArticle.socialTrackerRows
+            : [];
+
+    const defs = [...SOCIAL_DELIVERABLE_DEFS];
+    if (Array.isArray(socialColumns)) {
+        for (const col of socialColumns) {
+            const key = String(col?.key || col?.id || col || '').toLowerCase();
+            if (!key) continue;
+            if (!defs.some((d) => d.key === key || d.matchers.includes(key))) {
+                defs.push({
+                    key,
+                    label: col?.label || col?.title || key,
+                    matchers: [key],
+                });
+            }
+        }
+    }
+
+    return defs.map((def) => {
+        const candidates = [];
+
+        for (const row of rows) {
+            const cols = row?.columns || {};
+            if (cols[def.key]) {
+                candidates.push(cols[def.key]);
+                continue;
+            }
+            for (const [k, cell] of Object.entries(cols)) {
+                const lower = String(k).toLowerCase();
+                if (def.matchers.some((m) => lower.includes(m))) {
+                    candidates.push(cell);
+                    break;
+                }
+            }
+        }
+
+        const active = candidates.filter(Boolean);
+        const chosen =
+            active.find((c) => {
+                const st = String(c?.status || '').toLowerCase();
+                return st === 'live' || st === 'approved';
+            }) || active[0] || null;
+
+        const rawStatus = String(chosen?.status || '').toLowerCase();
+        const isDone = rawStatus === 'live' || rawStatus === 'approved';
+        const isRejected = rawStatus === 'rejected';
+        const rawDate =
+            chosen?.liveAt ||
+            chosen?.approvedAt ||
+            chosen?.updatedAt ||
+            chosen?.submittedAt ||
+            null;
+
+        let statusLabel = '—';
+        if (chosen) {
+            if (rawStatus === 'live') statusLabel = 'Live';
+            else if (rawStatus === 'approved') statusLabel = 'Approved';
+            else if (rawStatus === 'rejected') statusLabel = 'Rejected';
+            else if (rawStatus === 'needs_qa') statusLabel = 'Needs QA';
+            else if (rawStatus) statusLabel = chosen.status;
+            else statusLabel = 'Pending';
+        }
+
+        return {
+            key: def.key,
+            label: def.label,
+            statusLabel,
+            isDone,
+            isRejected,
+            hasData: Boolean(chosen),
+            dateText: rawDate ? formatDateTime(rawDate) : '—',
+            postLink: chosen?.postLink || chosen?.url || null,
+        };
+    });
+}
+
+export default function ArticleDetailDrawer({
+    articleId,
+    fallbackArticle,
+    socialColumns = [],
+    onClose,
+}) {
     const queryClient = useQueryClient();
     const [updatingStepKey, setUpdatingStepKey] = useState(null);
     const [actionError, setActionError] = useState('');
@@ -269,6 +363,7 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                 queryClient.invalidateQueries({ queryKey: ['article-detail', articleId] }),
                 queryClient.invalidateQueries({ queryKey: ['articles'] }),
                 queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
+                queryClient.invalidateQueries({ queryKey: ['social-media-tracker'] }),
             ]);
         },
         onError: (err) => {
@@ -293,7 +388,14 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                     : [];
 
     const currentArticle = article || fallbackArticle;
-    const workOrderRows = normalizeWorkOrderItems(currentArticle, fallbackList);
+    const workOrderRows = useMemo(
+        () => normalizeWorkOrderItems(currentArticle, fallbackList),
+        [currentArticle, fallbackList]
+    );
+    const socialDeliverables = useMemo(
+        () => normalizeSocialDeliverables(article, fallbackArticle, socialColumns),
+        [article, fallbackArticle, socialColumns]
+    );
 
     const isLoading =
         detailQuery.isLoading || (workOrdersQuery.isLoading && !Array.isArray(embeddedWorkOrders));
@@ -301,7 +403,7 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
     const error = detailQuery.error || workOrdersQuery.error;
 
     const handleToggleStep = (step) => {
-        if (!articleId || updatingStepKey) return;
+        if (!articleId || !step.manual || updatingStepKey) return;
         const keys = step.keys || [step.key];
         const nextValue = !keys.some((k) => Boolean(currentArticle?.[k]));
         const payload = keys.reduce((acc, k) => {
@@ -332,19 +434,29 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
         >
             <DialogTitle
                 sx={{
-                    fontFamily: '"Cormorant Garamond", "Georgia", serif',
-                    fontSize: 26,
-                    fontWeight: 700,
+                    fontFamily: 'inherit',
+                    fontSize: 20,
+                    fontWeight: 600,
+                    letterSpacing: '-0.01em',
                     color: tokens.ink,
                     borderBottom: `1px solid ${tokens.line}`,
                     pb: 1.5,
                 }}
             >
                 {currentArticle?.skuCode || 'Article Details'}
-                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, mt: 0.25 }}>
+                <Typography
+                    sx={{
+                        fontFamily: 'inherit',
+                        fontSize: 12.5,
+                        fontWeight: 400,
+                        color: tokens.inkSoft,
+                        mt: 0.25,
+                    }}
+                >
                     {currentArticle?.name || '—'}
                 </Typography>
             </DialogTitle>
+
 
             <DialogContent sx={{ pt: 2.5, pb: 2 }}>
                 {isLoading && !currentArticle ? (
@@ -426,42 +538,137 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                                                             fontVariantNumeric: 'tabular-nums',
                                                         }}
                                                     >
-                                                        {done ? getStepDateText(currentArticle, st.dateKeys) : 'Pending'}
+                                                        {done ? getStepDateText(currentArticle, st.dateKeys) : '—'}
                                                     </Typography>
                                                 </Box>
                                             </Stack>
 
-                                            <Button
-                                                size="small"
-                                                variant={done ? 'outlined' : 'contained'}
-                                                disabled={Boolean(updatingStepKey)}
-                                                onClick={() => handleToggleStep(st)}
-                                                sx={{
-                                                    flexShrink: 0,
-                                                    textTransform: 'none',
-                                                    fontSize: 11,
-                                                    borderRadius: '7px',
-                                                    bgcolor: done ? 'transparent' : tokens.accent,
-                                                    color: done ? tokens.ink : '#FAFAFA',
-                                                    borderColor: tokens.line,
-                                                    boxShadow: 'none',
-                                                    '&:hover': {
-                                                        bgcolor: done ? tokens.surfaceMuted : tokens.accentHover,
+                                            {st.manual ? (
+                                                <Button
+                                                    size="small"
+                                                    variant={done ? 'outlined' : 'contained'}
+                                                    disabled={Boolean(updatingStepKey)}
+                                                    onClick={() => handleToggleStep(st)}
+                                                    sx={{
+                                                        flexShrink: 0,
+                                                        textTransform: 'none',
+                                                        fontSize: 11,
+                                                        borderRadius: '7px',
+                                                        bgcolor: done ? 'transparent' : tokens.accent,
+                                                        color: done ? tokens.ink : '#FAFAFA',
+                                                        borderColor: tokens.line,
                                                         boxShadow: 'none',
-                                                    },
-                                                }}
-                                            >
-                                                {isBusy ? (
-                                                    <CircularProgress size={13} color="inherit" />
-                                                ) : done ? (
-                                                    'Undo'
-                                                ) : (
-                                                    'Mark Done'
-                                                )}
-                                            </Button>
+                                                        '&:hover': {
+                                                            bgcolor: done ? tokens.surfaceMuted : tokens.accentHover,
+                                                            boxShadow: 'none',
+                                                        },
+                                                    }}
+                                                >
+                                                    {isBusy ? (
+                                                        <CircularProgress size={13} color="inherit" />
+                                                    ) : done ? (
+                                                        'Undo'
+                                                    ) : (
+                                                        'Mark Done'
+                                                    )}
+                                                </Button>
+                                            ) : (
+                                                <Chip
+                                                    size="small"
+                                                    label={done ? 'Synced' : 'Work Order'}
+                                                    variant="outlined"
+                                                    sx={{ fontSize: 10.5, height: 24 }}
+                                                />
+                                            )}
                                         </Box>
                                     );
                                 })}
+                            </Stack>
+                        </Box>
+
+                        <Divider sx={{ borderColor: tokens.line }} />
+
+                        <Box>
+                            <Typography
+                                sx={{
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    letterSpacing: '0.06em',
+                                    textTransform: 'uppercase',
+                                    color: tokens.inkSoft,
+                                    mb: 1,
+                                }}
+                            >
+                                Social Deliverables
+                            </Typography>
+
+                            <Stack spacing={0.75}>
+                                {socialDeliverables.map((item) => (
+                                    <Paper
+                                        key={item.key}
+                                        elevation={0}
+                                        sx={{
+                                            px: 1.25,
+                                            py: 0.85,
+                                            borderRadius: '8px',
+                                            bgcolor: tokens.bg,
+                                            border: `1px solid ${tokens.line}`,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: 1.5,
+                                        }}
+                                    >
+                                        <Box sx={{ minWidth: 0 }}>
+                                            <Typography noWrap sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}>
+                                                {item.label}
+                                            </Typography>
+                                            <Typography
+                                                noWrap
+                                                sx={{
+                                                    fontSize: 11,
+                                                    color: tokens.inkSoft,
+                                                    fontVariantNumeric: 'tabular-nums',
+                                                }}
+                                            >
+                                                {item.dateText}
+                                            </Typography>
+                                        </Box>
+
+                                        <Stack direction="row" spacing={1} alignItems="center">
+                                            {item.postLink && (
+                                                <Link
+                                                    href={item.postLink}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    underline="hover"
+                                                    sx={{
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        gap: 0.3,
+                                                        fontSize: 11,
+                                                        fontWeight: 600,
+                                                    }}
+                                                >
+                                                    Link <OpenInNewIcon sx={{ fontSize: 12 }} />
+                                                </Link>
+                                            )}
+                                            <Chip
+                                                size="small"
+                                                label={item.statusLabel}
+                                                color={
+                                                    item.isDone
+                                                        ? 'success'
+                                                        : item.isRejected
+                                                            ? 'error'
+                                                            : 'default'
+                                                }
+                                                variant={item.hasData ? 'filled' : 'outlined'}
+                                                sx={{ fontSize: 10.5, height: 24 }}
+                                            />
+                                        </Stack>
+                                    </Paper>
+                                ))}
                             </Stack>
                         </Box>
 
@@ -545,7 +752,7 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                                                         fontVariantNumeric: 'tabular-nums',
                                                     }}
                                                 >
-                                                    Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : 'Pending'}
+                                                    Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : '—'}
                                                 </Typography>
                                             </Box>
 
