@@ -40,5 +40,6 @@ export function useArticleDetail(articleId) {
         isLoading: detailQuery.isLoading || (workOrdersQuery.isLoading && !Array.isArray(embeddedWorkOrders)),
         isError: detailQuery.isError || workOrdersQuery.isError,
         error: detailQuery.error || workOrdersQuery.error,
+        refetch: detailQuery.refetch,
     };
 }

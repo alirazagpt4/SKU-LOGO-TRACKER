@@ -3,15 +3,12 @@ import {
     Alert,
     Box,
     Button,
-    CircularProgress,
     Dialog,
     DialogActions,
     DialogContent,
     DialogTitle,
     IconButton,
     InputAdornment,
-    Menu,
-    MenuItem,
     Paper,
     Stack,
     Table,
@@ -30,17 +27,16 @@ import CheckIcon from '@mui/icons-material/Check';
 import SearchIcon from '@mui/icons-material/Search';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import TuneIcon from '@mui/icons-material/Tune';
 import { keyframes } from '@mui/material/styles';
 import ArticleDetailDrawer from '../components/ArticleDetailDrawer';
 import PageHeaderBanner from '../components/PageHeaderBanner';
-import { useArticles, useCreateArticle, useUpdateArticleStep } from '../hooks/useArticles';
+import { useArticles, useCreateArticle } from '../hooks/useArticles';
 import { tokens } from '../theme/theme';
 
 const FILTER_TABS = [
     { key: 'all', label: 'All' },
     { key: 'live_on_website', label: 'Live on website' },
-    { key: 'web_shoot_in_progress', label: 'Web shoot in progress' },
+    { key: 'web_shoot_in_progress', label: 'Shoot in progress' },
     { key: 'sample_received', label: 'Sample Received' },
 ];
 
@@ -55,36 +51,42 @@ const ARTICLE_STEPS = [
         label: 'Sample Received',
         width: 148,
         dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
+        isDone: (a) => Boolean(a?.step1SampleReceived),
     },
     {
-        key: 'step2WebShootReceived',
-        label: 'Web Shoot',
-        width: 142,
-        dateKeys: ['step2WebShootReceivedAt', 'webShootReceivedAt', 'step2Date'],
-    },
-    {
-        key: 'step3AiShootReceived',
-        label: 'AI Shoot',
-        width: 142,
-        dateKeys: ['step3AiShootReceivedAt', 'aiShootReceivedAt', 'step3Date'],
+        key: 'step2ShootReceived',
+        label: 'Web / AI Shoot',
+        width: 164,
+        dateKeys: [
+            'step2WebShootReceivedAt',
+            'webShootReceivedAt',
+            'step2Date',
+            'step3AiShootReceivedAt',
+            'aiShootReceivedAt',
+            'step3Date',
+        ],
+        isDone: (a) => Boolean(a?.step2WebShootReceived || a?.step3AiShootReceived),
     },
     {
         key: 'step4SampleReturned',
         label: 'Sample Returned',
         width: 148,
         dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
+        isDone: (a) => Boolean(a?.step4SampleReturned),
     },
     {
         key: 'step5ProductionReceived',
         label: 'Production Received',
         width: 158,
         dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'],
+        isDone: (a) => Boolean(a?.step5ProductionReceived),
     },
     {
         key: 'step6LiveOnShopify',
         label: 'Live on Website',
         width: 148,
         dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'],
+        isDone: (a) => Boolean(a?.step6LiveOnShopify),
     },
 ];
 
@@ -94,15 +96,6 @@ const MANUAL_STEP_KEYS = new Set([
     'step5ProductionReceived',
     'step6LiveOnShopify',
 ]);
-
-const ACTION_MENU_STEPS = [
-    { key: 'step1SampleReceived', label: 'Sample Received', manual: true },
-    { key: 'step2WebShootReceived', label: 'Web Shoot (Automated)', manual: false },
-    { key: 'step3AiShootReceived', label: 'AI Shoot (Automated)', manual: false },
-    { key: 'step4SampleReturned', label: 'Sample Returned', manual: true },
-    { key: 'step5ProductionReceived', label: 'Production Received', manual: true },
-    { key: 'step6LiveOnShopify', label: 'Live on Website', manual: true },
-];
 
 const ping = keyframes`
   0% { transform: scale(.6); opacity: .9; }
@@ -142,46 +135,46 @@ function getUniqueWorkOrderCount(article) {
 }
 
 function formatDateTimeParts(article, dateKeys = []) {
+    let bestDate = null;
+    let fallbackRaw = null;
+
     for (const k of dateKeys) {
         const val = article?.[k];
         if (!val) continue;
         const d = new Date(val);
         if (!Number.isNaN(d.getTime())) {
-            return {
-                date: d.toLocaleDateString('en-GB', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                }),
-                time: d.toLocaleTimeString('en-US', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: true,
-                }),
-            };
+            if (!bestDate || d.getTime() > bestDate.getTime()) bestDate = d;
+        } else if (!fallbackRaw) {
+            fallbackRaw = String(val);
         }
-        return { date: String(val), time: null };
     }
+
+    if (bestDate) {
+        return {
+            date: bestDate.toLocaleDateString('en-GB', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+            }),
+            time: bestDate.toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+            }),
+        };
+    }
+
+    if (fallbackRaw) return { date: fallbackRaw, time: null };
     return null;
 }
 
 function getStepDetails(article) {
     return ARTICLE_STEPS.map((st, idx) => {
-        const done = Boolean(article[st.key]);
-        const prevDone = idx === 0 ? true : Boolean(article[ARTICLE_STEPS[idx - 1].key]);
+        const done = st.isDone(article);
+        const prevDone = idx === 0 ? true : ARTICLE_STEPS[idx - 1].isDone(article);
         const inProgress = !done && prevDone;
-        const isManual = MANUAL_STEP_KEYS.has(st.key);
         const dateTime = formatDateTimeParts(article, st.dateKeys);
-
-        const statusText = done
-            ? isManual
-                ? 'Done'
-                : 'Received'
-            : inProgress
-                ? 'In Progress'
-                : isManual
-                    ? 'Pending'
-                    : 'Auto';
+        const statusText = done ? 'Done' : inProgress ? 'In Progress' : 'Pending';
 
         return {
             key: st.key,
@@ -189,7 +182,6 @@ function getStepDetails(article) {
             width: st.width,
             done,
             inProgress,
-            isManual,
             statusText,
             dateTime,
         };
@@ -203,15 +195,12 @@ function matchesFilter(article, filterKey) {
         Boolean(article.step6LiveOnShopify) ||
         String(article.overallStatus || '').toLowerCase() === 'done';
 
-    const isWebShootInProgress =
-        !article.step2WebShootReceived &&
-        Boolean(article.step1SampleReceived) &&
-        !isLive;
-
+    const hasShoot = Boolean(article.step2WebShootReceived || article.step3AiShootReceived);
+    const isShootInProgress = !hasShoot && Boolean(article.step1SampleReceived) && !isLive;
     const isSampleReceived = Boolean(article.step1SampleReceived);
 
     if (filterKey === 'live_on_website') return isLive;
-    if (filterKey === 'web_shoot_in_progress') return isWebShootInProgress;
+    if (filterKey === 'web_shoot_in_progress') return isShootInProgress;
     if (filterKey === 'sample_received') return isSampleReceived;
 
     return true;
@@ -259,7 +248,6 @@ function NeedsAction({ article }) {
     );
 }
 
-// Tick icon is rendered ONLY when step is done; pending/in-progress stay read-only in list.
 function EnterpriseStepCell({ step }) {
     const { done, inProgress, statusText, dateTime } = step;
 
@@ -381,9 +369,6 @@ export default function ArticlesPage() {
     const [openCreate, setOpenCreate] = useState(false);
     const [form, setForm] = useState(INITIAL_FORM);
     const [selectedArticleId, setSelectedArticleId] = useState(null);
-    const [updatingKey, setUpdatingKey] = useState(null);
-    const [stepError, setStepError] = useState('');
-    const [actionMenu, setActionMenu] = useState({ anchorEl: null, article: null });
 
     const queryParams = useMemo(() => {
         const p = {};
@@ -393,7 +378,6 @@ export default function ArticlesPage() {
 
     const { articles = [], isLoading, isError, error } = useArticles(queryParams);
     const createMutation = useCreateArticle();
-    const updateStepMutation = useUpdateArticleStep();
 
     const filteredArticles = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -431,38 +415,11 @@ export default function ArticlesPage() {
         setOpenCreate(false);
     };
 
-    const handleToggleStep = async (article, stepKey) => {
-        if (!article?.id || !MANUAL_STEP_KEYS.has(stepKey) || updatingKey) return;
-        const lockId = `${article.id}:${stepKey}`;
-        const nextVal = !Boolean(article[stepKey]);
-
-        setStepError('');
-        setUpdatingKey(lockId);
-        try {
-            await updateStepMutation.mutateAsync({
-                id: article.id,
-                payload: { [stepKey]: nextVal },
-            });
-        } catch (err) {
-            setStepError(err?.message || 'Could not update article step.');
-        } finally {
-            setUpdatingKey(null);
-        }
-    };
-
-    const openActionMenu = (event, article) => {
-        setActionMenu({ anchorEl: event.currentTarget, article });
-    };
-
-    const closeActionMenu = () => {
-        setActionMenu({ anchorEl: null, article: null });
-    };
-
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
                 title="Articles List"
-                subtitle="Track all 6 lifecycle steps with timestamps and linked work orders."
+                subtitle="Track all 5 lifecycle steps with timestamps and linked work orders."
                 action={
                     <Button
                         variant="contained"
@@ -485,13 +442,12 @@ export default function ArticlesPage() {
                 }
             />
 
-            {(isError || stepError) && (
+            {isError && (
                 <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>
-                    {stepError || error?.message || 'Failed to load articles.'}
+                    {error?.message || 'Failed to load articles.'}
                 </Alert>
             )}
 
-            {/* Filter Tabs + Search Row */}
             <Paper
                 elevation={0}
                 sx={{
@@ -586,7 +542,6 @@ export default function ArticlesPage() {
                 </Stack>
             </Paper>
 
-            {/* Symmetrical Enterprise Table */}
             <Paper
                 elevation={0}
                 sx={{
@@ -597,7 +552,7 @@ export default function ArticlesPage() {
                 }}
             >
                 <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 1330, tableLayout: 'fixed' }}>
+                    <Table sx={{ minWidth: 1180, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
                                 <TableCell
@@ -657,7 +612,7 @@ export default function ArticlesPage() {
                                 <TableCell
                                     align="center"
                                     sx={{
-                                        width: 110,
+                                        width: 80,
                                         px: 1,
                                         py: 1.5,
                                         fontSize: 11.5,
@@ -667,7 +622,7 @@ export default function ArticlesPage() {
                                         whiteSpace: 'nowrap',
                                     }}
                                 >
-                                    Actions
+                                    View
                                 </TableCell>
                             </TableRow>
                         </TableHead>
@@ -675,13 +630,13 @@ export default function ArticlesPage() {
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={9} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={8} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         Loading articles...
                                     </TableCell>
                                 </TableRow>
                             ) : paginatedArticles.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={9} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={8} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         No articles match the current filters.
                                     </TableCell>
                                 </TableRow>
@@ -758,60 +713,29 @@ export default function ArticlesPage() {
                                             </TableCell>
 
                                             <TableCell align="center" sx={{ px: 1 }}>
-                                                <Stack direction="row" spacing={0.6} justifyContent="center" alignItems="center">
-                                                    <Tooltip disableInteractive title="Step actions" placement="top">
-                                                        <span>
-                                                            <IconButton
-                                                                size="small"
-                                                                type="button"
-                                                                disabled={Boolean(updatingKey)}
-                                                                onClick={(e) => openActionMenu(e, row)}
-                                                                aria-label="Article actions"
-                                                                sx={{
-                                                                    width: 30,
-                                                                    height: 30,
-                                                                    borderRadius: '8px',
-                                                                    border: `1px solid ${tokens.line}`,
-                                                                    bgcolor: tokens.paper,
-                                                                    color: tokens.ink,
-                                                                    '&:hover': {
-                                                                        bgcolor: tokens.surfaceMuted,
-                                                                    },
-                                                                }}
-                                                            >
-                                                                {updatingKey?.startsWith(`${row.id}:`) ? (
-                                                                    <CircularProgress size={14} color="inherit" />
-                                                                ) : (
-                                                                    <TuneIcon sx={{ fontSize: 15 }} />
-                                                                )}
-                                                            </IconButton>
-                                                        </span>
-                                                    </Tooltip>
-
-                                                    <Tooltip disableInteractive title="View details & work orders" placement="top">
-                                                        <IconButton
-                                                            size="small"
-                                                            type="button"
-                                                            onClick={() => setSelectedArticleId(row.id)}
-                                                            aria-label="View article details"
-                                                            sx={{
-                                                                width: 30,
-                                                                height: 30,
-                                                                borderRadius: '8px',
-                                                                border: `1px solid ${tokens.line}`,
-                                                                bgcolor: tokens.paper,
-                                                                color: tokens.ink,
-                                                                '&:hover': {
-                                                                    bgcolor: tokens.accent,
-                                                                    borderColor: tokens.accent,
-                                                                    color: '#FAFAFA',
-                                                                },
-                                                            }}
-                                                        >
-                                                            <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
-                                                        </IconButton>
-                                                    </Tooltip>
-                                                </Stack>
+                                                <Tooltip disableInteractive title="View details & work orders" placement="top">
+                                                    <IconButton
+                                                        size="small"
+                                                        type="button"
+                                                        onClick={() => setSelectedArticleId(row.id)}
+                                                        aria-label="View article details"
+                                                        sx={{
+                                                            width: 30,
+                                                            height: 30,
+                                                            borderRadius: '8px',
+                                                            border: `1px solid ${tokens.line}`,
+                                                            bgcolor: tokens.paper,
+                                                            color: tokens.ink,
+                                                            '&:hover': {
+                                                                bgcolor: tokens.accent,
+                                                                borderColor: tokens.accent,
+                                                                color: '#FAFAFA',
+                                                            },
+                                                        }}
+                                                    >
+                                                        <VisibilityOutlinedIcon sx={{ fontSize: 16 }} />
+                                                    </IconButton>
+                                                </Tooltip>
                                             </TableCell>
                                         </TableRow>
                                     );
@@ -840,46 +764,6 @@ export default function ArticlesPage() {
                     }}
                 />
             </Paper>
-
-            {/* Row Actions Menu */}
-            <Menu
-                anchorEl={actionMenu.anchorEl}
-                open={Boolean(actionMenu.anchorEl && actionMenu.article)}
-                onClose={closeActionMenu}
-                PaperProps={{
-                    sx: {
-                        bgcolor: tokens.paper,
-                        border: `1px solid ${tokens.line}`,
-                        borderRadius: '10px',
-                        minWidth: 230,
-                    },
-                }}
-            >
-                {actionMenu.article &&
-                    ACTION_MENU_STEPS.map((st) => {
-                        const isDone = Boolean(actionMenu.article[st.key]);
-                        const isBusy = updatingKey === `${actionMenu.article.id}:${st.key}`;
-                        return (
-                            <MenuItem
-                                key={st.key}
-                                disabled={!st.manual || isBusy}
-                                onClick={async () => {
-                                    const target = actionMenu.article;
-                                    closeActionMenu();
-                                    if (st.manual) {
-                                        await handleToggleStep(target, st.key);
-                                    }
-                                }}
-                                sx={{ fontSize: 13, justifyContent: 'space-between', gap: 2 }}
-                            >
-                                <span>{st.label}</span>
-                                <Typography sx={{ fontSize: 11.5, color: isDone ? tokens.ink : tokens.inkSoft }}>
-                                    {!st.manual ? (isDone ? 'Done' : 'Auto') : isDone ? 'Undo' : 'Mark Done'}
-                                </Typography>
-                            </MenuItem>
-                        );
-                    })}
-            </Menu>
 
             <Dialog
                 open={openCreate}

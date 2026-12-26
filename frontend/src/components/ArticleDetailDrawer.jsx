@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
     Alert,
     Box,
@@ -12,18 +13,54 @@ import {
     Stack,
     Typography,
 } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { articlesApi } from '../api/articles.api';
 import { workOrdersApi } from '../api/workOrders.api';
 import { tokens } from '../theme/theme';
 
 const STEPS_SUMMARY = [
-    { key: 'step1SampleReceived', label: 'Sample Received', dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'] },
-    { key: 'step2WebShootReceived', label: 'Web Shoot', dateKeys: ['step2WebShootReceivedAt', 'webShootReceivedAt', 'step2Date'] },
-    { key: 'step3AiShootReceived', label: 'AI Shoot', dateKeys: ['step3AiShootReceivedAt', 'aiShootReceivedAt', 'step3Date'] },
-    { key: 'step4SampleReturned', label: 'Sample Returned', dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'] },
-    { key: 'step5ProductionReceived', label: 'Production Received', dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'] },
-    { key: 'step6LiveOnShopify', label: 'Live on Website', dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'] },
+    {
+        key: 'step1SampleReceived',
+        keys: ['step1SampleReceived'],
+        label: 'Sample Received',
+        dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
+        manual: true,
+    },
+    {
+        key: 'step2ShootReceived',
+        keys: ['step2WebShootReceived', 'step3AiShootReceived'],
+        label: 'Web / AI Shoot',
+        dateKeys: [
+            'step2WebShootReceivedAt',
+            'webShootReceivedAt',
+            'step2Date',
+            'step3AiShootReceivedAt',
+            'aiShootReceivedAt',
+            'step3Date',
+        ],
+        manual: true,
+    },
+    {
+        key: 'step4SampleReturned',
+        keys: ['step4SampleReturned'],
+        label: 'Sample Returned',
+        dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
+        manual: true,
+    },
+    {
+        key: 'step5ProductionReceived',
+        keys: ['step5ProductionReceived'],
+        label: 'Production Received',
+        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'],
+        manual: true,
+    },
+    {
+        key: 'step6LiveOnShopify',
+        keys: ['step6LiveOnShopify'],
+        label: 'Live on Website',
+        dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt', 'step6Date'],
+        manual: true,
+    },
 ];
 
 function formatDateTime(value) {
@@ -45,10 +82,22 @@ function formatDateTime(value) {
 
 function getStepDateText(article, dateKeys = []) {
     if (!article) return '—';
+    let bestDate = null;
+    let fallbackRaw = null;
+
     for (const k of dateKeys) {
-        if (article[k]) return formatDateTime(article[k]);
+        const val = article[k];
+        if (!val) continue;
+        const d = new Date(val);
+        if (!Number.isNaN(d.getTime())) {
+            if (!bestDate || d.getTime() > bestDate.getTime()) bestDate = d;
+        } else if (!fallbackRaw) {
+            fallbackRaw = String(val);
+        }
     }
-    return '—';
+
+    if (bestDate) return formatDateTime(bestDate.toISOString());
+    return fallbackRaw || '—';
 }
 
 function maxDateIso(a, b) {
@@ -155,8 +204,11 @@ function normalizeWorkOrderItems(article, fallbackList) {
 
     return Array.from(byOrderKey.values()).map((entry) => {
         const labels = [];
-        if (entry.flags.has('web')) labels.push('Web Shoot');
-        if (entry.flags.has('ai')) labels.push('AI Shoot');
+        const hasShoot =
+            entry.flags.has('web') ||
+            entry.flags.has('ai') ||
+            /shoot/i.test(String(entry.fallbackType || ''));
+        if (hasShoot) labels.push('Web + AI Shoot');
         if (entry.flags.has('social')) labels.push('Social Media');
 
         const typeLabel = labels.length > 0 ? labels.join(' + ') : entry.fallbackType;
@@ -179,6 +231,10 @@ function normalizeWorkOrderItems(article, fallbackList) {
 }
 
 export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClose }) {
+    const queryClient = useQueryClient();
+    const [updatingStepKey, setUpdatingStepKey] = useState(null);
+    const [actionError, setActionError] = useState('');
+
     const detailQuery = useQuery({
         queryKey: ['article-detail', articleId],
         queryFn: () => articlesApi.getById(articleId),
@@ -194,6 +250,33 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
         queryKey: ['work-orders', { articleId }],
         queryFn: () => workOrdersApi.list({ articleId }),
         enabled: Boolean(articleId) && !Array.isArray(embeddedWorkOrders),
+    });
+
+    const updateStepMutation = useMutation({
+        mutationFn: async (payload) => {
+            if (typeof articlesApi.updateStep === 'function') {
+                return articlesApi.updateStep(articleId, payload);
+            }
+            if (typeof articlesApi.update === 'function') {
+                return articlesApi.update(articleId, payload);
+            }
+            throw new Error('No step update method found on articlesApi.');
+        },
+        onSuccess: async () => {
+            setActionError('');
+            await Promise.all([
+                detailQuery.refetch(),
+                queryClient.invalidateQueries({ queryKey: ['article-detail', articleId] }),
+                queryClient.invalidateQueries({ queryKey: ['articles'] }),
+                queryClient.invalidateQueries({ queryKey: ['work-orders'] }),
+            ]);
+        },
+        onError: (err) => {
+            setActionError(err?.message || 'Could not update step status.');
+        },
+        onSettled: () => {
+            setUpdatingStepKey(null);
+        },
     });
 
     const article =
@@ -216,6 +299,20 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
         detailQuery.isLoading || (workOrdersQuery.isLoading && !Array.isArray(embeddedWorkOrders));
     const isError = detailQuery.isError || workOrdersQuery.isError;
     const error = detailQuery.error || workOrdersQuery.error;
+
+    const handleToggleStep = (step) => {
+        if (!articleId || updatingStepKey) return;
+        const keys = step.keys || [step.key];
+        const nextValue = !keys.some((k) => Boolean(currentArticle?.[k]));
+        const payload = keys.reduce((acc, k) => {
+            acc[k] = nextValue;
+            return acc;
+        }, {});
+
+        setActionError('');
+        setUpdatingStepKey(step.key);
+        updateStepMutation.mutate(payload);
+    };
 
     return (
         <Dialog
@@ -260,6 +357,12 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                     </Alert>
                 ) : (
                     <Stack spacing={2.5}>
+                        {actionError && (
+                            <Alert severity="error" sx={{ borderRadius: '8px' }}>
+                                {actionError}
+                            </Alert>
+                        )}
+
                         <Box>
                             <Typography
                                 sx={{
@@ -276,7 +379,9 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
 
                             <Stack spacing={0.75}>
                                 {STEPS_SUMMARY.map((st) => {
-                                    const done = Boolean(currentArticle?.[st.key]);
+                                    const keys = st.keys || [st.key];
+                                    const done = keys.some((k) => Boolean(currentArticle?.[k]));
+                                    const isBusy = updatingStepKey === st.key;
                                     return (
                                         <Box
                                             key={st.key}
@@ -292,35 +397,68 @@ export default function ArticleDetailDrawer({ articleId, fallbackArticle, onClos
                                                 gap: 1,
                                             }}
                                         >
-                                            <Stack direction="row" spacing={1} alignItems="center">
+                                            <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
                                                 <Box
                                                     sx={{
                                                         width: 7,
                                                         height: 7,
                                                         borderRadius: '50%',
+                                                        flexShrink: 0,
                                                         bgcolor: done ? tokens.accent : '#C5C5C0',
                                                     }}
                                                 />
-                                                <Typography
-                                                    sx={{
-                                                        fontSize: 12.5,
-                                                        fontWeight: done ? 600 : 400,
-                                                        color: done ? tokens.ink : tokens.inkSoft,
-                                                    }}
-                                                >
-                                                    {st.label}
-                                                </Typography>
+                                                <Box sx={{ minWidth: 0 }}>
+                                                    <Typography
+                                                        noWrap
+                                                        sx={{
+                                                            fontSize: 12.5,
+                                                            fontWeight: done ? 600 : 400,
+                                                            color: done ? tokens.ink : tokens.inkSoft,
+                                                        }}
+                                                    >
+                                                        {st.label}
+                                                    </Typography>
+                                                    <Typography
+                                                        noWrap
+                                                        sx={{
+                                                            fontSize: 11,
+                                                            color: tokens.inkSoft,
+                                                            fontVariantNumeric: 'tabular-nums',
+                                                        }}
+                                                    >
+                                                        {done ? getStepDateText(currentArticle, st.dateKeys) : 'Pending'}
+                                                    </Typography>
+                                                </Box>
                                             </Stack>
 
-                                            <Typography
+                                            <Button
+                                                size="small"
+                                                variant={done ? 'outlined' : 'contained'}
+                                                disabled={Boolean(updatingStepKey)}
+                                                onClick={() => handleToggleStep(st)}
                                                 sx={{
+                                                    flexShrink: 0,
+                                                    textTransform: 'none',
                                                     fontSize: 11,
-                                                    color: tokens.inkSoft,
-                                                    fontVariantNumeric: 'tabular-nums',
+                                                    borderRadius: '7px',
+                                                    bgcolor: done ? 'transparent' : tokens.accent,
+                                                    color: done ? tokens.ink : '#FAFAFA',
+                                                    borderColor: tokens.line,
+                                                    boxShadow: 'none',
+                                                    '&:hover': {
+                                                        bgcolor: done ? tokens.surfaceMuted : tokens.accentHover,
+                                                        boxShadow: 'none',
+                                                    },
                                                 }}
                                             >
-                                                {done ? getStepDateText(currentArticle, st.dateKeys) : 'Pending'}
-                                            </Typography>
+                                                {isBusy ? (
+                                                    <CircularProgress size={13} color="inherit" />
+                                                ) : done ? (
+                                                    'Undo'
+                                                ) : (
+                                                    'Mark Done'
+                                                )}
+                                            </Button>
                                         </Box>
                                     );
                                 })}
