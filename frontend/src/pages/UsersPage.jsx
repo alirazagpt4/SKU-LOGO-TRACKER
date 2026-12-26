@@ -43,6 +43,7 @@ const INITIAL_FILTERS = { role: 'all', status: 'all' };
 
 const EMPTY_FORM = {
     name: '',
+    username: '',
     email: '',
     password: '',
     role: 'viewer',
@@ -97,7 +98,7 @@ export default function UsersPage({ showHeader = true }) {
 
             if (q) {
                 const agencyName = u.agencyId ? agenciesById.get(u.agencyId) || '' : '';
-                const matched = [u.name, u.email, u.role, agencyName]
+                const matched = [u.name, u.username, u.email, u.role, agencyName]
                     .filter(Boolean)
                     .some((v) => String(v).toLowerCase().includes(q));
                 if (!matched) return false;
@@ -140,11 +141,20 @@ export default function UsersPage({ showHeader = true }) {
         setFormError('');
 
         const name = form.name.trim();
+        const username = form.username.trim().toLowerCase();
         const email = form.email.trim().toLowerCase();
         const password = form.password;
 
         if (name.length < 2) {
             setFormError('Name must be at least 2 characters.');
+            return;
+        }
+        if (username.length < 2) {
+            setFormError('Username must be at least 2 characters.');
+            return;
+        }
+        if (!/^[a-z0-9._-]+$/.test(username)) {
+            setFormError('Username can only contain letters, numbers, ., _, -.');
             return;
         }
         if (!email) {
@@ -159,10 +169,11 @@ export default function UsersPage({ showHeader = true }) {
         try {
             await createMutation.mutateAsync({
                 name,
+                username,
                 email,
                 password,
                 role: form.role,
-                agencyId: form.agencyId || null,
+                agencyId: form.role === 'admin' ? null : form.agencyId || null,
             });
             setDialogOpen(false);
             setForm(EMPTY_FORM);
@@ -248,10 +259,10 @@ export default function UsersPage({ showHeader = true }) {
                 >
                     <Typography
                         sx={{
-                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
-                            fontSize: 24,
+                            fontFamily: 'inherit',
+                            fontSize: 22,
                             fontWeight: 600,
-                            lineHeight: 1.15,
+                            lineHeight: 1.2,
                             color: tokens.ink,
                         }}
                     >
@@ -468,6 +479,7 @@ export default function UsersPage({ showHeader = true }) {
                                                 </Stack>
                                                 <Typography noWrap sx={{ fontSize: 12, color: tokens.inkSoft, mt: 0.2 }}>
                                                     {row.email}
+                                                    {row.username ? ` · @${row.username}` : ''}
                                                 </Typography>
                                             </TableCell>
 
@@ -575,9 +587,10 @@ export default function UsersPage({ showHeader = true }) {
                 <Box component="form" onSubmit={handleSubmit}>
                     <DialogTitle
                         sx={{
-                            fontFamily: '"Cormorant Garamond", "Georgia", serif',
-                            fontSize: 26,
-                            fontWeight: 700,
+                            fontFamily: 'inherit',
+                            fontSize: 20,
+                            fontWeight: 600,
+                            letterSpacing: '-0.01em',
                             color: tokens.ink,
                             borderBottom: `1px solid ${tokens.line}`,
                         }}
@@ -595,6 +608,16 @@ export default function UsersPage({ showHeader = true }) {
                             fullWidth
                             value={form.name}
                             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                        />
+
+                        <TextField
+                            size="small"
+                            label="Username"
+                            required
+                            fullWidth
+                            helperText="Letters, numbers, ., _, -"
+                            value={form.username}
+                            onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
                         />
 
                         <TextField

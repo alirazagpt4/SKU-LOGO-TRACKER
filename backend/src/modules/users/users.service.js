@@ -7,8 +7,34 @@ import {
     updateUserStatus,
 } from './users.repository.js';
 
+function normalizeEmail(email) {
+    return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
+
+function normalizeUsername(username) {
+    return typeof username === 'string' ? username.trim().toLowerCase() : '';
+}
+
+function mapPrismaUserError(err) {
+    if (err?.code === 'P2002') {
+        const conflict = new Error('A user with this email or username already exists');
+        conflict.statusCode = 409;
+        conflict.code = 'CONFLICT';
+        return conflict;
+    }
+    if (err?.code === 'P2003') {
+        const fkErr = new Error('Referenced agency does not exist');
+        fkErr.statusCode = 400;
+        fkErr.code = 'INVALID_AGENCY';
+        return fkErr;
+    }
+    return err;
+}
+
 export async function createNewUser(input) {
     const email = normalizeEmail(input?.email);
+    const username = normalizeUsername(input?.username);
+
     const existing = await findByEmail(email);
     if (existing) {
         const err = new Error('A user with this email already exists');
@@ -18,9 +44,6 @@ export async function createNewUser(input) {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
-    const username =
-        input?.username?.trim().toLowerCase() ||
-        email.split('@')[0].replace(/[^a-z0-9._-]/g, '');
 
     try {
         return await createUser({
@@ -30,13 +53,12 @@ export async function createNewUser(input) {
             passwordHash,
             role: input.role,
             active: true,
-            agencyId: input.agencyId ?? null,
+            agencyId: input.role === 'admin' ? null : (input.agencyId ?? null),
         });
     } catch (err) {
         throw mapPrismaUserError(err);
     }
 }
-
 
 export function getAllUsers() {
     return listUsers();
