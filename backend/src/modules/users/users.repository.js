@@ -2,6 +2,7 @@ import { prisma } from '../../config/db.js';
 
 const publicUserSelect = {
     id: true,
+    username: true,
     email: true,
     name: true,
     role: true,
@@ -11,8 +12,9 @@ const publicUserSelect = {
 };
 
 export function findByEmail(email) {
+    const normalized = typeof email === 'string' ? email.trim().toLowerCase() : email;
     return prisma.user.findUnique({
-        where: { email },
+        where: { email: normalized },
         select: { id: true, email: true },
     });
 }

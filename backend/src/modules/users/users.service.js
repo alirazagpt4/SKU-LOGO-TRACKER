@@ -8,7 +8,8 @@ import {
 } from './users.repository.js';
 
 export async function createNewUser(input) {
-    const existing = await findByEmail(input.email);
+    const email = normalizeEmail(input?.email);
+    const existing = await findByEmail(email);
     if (existing) {
         const err = new Error('A user with this email already exists');
         err.statusCode = 409;
@@ -17,16 +18,25 @@ export async function createNewUser(input) {
     }
 
     const passwordHash = await bcrypt.hash(input.password, 10);
+    const username =
+        input?.username?.trim().toLowerCase() ||
+        email.split('@')[0].replace(/[^a-z0-9._-]/g, '');
 
-    return createUser({
-        name: input.name,
-        email: input.email,
-        passwordHash,
-        role: input.role,
-        active: true,
-        agencyId: input.agencyId ?? null,
-    });
+    try {
+        return await createUser({
+            name: input.name?.trim(),
+            username,
+            email,
+            passwordHash,
+            role: input.role,
+            active: true,
+            agencyId: input.agencyId ?? null,
+        });
+    } catch (err) {
+        throw mapPrismaUserError(err);
+    }
 }
+
 
 export function getAllUsers() {
     return listUsers();
