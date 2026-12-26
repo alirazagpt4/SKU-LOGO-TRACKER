@@ -26,9 +26,9 @@ enum WorkOrderCategory {
 }
 
 enum ShootContentType {
-  web_shoot
-  ai_shoot
+  web_and_ai_shoot
 }
+
 
 enum QaStatus {
   pending
@@ -50,6 +50,7 @@ model Agency {
   pocName   String?  @map("poc_name")
   pocPhone  String?  @map("poc_phone")
   active    Boolean  @default(true)
+  dateLimit DateTime? @map("date_limit") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   users                User[]
@@ -137,6 +138,7 @@ model WorkOrder {
   qaApprovedAt   DateTime?         @map("qa_approved_at") @db.Timestamptz(6)
   qaApprovedById String?           @map("qa_approved_by") @db.Uuid
   status         OverallStatus     @default(pending) @map("status")
+  totalQuantity Int           @default(0) @map("total_quantity")
   totalAmount    Float             @default(0) @map("total_amount")
   createdById    String?           @map("created_by") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -215,6 +217,7 @@ model SocialWorkOrderItem {
   agencyId       String         @map("agency_id") @db.Uuid
   size           String?
   color          String?
+  qty           Int            @default(1)
   price          Float?
   qaStatus       SocialQaStatus @default(pending) @map("qa_status")
   qaApprovedAt   DateTime?      @map("qa_approved_at") @db.Timestamptz(6)
