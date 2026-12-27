@@ -1,12 +1,45 @@
 // src/layout/Navbar.jsx
-import { AppBar, Avatar, Box, Chip, IconButton, Toolbar, Tooltip, Typography } from '@mui/material';
+import { useState } from 'react';
+import {
+    AppBar,
+    Avatar,
+    Box,
+    Divider,
+    IconButton,
+    ListItemIcon,
+    ListItemText,
+    Menu,
+    MenuItem,
+    Toolbar,
+    Typography,
+} from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
+import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import { useAuth } from '../context/AuthContext';
 import { tokens } from '../theme/theme';
 
 export default function Navbar({ onToggleSidebar, pageTitle = 'SKU Media Tracker' }) {
     const { actor, logout } = useAuth();
+    const [anchorEl, setAnchorEl] = useState(null);
+
+    const menuOpen = Boolean(anchorEl);
+
+    const handleOpenMenu = (event) => {
+        setAnchorEl(event.currentTarget);
+    };
+
+    const handleCloseMenu = () => {
+        setAnchorEl(null);
+    };
+
+    const handleLogout = async () => {
+        handleCloseMenu();
+        await logout?.();
+    };
+
+    const displayName = actor?.name || actor?.username || 'Account';
+    const roleLabel = actor?.role ? actor.role.toUpperCase() : 'USER';
 
     return (
         <AppBar
@@ -47,58 +80,122 @@ export default function Navbar({ onToggleSidebar, pageTitle = 'SKU Media Tracker
                     </Typography>
                 </Box>
 
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                    {actor && (
-                        <>
-                            <Chip
-                                size="small"
-                                label={actor.role?.toUpperCase() || 'USER'}
-                                sx={{
+                {actor && (
+                    <>
+                        <Box
+                            component="button"
+                            type="button"
+                            onClick={handleOpenMenu}
+                            aria-haspopup="menu"
+                            aria-expanded={menuOpen ? 'true' : undefined}
+                            aria-label="Account menu"
+                            sx={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 1,
+                                px: 1,
+                                py: 0.5,
+                                borderRadius: '999px',
+                                border: `1px solid ${menuOpen ? tokens.inkSoft : 'transparent'}`,
+                                bgcolor: menuOpen ? tokens.surfaceMuted : 'transparent',
+                                color: tokens.ink,
+                                cursor: 'pointer',
+                                transition: 'background-color 140ms ease, border-color 140ms ease',
+                                '&:hover': {
                                     bgcolor: tokens.surfaceMuted,
-                                    color: tokens.ink,
-                                    border: `1px solid ${tokens.line}`,
-                                    fontWeight: 600,
-                                    fontSize: 11,
-                                    height: 24,
-                                }}
-                            />
+                                    borderColor: tokens.line,
+                                },
+                            }}
+                        >
                             <Avatar
                                 sx={{
-                                    width: 30,
-                                    height: 30,
+                                    width: 28,
+                                    height: 28,
                                     bgcolor: tokens.accent,
                                     color: '#FAFAFA',
-                                    fontSize: 13,
+                                    fontSize: 12.5,
                                     fontWeight: 600,
                                 }}
                             >
-                                {actor.name?.[0]?.toUpperCase() || 'U'}
+                                {displayName[0]?.toUpperCase() || 'U'}
                             </Avatar>
                             <Typography
                                 variant="body2"
+                                noWrap
                                 sx={{
                                     fontWeight: 500,
                                     color: tokens.ink,
+                                    maxWidth: 150,
                                     display: { xs: 'none', sm: 'block' },
                                 }}
                             >
-                                {actor.name}
+                                {displayName}
                             </Typography>
-                        </>
-                    )}
-                    <Tooltip title="Logout">
-                        <IconButton
-                            onClick={logout}
-                            size="small"
-                            sx={{
-                                color: tokens.inkSoft,
-                                '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
+                            <KeyboardArrowDownIcon
+                                sx={{
+                                    fontSize: 18,
+                                    color: tokens.inkSoft,
+                                    transform: menuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                                    transition: 'transform 140ms ease',
+                                }}
+                            />
+                        </Box>
+
+                        <Menu
+                            anchorEl={anchorEl}
+                            open={menuOpen}
+                            onClose={handleCloseMenu}
+                            transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+                            anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+                            slotProps={{
+                                paper: {
+                                    elevation: 0,
+                                    sx: {
+                                        mt: 1,
+                                        minWidth: 210,
+                                        bgcolor: tokens.paper,
+                                        border: `1px solid ${tokens.line}`,
+                                        borderRadius: '10px',
+                                        boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
+                                        overflow: 'hidden',
+                                    },
+                                },
                             }}
                         >
-                            <LogoutIcon fontSize="small" />
-                        </IconButton>
-                    </Tooltip>
-                </Box>
+                            <Box sx={{ px: 2, py: 1.25 }}>
+                                <Typography
+                                    variant="body2"
+                                    noWrap
+                                    sx={{ fontWeight: 600, color: tokens.ink }}
+                                >
+                                    {displayName}
+                                </Typography>
+                                <Typography
+                                    variant="caption"
+                                    sx={{ color: tokens.inkSoft, fontWeight: 500 }}
+                                >
+                                    {roleLabel}
+                                </Typography>
+                            </Box>
+                            <Divider sx={{ borderColor: tokens.line }} />
+                            <MenuItem
+                                onClick={handleLogout}
+                                sx={{
+                                    py: 1.1,
+                                    px: 2,
+                                    fontSize: 13.5,
+                                    color: tokens.ink,
+                                    '&:hover': { bgcolor: tokens.surfaceMuted },
+                                }}
+                            >
+                                <ListItemIcon sx={{ minWidth: 32, color: tokens.inkSoft }}>
+                                    <LogoutIcon fontSize="small" />
+                                </ListItemIcon>
+                                <ListItemText primary="Logout" />
+                            </MenuItem>
+                        </Menu>
+                    </>
+                )}
             </Toolbar>
         </AppBar>
     );
