@@ -13,6 +13,7 @@ import {
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import SchemaIcon from '@mui/icons-material/Schema';
+import BusinessIcon from '@mui/icons-material/Business';
 import ShareIcon from '@mui/icons-material/Share';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -24,8 +25,8 @@ const RAIL_WIDTH = 72;
 
 const NAV_ITEMS = [
     { label: 'Social Media Tracker', path: '/articles', icon: <ShareIcon fontSize="small" /> },
-    // { label: 'Social Media Tracker', path: '/social-media-tracker', icon: <ShareIcon fontSize="small" /> },
     { label: 'Work Orders', path: '/work-orders', icon: <AssignmentIcon fontSize="small" /> },
+    { label: 'Agencies', path: '/agencies', icon: <BusinessIcon fontSize="small" /> },
     { label: 'Master Data', path: '/master-data', icon: <Database fontSize="small" /> },
 ];
 

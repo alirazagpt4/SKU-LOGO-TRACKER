@@ -319,6 +319,21 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
     });
 }
 
+const sectionTitleSx = {
+    fontSize: 11,
+    fontWeight: 600,
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase',
+    color: tokens.inkSoft,
+    mb: 1,
+};
+
+const gridSx = {
+    display: 'grid',
+    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
+    gap: 1,
+};
+
 export default function ArticleDetailDrawer({
     articleId,
     fallbackArticle,
@@ -421,10 +436,12 @@ export default function ArticleDetailDrawer({
             open={Boolean(articleId)}
             onClose={onClose}
             fullWidth
-            maxWidth="sm"
+            maxWidth="md"
             PaperProps={{
                 elevation: 0,
                 sx: {
+                    width: '100%',
+                    maxWidth: 920,
                     bgcolor: tokens.paper,
                     border: `1px solid ${tokens.line}`,
                     borderRadius: '12px',
@@ -434,13 +451,15 @@ export default function ArticleDetailDrawer({
         >
             <DialogTitle
                 sx={{
+                    bgcolor: tokens.surfaceMuted,
+                    borderBottom: `1px solid ${tokens.line}`,
+                    px: 2.5,
+                    py: 1.75,
                     fontFamily: 'inherit',
                     fontSize: 20,
                     fontWeight: 600,
                     letterSpacing: '-0.01em',
                     color: tokens.ink,
-                    borderBottom: `1px solid ${tokens.line}`,
-                    pb: 1.5,
                 }}
             >
                 {currentArticle?.skuCode || 'Article Details'}
@@ -457,8 +476,7 @@ export default function ArticleDetailDrawer({
                 </Typography>
             </DialogTitle>
 
-
-            <DialogContent sx={{ pt: 2.5, pb: 2 }}>
+            <DialogContent sx={{ px: 2.5, pt: 2.25, pb: 2 }}>
                 {isLoading && !currentArticle ? (
                     <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}>
                         <CircularProgress size={24} sx={{ color: tokens.accent }} />
@@ -468,7 +486,7 @@ export default function ArticleDetailDrawer({
                         {error?.message || 'Could not load article details.'}
                     </Alert>
                 ) : (
-                    <Stack spacing={2.5}>
+                    <Stack spacing={2.25}>
                         {actionError && (
                             <Alert severity="error" sx={{ borderRadius: '8px' }}>
                                 {actionError}
@@ -476,20 +494,8 @@ export default function ArticleDetailDrawer({
                         )}
 
                         <Box>
-                            <Typography
-                                sx={{
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    letterSpacing: '0.06em',
-                                    textTransform: 'uppercase',
-                                    color: tokens.inkSoft,
-                                    mb: 1,
-                                }}
-                            >
-                                Step Status & Dates
-                            </Typography>
-
-                            <Stack spacing={0.75}>
+                            <Typography sx={sectionTitleSx}>Step Status & Dates</Typography>
+                            <Box sx={gridSx}>
                                 {STEPS_SUMMARY.map((st) => {
                                     const keys = st.keys || [st.key];
                                     const done = keys.some((k) => Boolean(currentArticle?.[k]));
@@ -499,7 +505,7 @@ export default function ArticleDetailDrawer({
                                             key={st.key}
                                             sx={{
                                                 px: 1.25,
-                                                py: 0.75,
+                                                py: 0.85,
                                                 borderRadius: '8px',
                                                 bgcolor: tokens.bg,
                                                 border: `1px solid ${tokens.line}`,
@@ -583,26 +589,14 @@ export default function ArticleDetailDrawer({
                                         </Box>
                                     );
                                 })}
-                            </Stack>
+                            </Box>
                         </Box>
 
                         <Divider sx={{ borderColor: tokens.line }} />
 
                         <Box>
-                            <Typography
-                                sx={{
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    letterSpacing: '0.06em',
-                                    textTransform: 'uppercase',
-                                    color: tokens.inkSoft,
-                                    mb: 1,
-                                }}
-                            >
-                                Social Deliverables
-                            </Typography>
-
-                            <Stack spacing={0.75}>
+                            <Typography sx={sectionTitleSx}>Social Deliverables</Typography>
+                            <Box sx={gridSx}>
                                 {socialDeliverables.map((item) => (
                                     <Paper
                                         key={item.key}
@@ -616,7 +610,7 @@ export default function ArticleDetailDrawer({
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'space-between',
-                                            gap: 1.5,
+                                            gap: 1,
                                         }}
                                     >
                                         <Box sx={{ minWidth: 0 }}>
@@ -635,7 +629,7 @@ export default function ArticleDetailDrawer({
                                             </Typography>
                                         </Box>
 
-                                        <Stack direction="row" spacing={1} alignItems="center">
+                                        <Stack direction="row" spacing={0.75} alignItems="center">
                                             {item.postLink && (
                                                 <Link
                                                     href={item.postLink}
@@ -645,7 +639,7 @@ export default function ArticleDetailDrawer({
                                                     sx={{
                                                         display: 'inline-flex',
                                                         alignItems: 'center',
-                                                        gap: 0.3,
+                                                        gap: 0.25,
                                                         fontSize: 11,
                                                         fontWeight: 600,
                                                     }}
@@ -669,22 +663,13 @@ export default function ArticleDetailDrawer({
                                         </Stack>
                                     </Paper>
                                 ))}
-                            </Stack>
+                            </Box>
                         </Box>
 
                         <Divider sx={{ borderColor: tokens.line }} />
 
                         <Box>
-                            <Typography
-                                sx={{
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    letterSpacing: '0.06em',
-                                    textTransform: 'uppercase',
-                                    color: tokens.inkSoft,
-                                    mb: 1,
-                                }}
-                            >
+                            <Typography sx={sectionTitleSx}>
                                 Work Orders ({workOrderRows.length})
                             </Typography>
 
@@ -703,23 +688,22 @@ export default function ArticleDetailDrawer({
                                     </Typography>
                                 </Paper>
                             ) : (
-                                <Stack spacing={1}>
+                                <Box sx={gridSx}>
                                     {workOrderRows.map((wo) => (
                                         <Paper
                                             key={wo.id}
                                             elevation={0}
                                             sx={{
-                                                p: 1.4,
+                                                p: 1.35,
                                                 borderRadius: '8px',
                                                 bgcolor: tokens.bg,
                                                 border: `1px solid ${tokens.line}`,
                                                 display: 'flex',
-                                                alignItems: 'flex-start',
-                                                justifyContent: 'space-between',
-                                                gap: 1.5,
+                                                flexDirection: 'column',
+                                                gap: 0.4,
                                             }}
                                         >
-                                            <Box sx={{ minWidth: 0 }}>
+                                            <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
                                                 <Typography
                                                     noWrap
                                                     sx={{
@@ -734,71 +718,51 @@ export default function ArticleDetailDrawer({
                                                 <Typography
                                                     noWrap
                                                     sx={{
-                                                        fontSize: 11,
-                                                        color: tokens.inkSoft,
-                                                        mt: 0.3,
-                                                        fontVariantNumeric: 'tabular-nums',
-                                                    }}
-                                                >
-                                                    Assigned: {formatDateTime(wo.assignedAt)}
-                                                </Typography>
-                                                <Typography
-                                                    noWrap
-                                                    sx={{
-                                                        fontSize: 11,
-                                                        color: wo.isCompleted ? tokens.ink : tokens.inkSoft,
-                                                        fontWeight: wo.isCompleted ? 600 : 400,
-                                                        mt: 0.2,
-                                                        fontVariantNumeric: 'tabular-nums',
-                                                    }}
-                                                >
-                                                    Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : '—'}
-                                                </Typography>
-                                            </Box>
-
-                                            <Box sx={{ textAlign: 'right', flexShrink: 0 }}>
-                                                <Typography
-                                                    noWrap
-                                                    sx={{
-                                                        fontSize: 12,
-                                                        fontWeight: 600,
-                                                        color: tokens.ink,
-                                                    }}
-                                                >
-                                                    {wo.typeLabel}
-                                                </Typography>
-                                                <Typography
-                                                    noWrap
-                                                    sx={{
-                                                        fontSize: 11,
-                                                        color: tokens.inkSoft,
-                                                        mt: 0.2,
-                                                    }}
-                                                >
-                                                    {wo.agencyName}
-                                                </Typography>
-                                                <Typography
-                                                    noWrap
-                                                    sx={{
                                                         fontSize: 10.5,
                                                         fontWeight: 600,
                                                         color: wo.isCompleted ? tokens.accent : tokens.inkSoft,
-                                                        mt: 0.25,
                                                     }}
                                                 >
                                                     {wo.statusLabel}
                                                 </Typography>
-                                            </Box>
+                                            </Stack>
+                                            <Typography noWrap sx={{ fontSize: 12, fontWeight: 600, color: tokens.ink }}>
+                                                {wo.typeLabel}
+                                            </Typography>
+                                            <Typography noWrap sx={{ fontSize: 11, color: tokens.inkSoft }}>
+                                                {wo.agencyName}
+                                            </Typography>
+                                            <Typography
+                                                noWrap
+                                                sx={{
+                                                    fontSize: 11,
+                                                    color: tokens.inkSoft,
+                                                    fontVariantNumeric: 'tabular-nums',
+                                                }}
+                                            >
+                                                Assigned: {formatDateTime(wo.assignedAt)}
+                                            </Typography>
+                                            <Typography
+                                                noWrap
+                                                sx={{
+                                                    fontSize: 11,
+                                                    color: wo.isCompleted ? tokens.ink : tokens.inkSoft,
+                                                    fontWeight: wo.isCompleted ? 600 : 400,
+                                                    fontVariantNumeric: 'tabular-nums',
+                                                }}
+                                            >
+                                                Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : '—'}
+                                            </Typography>
                                         </Paper>
                                     ))}
-                                </Stack>
+                                </Box>
                             )}
                         </Box>
                     </Stack>
                 )}
             </DialogContent>
 
-            <DialogActions sx={{ px: 3, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
+            <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
                 <Button
                     onClick={onClose}
                     sx={{

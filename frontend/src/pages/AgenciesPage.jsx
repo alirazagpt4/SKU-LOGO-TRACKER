@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import StatusToggle from '../components/StatusToggle';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -8,6 +8,11 @@ import {
     Checkbox,
     Chip,
     Collapse,
+    Dialog,
+    DialogActions,
+    DialogContent,
+    DialogContentText,
+    DialogTitle,
     FormControl,
     FormControlLabel,
     IconButton,
@@ -35,6 +40,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SearchIcon from '@mui/icons-material/Search';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 import { tokens } from '../theme/theme';
 import { useAuth } from '../context/AuthContext';
@@ -49,7 +55,6 @@ const INITIAL_FILTERS = {
 const SHOOT_OPTIONS = [
     { shootType: 'web_and_ai_shoot', label: 'Web & AI Shoot' },
 ];
-
 
 function formatAmount(val) {
     if (val === null || val === undefined || val === '') return '—';
@@ -310,6 +315,18 @@ function AgencyFormView({
         }
     };
 
+    const rateBoxSx = {
+        px: 1,
+        py: 0.5,
+        borderRadius: '7px',
+        border: `1px solid ${tokens.line}`,
+        bgcolor: tokens.bg,
+        display: 'grid',
+        gridTemplateColumns: '1fr 115px',
+        alignItems: 'center',
+        gap: 0.75,
+    };
+
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
@@ -325,8 +342,8 @@ function AgencyFormView({
                             borderColor: tokens.line,
                             color: tokens.ink,
                             borderRadius: '8px',
-                            px: 2,
-                            py: 0.9,
+                            px: 1.75,
+                            py: 0.75,
                             fontSize: 13,
                         }}
                     >
@@ -335,46 +352,45 @@ function AgencyFormView({
                 }
             />
 
-            <Box component="form" onSubmit={handleFormSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {formError && <Alert severity="error">{formError}</Alert>}
+            <Box component="form" onSubmit={handleFormSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {formError && <Alert severity="error" sx={{ py: 0.5 }}>{formError}</Alert>}
 
                 <Paper
                     elevation={0}
                     sx={{
-                        p: 2.5,
+                        p: 1.25,
                         borderRadius: '10px',
                         border: `1px solid ${tokens.line}`,
                         bgcolor: tokens.paper,
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 2,
+                        gap: 0.75,
                     }}
                 >
-                    <TextField
-                        label="Agency Name"
-                        size="small"
-                        required
-                        fullWidth
-                        value={form.name}
-                        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                    />
-
                     <Box
                         sx={{
                             display: 'grid',
-                            gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-                            gap: 2,
+                            gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' },
+                            gap: 1,
                         }}
                     >
                         <TextField
-                            label="POC Name"
+                            label="Agency Name"
+                            size="small"
+                            required
+                            fullWidth
+                            value={form.name}
+                            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                        />
+                        <TextField
+                            label="Contact person"
                             size="small"
                             fullWidth
                             value={form.pocName}
                             onChange={(e) => setForm((f) => ({ ...f, pocName: e.target.value }))}
                         />
                         <TextField
-                            label="POC Phone"
+                            label="Mobile Number"
                             size="small"
                             fullWidth
                             value={form.pocPhone}
@@ -388,22 +404,24 @@ function AgencyFormView({
                                 size="small"
                                 checked={form.active}
                                 onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))}
+                                sx={{ p: 0.5 }}
                             />
                         }
                         label="Active Agency"
+                        sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}
                     />
                 </Paper>
 
                 <Paper
                     elevation={0}
                     sx={{
-                        p: 2.5,
+                        p: 1.25,
                         borderRadius: '10px',
                         border: `1px solid ${tokens.line}`,
                         bgcolor: tokens.paper,
                     }}
                 >
-                    <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: tokens.ink, mb: 1.5 }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 700, color: tokens.ink, mb: 0.75 }}>
                         Shoot Rates (Web & AI)
                     </Typography>
 
@@ -411,23 +429,11 @@ function AgencyFormView({
                         sx={{
                             display: 'grid',
                             gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
-                            gap: 1.5,
+                            gap: 0.75,
                         }}
                     >
                         {form.shootRates.map((rate) => (
-                            <Box
-                                key={rate.shootType}
-                                sx={{
-                                    p: 1.25,
-                                    borderRadius: '8px',
-                                    border: `1px solid ${tokens.line}`,
-                                    bgcolor: tokens.bg,
-                                    display: 'grid',
-                                    gridTemplateColumns: '1fr 140px',
-                                    alignItems: 'center',
-                                    gap: 1.5,
-                                }}
-                            >
+                            <Box key={rate.shootType} sx={rateBoxSx}>
                                 <FormControlLabel
                                     control={
                                         <Checkbox
@@ -436,10 +442,11 @@ function AgencyFormView({
                                             onChange={(e) =>
                                                 handleShootRateToggle(rate.shootType, e.target.checked)
                                             }
+                                            sx={{ p: 0.5 }}
                                         />
                                     }
                                     label={rate.label}
-                                    sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
+                                    sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}
                                 />
                                 <TextField
                                     size="small"
@@ -461,13 +468,13 @@ function AgencyFormView({
                 <Paper
                     elevation={0}
                     sx={{
-                        p: 2.5,
+                        p: 1.25,
                         borderRadius: '10px',
                         border: `1px solid ${tokens.line}`,
                         bgcolor: tokens.paper,
                     }}
                 >
-                    <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: tokens.ink, mb: 1.5 }}>
+                    <Typography sx={{ fontSize: 13, fontWeight: 700, color: tokens.ink, mb: 0.75 }}>
                         Social Content Type Rates
                     </Typography>
 
@@ -480,23 +487,11 @@ function AgencyFormView({
                             sx={{
                                 display: 'grid',
                                 gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
-                                gap: 1.5,
+                                gap: 0.75,
                             }}
                         >
                             {form.contentRates.map((rate) => (
-                                <Box
-                                    key={rate.contentTypeId}
-                                    sx={{
-                                        p: 1.25,
-                                        borderRadius: '8px',
-                                        border: `1px solid ${tokens.line}`,
-                                        bgcolor: tokens.bg,
-                                        display: 'grid',
-                                        gridTemplateColumns: '1fr 140px',
-                                        alignItems: 'center',
-                                        gap: 1.5,
-                                    }}
-                                >
+                                <Box key={rate.contentTypeId} sx={rateBoxSx}>
                                     <FormControlLabel
                                         control={
                                             <Checkbox
@@ -505,10 +500,11 @@ function AgencyFormView({
                                                 onChange={(e) =>
                                                     handleContentRateToggle(rate.contentTypeId, e.target.checked)
                                                 }
+                                                sx={{ p: 0.5 }}
                                             />
                                         }
                                         label={rate.label}
-                                        sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 13 } }}
+                                        sx={{ m: 0, '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}
                                     />
                                     <TextField
                                         size="small"
@@ -531,27 +527,28 @@ function AgencyFormView({
                 <Paper
                     elevation={0}
                     sx={{
-                        px: 2.5,
-                        py: 1.75,
+                        px: 1.75,
+                        py: 1,
                         borderRadius: '10px',
                         border: `1px solid ${tokens.line}`,
                         bgcolor: tokens.paper,
                         display: 'flex',
                         justifyContent: 'flex-end',
-                        gap: 1.25,
+                        gap: 1,
                     }}
                 >
-                    <Button onClick={onCancel} disabled={isSaving} sx={{ color: tokens.inkSoft }}>
+                    <Button size="small" onClick={onCancel} disabled={isSaving} sx={{ color: tokens.inkSoft }}>
                         Cancel
                     </Button>
                     <Button
+                        size="small"
                         type="submit"
                         variant="contained"
                         disabled={isSaving}
                         sx={{
                             bgcolor: tokens.accent,
                             color: '#FAFAFA',
-                            px: 3,
+                            px: 2.5,
                             borderRadius: '8px',
                             boxShadow: 'none',
                             '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
@@ -566,6 +563,57 @@ function AgencyFormView({
                 </Paper>
             </Box>
         </Box>
+    );
+}
+
+
+function AgencyDetailDialog({
+    agency,
+    workOrders = [],
+    canViewPricing,
+    isAdmin,
+    onClose,
+    onEdit,
+}) {
+    if (!agency) return null;
+
+    const isActive = getAgencyActiveState(agency);
+
+    return (
+        <Dialog open={Boolean(agency)} onClose={onClose} maxWidth="md" fullWidth>
+            <DialogTitle sx={{ fontSize: 16, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                <span>{agency.name}</span>
+                <Chip
+                    size="small"
+                    label={isActive ? 'Active' : 'Inactive'}
+                    color={isActive ? 'success' : 'default'}
+                />
+            </DialogTitle>
+            <DialogContent dividers sx={{ p: 0 }}>
+                <AgencyExpandedDetails
+                    agency={agency}
+                    workOrders={workOrders}
+                    canViewPricing={canViewPricing}
+                />
+            </DialogContent>
+            <DialogActions sx={{ px: 2.5, py: 1.5 }}>
+                {isAdmin && (
+                    <Button
+                        startIcon={<EditOutlinedIcon fontSize="small" />}
+                        onClick={() => {
+                            onClose();
+                            onEdit(agency);
+                        }}
+                        sx={{ mr: 'auto', textTransform: 'none' }}
+                    >
+                        Edit
+                    </Button>
+                )}
+                <Button onClick={onClose} sx={{ color: tokens.inkSoft, textTransform: 'none' }}>
+                    Close
+                </Button>
+            </DialogActions>
+        </Dialog>
     );
 }
 
@@ -593,14 +641,14 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
             >
                 <Paper elevation={0} sx={{ p: 1.5, borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
                     <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: tokens.ink, mb: 0.75 }}>
-                        POC & Rates
+                        Contact person & Rates
                     </Typography>
                     <Stack direction="row" spacing={3} flexWrap="wrap" sx={{ mb: 1, fontSize: 12.5 }}>
                         <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                            POC: <strong style={{ color: tokens.ink }}>{agency?.pocName || '—'}</strong>
+                            Contact person: <strong style={{ color: tokens.ink }}>{agency?.pocName || '—'}</strong>
                         </Typography>
                         <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                            Phone: <strong style={{ color: tokens.ink }}>{agency?.pocPhone || '—'}</strong>
+                            Mobile Number: <strong style={{ color: tokens.ink }}>{agency?.pocPhone || '—'}</strong>
                         </Typography>
                     </Stack>
                     <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
@@ -611,7 +659,6 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                     key={r.id || r.shootType}
                                     size="small"
                                     label={`${r.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : r.shootType}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
-
                                     sx={{ fontSize: 11.5, bgcolor: tokens.surfaceMuted }}
                                 />
                             ))}
@@ -680,7 +727,6 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                         ...wo.shootItems.map((it) => ({
                                             ...it,
                                             kindLabel: it.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : it.shootType || 'Shoot',
-
                                         })),
                                         ...wo.socialItems.map((it) => ({
                                             ...it,
@@ -689,8 +735,8 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                     ];
 
                                     return (
-                                        <>
-                                            <TableRow key={wo.id} hover>
+                                        <Fragment key={wo.id}>
+                                            <TableRow hover>
                                                 <TableCell>
                                                     <IconButton
                                                         size="small"
@@ -720,7 +766,7 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                                     </TableCell>
                                                 )}
                                             </TableRow>
-                                            <TableRow key={`${wo.id}-items`}>
+                                            <TableRow>
                                                 <TableCell colSpan={canViewPricing ? 7 : 6} sx={{ p: 0, borderBottom: isWoOpen ? undefined : 'none' }}>
                                                     <Collapse in={isWoOpen} timeout="auto" unmountOnExit>
                                                         <Box sx={{ p: 1.5, bgcolor: tokens.surfaceMuted }}>
@@ -770,7 +816,7 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                                     </Collapse>
                                                 </TableCell>
                                             </TableRow>
-                                        </>
+                                        </Fragment>
                                     );
                                 })}
                             </TableBody>
@@ -788,6 +834,7 @@ export default function AgenciesPage() {
 
     const [viewMode, setViewMode] = useState('list'); // 'list' | 'form'
     const [editingAgency, setEditingAgency] = useState(null);
+    const [viewingAgencyId, setViewingAgencyId] = useState(null);
     const [expandedAgencyIds, setExpandedAgencyIds] = useState(() => new Set());
 
     const [search, setSearch] = useState('');
@@ -795,6 +842,7 @@ export default function AgenciesPage() {
     const [page, setPage] = useState(0);
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [togglingId, setTogglingId] = useState(null);
+    const [pendingStatusChange, setPendingStatusChange] = useState(null); // { row, nextActive }
 
     const canViewPricing = Boolean(isAdmin || user?.role === 'admin' || user?.role === 'manager');
 
@@ -825,6 +873,11 @@ export default function AgenciesPage() {
 
     const createMutation = useCreateAgency();
     const updateMutation = useUpdateAgency();
+
+    const viewingAgency = useMemo(
+        () => agencies.find((ag) => ag.id === viewingAgencyId) || null,
+        [agencies, viewingAgencyId],
+    );
 
     const filteredAgencies = useMemo(() => {
         const term = search.trim().toLowerCase();
@@ -870,6 +923,10 @@ export default function AgenciesPage() {
         setViewMode('form');
     };
 
+    const handleOpenView = (row) => {
+        setViewingAgencyId(row.id);
+    };
+
     const handleSaved = async () => {
         await Promise.all([
             queryClient.invalidateQueries({ queryKey: ['agencies'] }),
@@ -879,9 +936,15 @@ export default function AgenciesPage() {
         setViewMode('list');
     };
 
-    const handleToggleActive = async (row) => {
+    const requestToggleActive = (row) => {
         if (!row?.id || !isAdmin || togglingId) return;
         const nextActive = !getAgencyActiveState(row);
+        setPendingStatusChange({ row, nextActive });
+    };
+
+    const confirmToggleActive = async () => {
+        if (!pendingStatusChange?.row?.id || togglingId) return;
+        const { row, nextActive } = pendingStatusChange;
         setTogglingId(row.id);
 
         try {
@@ -890,6 +953,7 @@ export default function AgenciesPage() {
                 payload: { active: nextActive },
             });
             await queryClient.invalidateQueries({ queryKey: ['agencies'] });
+            setPendingStatusChange(null);
         } finally {
             setTogglingId(null);
         }
@@ -975,13 +1039,13 @@ export default function AgenciesPage() {
                     p: 1.5,
                     mb: 2,
                     display: 'flex',
-                    flexDirection: { xs: 'column', sm: 'row' },
+                    flexWrap: { xs: 'wrap', sm: 'nowrap' },
                     justifyContent: 'space-between',
-                    alignItems: { xs: 'stretch', sm: 'center' },
+                    alignItems: 'center',
                     gap: 1.5,
                 }}
             >
-                <FormControl size="small" sx={{ minWidth: 165 }}>
+                <FormControl size="small" sx={{ minWidth: 165, flexShrink: 0 }}>
                     <InputLabel>Status</InputLabel>
                     <Select
                         label="Status"
@@ -998,7 +1062,7 @@ export default function AgenciesPage() {
                     </Select>
                 </FormControl>
 
-                <Stack direction="row" spacing={1} alignItems="center">
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: 1, justifyContent: 'flex-end', minWidth: 0 }}>
                     <TextField
                         size="small"
                         value={search}
@@ -1006,7 +1070,7 @@ export default function AgenciesPage() {
                             setSearch(e.target.value);
                             setPage(0);
                         }}
-                        placeholder="Search agency, POC, or phone..."
+                        placeholder="Search agency, Contact person, or Mobile Number..."
                         InputProps={{
                             startAdornment: (
                                 <InputAdornment position="start">
@@ -1015,7 +1079,7 @@ export default function AgenciesPage() {
                             ),
                         }}
                         sx={{
-                            minWidth: { xs: '100%', sm: 260 },
+                            width: { xs: '100%', sm: 280 },
                             '& .MuiOutlinedInput-root': {
                                 bgcolor: tokens.bg,
                                 borderRadius: '8px',
@@ -1036,6 +1100,7 @@ export default function AgenciesPage() {
                                     border: `1px solid ${tokens.line}`,
                                     borderRadius: '8px',
                                     color: tokens.inkSoft,
+                                    flexShrink: 0,
                                     '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
                                 }}
                             >
@@ -1056,21 +1121,21 @@ export default function AgenciesPage() {
                 }}
             >
                 <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 680, tableLayout: 'fixed' }}>
+                    <Table sx={{ minWidth: 720, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
                                 <TableCell align="center" sx={{ ...headerCellSx, width: 52, px: 1 }}>
                                     Expand
                                 </TableCell>
-                                <TableCell align="left" sx={{ ...headerCellSx, width: '44%' }}>
+                                <TableCell align="left" sx={{ ...headerCellSx, width: '42%' }}>
                                     Agency Name
                                 </TableCell>
-                                <TableCell align="center" sx={{ ...headerCellSx, width: '18%' }}>
+                                <TableCell align="center" sx={{ ...headerCellSx, width: '16%' }}>
                                     Orders
                                 </TableCell>
                                 <TableCell
                                     align="center"
-                                    sx={{ ...headerCellSx, width: '32%', borderRight: 'none' }}
+                                    sx={{ ...headerCellSx, width: '34%', borderRight: 'none' }}
                                 >
                                     Actions
                                 </TableCell>
@@ -1097,9 +1162,8 @@ export default function AgenciesPage() {
                                     const agencyOrders = workOrdersByAgencyId.get(row.id) || [];
 
                                     return (
-                                        <>
+                                        <Fragment key={row.id}>
                                             <TableRow
-                                                key={row.id}
                                                 hover
                                                 sx={{
                                                     '&:hover': { bgcolor: tokens.bg },
@@ -1150,16 +1214,37 @@ export default function AgenciesPage() {
                                                 <TableCell align="center" sx={{ px: 1.5 }}>
                                                     <Box
                                                         sx={{
-                                                            display: 'grid',
-                                                            gridTemplateColumns: isAdmin ? '30px 92px' : '92px',
+                                                            display: 'inline-flex',
                                                             gap: 0.75,
                                                             alignItems: 'center',
                                                             justifyContent: 'center',
-                                                            mx: 'auto',
                                                         }}
                                                     >
+                                                        <Tooltip title="View Details">
+                                                            <IconButton
+                                                                size="small"
+                                                                type="button"
+                                                                onClick={() => handleOpenView(row)}
+                                                                aria-label="View agency details"
+                                                                sx={{
+                                                                    width: 30,
+                                                                    height: 30,
+                                                                    borderRadius: '8px',
+                                                                    border: `1px solid ${tokens.line}`,
+                                                                    bgcolor: tokens.paper,
+                                                                    color: tokens.inkSoft,
+                                                                    '&:hover': {
+                                                                        bgcolor: tokens.surfaceMuted,
+                                                                        color: tokens.ink,
+                                                                    },
+                                                                }}
+                                                            >
+                                                                <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                                                            </IconButton>
+                                                        </Tooltip>
+
                                                         {isAdmin && (
-                                                            <Tooltip title="Edit POC & Price List">
+                                                            <Tooltip title="Edit Contact person & Price List">
                                                                 <IconButton
                                                                     size="small"
                                                                     type="button"
@@ -1196,14 +1281,14 @@ export default function AgenciesPage() {
                                                                 checked={isActive}
                                                                 disabled={!isAdmin}
                                                                 pending={togglingId === row.id}
-                                                                onChange={() => handleToggleActive(row)}
+                                                                onChange={() => requestToggleActive(row)}
                                                             />
                                                         </Box>
                                                     </Box>
                                                 </TableCell>
                                             </TableRow>
 
-                                            <TableRow key={`${row.id}-expand`}>
+                                            <TableRow>
                                                 <TableCell colSpan={4} sx={{ p: 0, borderBottom: `1px solid ${tokens.line}` }}>
                                                     <Collapse in={isExpanded} timeout="auto" unmountOnExit>
                                                         <AgencyExpandedDetails
@@ -1214,7 +1299,7 @@ export default function AgenciesPage() {
                                                     </Collapse>
                                                 </TableCell>
                                             </TableRow>
-                                        </>
+                                        </Fragment>
                                     );
                                 })
                             )}
@@ -1241,6 +1326,51 @@ export default function AgenciesPage() {
                     }}
                 />
             </Paper>
+
+            <AgencyDetailDialog
+                agency={viewingAgency}
+                workOrders={viewingAgency ? workOrdersByAgencyId.get(viewingAgency.id) || [] : []}
+                canViewPricing={canViewPricing}
+                isAdmin={isAdmin}
+                onClose={() => setViewingAgencyId(null)}
+                onEdit={handleOpenEdit}
+            />
+
+            <Dialog
+                open={Boolean(pendingStatusChange)}
+                onClose={() => !togglingId && setPendingStatusChange(null)}
+                maxWidth="xs"
+                fullWidth
+            >
+                <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>
+                    {pendingStatusChange?.nextActive ? 'Activate Agency' : 'Deactivate Agency'}
+                </DialogTitle>
+                <DialogContent>
+                    <DialogContentText sx={{ fontSize: 13.5 }}>
+                        Are you sure you want to mark{' '}
+                        <strong>{pendingStatusChange?.row?.name}</strong> as{' '}
+                        <strong>{pendingStatusChange?.nextActive ? 'Active' : 'Inactive'}</strong>?
+                    </DialogContentText>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2 }}>
+                    <Button
+                        onClick={() => setPendingStatusChange(null)}
+                        disabled={Boolean(togglingId)}
+                        sx={{ color: tokens.inkSoft, textTransform: 'none' }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        variant="contained"
+                        color={pendingStatusChange?.nextActive ? 'primary' : 'error'}
+                        disabled={Boolean(togglingId)}
+                        onClick={confirmToggleActive}
+                        sx={{ textTransform: 'none', boxShadow: 'none' }}
+                    >
+                        {togglingId ? 'Updating...' : 'Confirm'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Box>
     );
 }

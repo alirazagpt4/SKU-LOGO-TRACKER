@@ -8,6 +8,7 @@ import {
     Dialog,
     DialogActions,
     DialogContent,
+    DialogContentText,
     DialogTitle,
     FormControl,
     IconButton,
@@ -79,6 +80,7 @@ export default function UsersPage({ showHeader = true }) {
     const [formError, setFormError] = useState('');
     const [showPassword, setShowPassword] = useState(false);
     const [togglingId, setTogglingId] = useState(null);
+    const [pendingStatusChange, setPendingStatusChange] = useState(null);
 
     const agenciesById = useMemo(() => {
         const map = new Map();
@@ -182,16 +184,25 @@ export default function UsersPage({ showHeader = true }) {
         }
     };
 
-    const handleToggleActive = async (userRow) => {
+    const requestToggleActive = (userRow) => {
         if (!userRow?.id || togglingId) return;
-        if (actor?.id === userRow.id && userRow.active) return;
+        const isActive = Boolean(userRow.active);
+        if (actor?.id === userRow.id && isActive) return;
+        setPendingStatusChange({ userRow, nextActive: !isActive });
+    };
+
+    const confirmToggleActive = async () => {
+        if (!pendingStatusChange?.userRow?.id || togglingId) return;
+        const { userRow, nextActive } = pendingStatusChange;
+        if (actor?.id === userRow.id && !nextActive) return;
 
         setTogglingId(userRow.id);
         try {
             await updateStatusMutation.mutateAsync({
                 id: userRow.id,
-                active: !Boolean(userRow.active),
+                active: nextActive,
             });
+            setPendingStatusChange(null);
         } finally {
             setTogglingId(null);
         }
@@ -220,12 +231,108 @@ export default function UsersPage({ showHeader = true }) {
                 fontSize: 13,
                 fontWeight: 500,
                 whiteSpace: 'nowrap',
+                flexShrink: 0,
                 boxShadow: 'none',
                 '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
             }}
         >
             New User
         </Button>
+    );
+
+    const toolbarControls = (
+        <Stack
+            direction="row"
+            spacing={1}
+            alignItems="center"
+            flexWrap={{ xs: 'wrap', lg: 'nowrap' }}
+            useFlexGap
+        >
+            <FormControl size="small" sx={{ minWidth: 125, flexShrink: 0 }}>
+                <InputLabel>Role</InputLabel>
+                <Select
+                    label="Role"
+                    value={filters.role}
+                    onChange={(e) => {
+                        setFilters((prev) => ({ ...prev, role: e.target.value }));
+                        setPage(0);
+                    }}
+                    sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}
+                >
+                    <MenuItem value="all">All Roles</MenuItem>
+                    <MenuItem value="admin">Admin</MenuItem>
+                    <MenuItem value="editor">Editor</MenuItem>
+                    <MenuItem value="viewer">Viewer</MenuItem>
+                </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: 132, flexShrink: 0 }}>
+                <InputLabel>Status</InputLabel>
+                <Select
+                    label="Status"
+                    value={filters.status}
+                    onChange={(e) => {
+                        setFilters((prev) => ({ ...prev, status: e.target.value }));
+                        setPage(0);
+                    }}
+                    sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}
+                >
+                    <MenuItem value="all">All Statuses</MenuItem>
+                    <MenuItem value="active">Active</MenuItem>
+                    <MenuItem value="inactive">Inactive</MenuItem>
+                </Select>
+            </FormControl>
+
+            <TextField
+                size="small"
+                value={search}
+                onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(0);
+                }}
+                placeholder="Search user..."
+                InputProps={{
+                    startAdornment: (
+                        <InputAdornment position="start">
+                            <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
+                        </InputAdornment>
+                    ),
+                }}
+                sx={{
+                    width: { xs: '100%', sm: 205 },
+                    flexShrink: 0,
+                    '& .MuiOutlinedInput-root': {
+                        bgcolor: tokens.bg,
+                        borderRadius: '8px',
+                        fontSize: 13,
+                        '& fieldset': { borderColor: tokens.line },
+                        '&:hover fieldset': { borderColor: tokens.inkSoft },
+                        '&.Mui-focused fieldset': { borderColor: tokens.accent },
+                    },
+                }}
+            />
+
+            {hasActiveFilter && (
+                <Tooltip disableInteractive title="Reset filters">
+                    <IconButton
+                        size="small"
+                        onClick={resetFilters}
+                        sx={{
+                            border: `1px solid ${tokens.line}`,
+                            borderRadius: '8px',
+                            color: tokens.inkSoft,
+                            bgcolor: tokens.paper,
+                            flexShrink: 0,
+                            '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
+                        }}
+                    >
+                        <RestartAltIcon fontSize="small" />
+                    </IconButton>
+                </Tooltip>
+            )}
+
+            {newUserButton}
+        </Stack>
     );
 
     const headerCellSx = {
@@ -245,12 +352,13 @@ export default function UsersPage({ showHeader = true }) {
                 <PageHeaderBanner
                     title="Users"
                     subtitle="Manage portal user accounts, roles, and agency assignments."
-                    action={newUserButton}
+                    action={toolbarControls}
                 />
             ) : (
                 <Box
                     sx={{
                         display: 'flex',
+                        flexWrap: { xs: 'wrap', md: 'nowrap' },
                         justifyContent: 'space-between',
                         alignItems: 'center',
                         gap: 1.5,
@@ -260,15 +368,16 @@ export default function UsersPage({ showHeader = true }) {
                     <Typography
                         sx={{
                             fontFamily: 'inherit',
-                            fontSize: 22,
-                            fontWeight: 600,
+                            fontSize: 21,
+                            fontWeight: 500,
                             lineHeight: 1.2,
                             color: tokens.ink,
+                            whiteSpace: 'nowrap',
                         }}
                     >
                         Users
                     </Typography>
-                    {newUserButton}
+                    {toolbarControls}
                 </Box>
             )}
 
@@ -279,115 +388,6 @@ export default function UsersPage({ showHeader = true }) {
                         'Could not process user request.'}
                 </Alert>
             )}
-
-            <Paper
-                elevation={0}
-                sx={{
-                    bgcolor: tokens.paper,
-                    border: `1px solid ${tokens.line}`,
-                    borderRadius: '10px',
-                    p: 1.5,
-                    mb: 2,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 1.5,
-                    flexWrap: 'wrap',
-                }}
-            >
-                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, pl: 0.5 }}>
-                    Showing{' '}
-                    <Box
-                        component="span"
-                        sx={{ fontWeight: 600, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}
-                    >
-                        {filteredUsers.length}
-                    </Box>{' '}
-                    users
-                </Typography>
-
-                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                    <FormControl size="small" sx={{ minWidth: 132 }}>
-                        <InputLabel>Role</InputLabel>
-                        <Select
-                            label="Role"
-                            value={filters.role}
-                            onChange={(e) => {
-                                setFilters((prev) => ({ ...prev, role: e.target.value }));
-                                setPage(0);
-                            }}
-                            sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}
-                        >
-                            <MenuItem value="all">All Roles</MenuItem>
-                            <MenuItem value="admin">Admin</MenuItem>
-                            <MenuItem value="editor">Editor</MenuItem>
-                            <MenuItem value="viewer">Viewer</MenuItem>
-                        </Select>
-                    </FormControl>
-
-                    <FormControl size="small" sx={{ minWidth: 138 }}>
-                        <InputLabel>Status</InputLabel>
-                        <Select
-                            label="Status"
-                            value={filters.status}
-                            onChange={(e) => {
-                                setFilters((prev) => ({ ...prev, status: e.target.value }));
-                                setPage(0);
-                            }}
-                            sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}
-                        >
-                            <MenuItem value="all">All Statuses</MenuItem>
-                            <MenuItem value="active">Active</MenuItem>
-                            <MenuItem value="inactive">Inactive</MenuItem>
-                        </Select>
-                    </FormControl>
-
-                    <TextField
-                        size="small"
-                        value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
-                            setPage(0);
-                        }}
-                        placeholder="Search user..."
-                        InputProps={{
-                            startAdornment: (
-                                <InputAdornment position="start">
-                                    <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
-                                </InputAdornment>
-                            ),
-                        }}
-                        sx={{
-                            minWidth: { xs: '100%', sm: 230 },
-                            '& .MuiOutlinedInput-root': {
-                                bgcolor: tokens.bg,
-                                borderRadius: '8px',
-                                fontSize: 13,
-                                '& fieldset': { borderColor: tokens.line },
-                                '&:hover fieldset': { borderColor: tokens.inkSoft },
-                                '&.Mui-focused fieldset': { borderColor: tokens.accent },
-                            },
-                        }}
-                    />
-
-                    {hasActiveFilter && (
-                        <Tooltip disableInteractive title="Reset filters">
-                            <IconButton
-                                size="small"
-                                onClick={resetFilters}
-                                sx={{
-                                    border: `1px solid ${tokens.line}`,
-                                    borderRadius: '8px',
-                                    color: tokens.inkSoft,
-                                    '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
-                                }}
-                            >
-                                <RestartAltIcon fontSize="small" />
-                            </IconButton>
-                        </Tooltip>
-                    )}
-                </Stack>
-            </Paper>
 
             <Paper
                 elevation={0}
@@ -536,7 +536,7 @@ export default function UsersPage({ showHeader = true }) {
                                                             checked={isActive}
                                                             disabled={isSelf}
                                                             pending={togglingId === row.id}
-                                                            onChange={() => handleToggleActive(row)}
+                                                            onChange={() => requestToggleActive(row)}
                                                         />
                                                     </Box>
                                                 </Tooltip>
@@ -721,6 +721,42 @@ export default function UsersPage({ showHeader = true }) {
                         </Button>
                     </DialogActions>
                 </Box>
+            </Dialog>
+
+            <Dialog
+                open={Boolean(pendingStatusChange)}
+                onClose={() => !togglingId && setPendingStatusChange(null)}
+                maxWidth="xs"
+                fullWidth
+            >
+                <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>
+                    {pendingStatusChange?.nextActive ? 'Activate User' : 'Deactivate User'}
+                </DialogTitle>
+                <DialogContent>
+                    <DialogContentText sx={{ fontSize: 13.5 }}>
+                        Are you sure you want to mark{' '}
+                        <strong>{pendingStatusChange?.userRow?.name}</strong> as{' '}
+                        <strong>{pendingStatusChange?.nextActive ? 'Active' : 'Inactive'}</strong>?
+                    </DialogContentText>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2 }}>
+                    <Button
+                        onClick={() => setPendingStatusChange(null)}
+                        disabled={Boolean(togglingId)}
+                        sx={{ color: tokens.inkSoft, textTransform: 'none' }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        variant="contained"
+                        color={pendingStatusChange?.nextActive ? 'primary' : 'error'}
+                        disabled={Boolean(togglingId)}
+                        onClick={confirmToggleActive}
+                        sx={{ textTransform: 'none', boxShadow: 'none' }}
+                    >
+                        {togglingId ? 'Updating...' : 'Confirm'}
+                    </Button>
+                </DialogActions>
             </Dialog>
         </Box>
     );

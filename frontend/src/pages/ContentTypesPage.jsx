@@ -7,6 +7,7 @@ import {
     Dialog,
     DialogActions,
     DialogContent,
+    DialogContentText,
     DialogTitle,
     IconButton,
     InputAdornment,
@@ -62,6 +63,7 @@ export default function ContentTypesPage() {
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
     const [togglingId, setTogglingId] = useState(null);
+    const [pendingStatusChange, setPendingStatusChange] = useState(null);
 
     const filteredTypes = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -127,15 +129,22 @@ export default function ContentTypesPage() {
         setDialogOpen(false);
     };
 
-    const handleToggleActive = async (ct) => {
+    const requestToggleActive = (ct) => {
         if (!ct?.id || togglingId) return;
         const nextActive = !Boolean(ct.active);
+        setPendingStatusChange({ ct, nextActive });
+    };
+
+    const confirmToggleActive = async () => {
+        if (!pendingStatusChange?.ct?.id || togglingId) return;
+        const { ct, nextActive } = pendingStatusChange;
         setTogglingId(ct.id);
         try {
             await updateMutation.mutateAsync({
                 id: ct.id,
                 payload: { active: nextActive },
             });
+            setPendingStatusChange(null);
         } finally {
             setTogglingId(null);
         }
@@ -160,24 +169,73 @@ export default function ContentTypesPage() {
                 title="Content Type Management"
                 subtitle="Manage deliverable content types and active availability."
                 action={
-                    <Button
-                        variant="contained"
-                        startIcon={<AddIcon fontSize="small" />}
-                        onClick={openAddDialog}
-                        sx={{
-                            bgcolor: tokens.accent,
-                            color: '#FAFAFA',
-                            borderRadius: '8px',
-                            px: 2.2,
-                            py: 0.95,
-                            fontSize: 13,
-                            fontWeight: 500,
-                            boxShadow: 'none',
-                            '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
-                        }}
-                    >
-                        Add Content Type
-                    </Button>
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                        <TextField
+                            size="small"
+                            value={search}
+                            onChange={(e) => {
+                                setSearch(e.target.value);
+                                setPage(0);
+                            }}
+                            placeholder="Search content type..."
+                            InputProps={{
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
+                                    </InputAdornment>
+                                ),
+                            }}
+                            sx={{
+                                minWidth: { xs: '100%', sm: 230 },
+                                '& .MuiOutlinedInput-root': {
+                                    bgcolor: tokens.bg,
+                                    borderRadius: '8px',
+                                    fontSize: 13,
+                                    '& fieldset': { borderColor: tokens.line },
+                                    '&:hover fieldset': { borderColor: tokens.inkSoft },
+                                    '&.Mui-focused fieldset': { borderColor: tokens.accent },
+                                },
+                            }}
+                        />
+                        {search && (
+                            <Tooltip disableInteractive title="Clear search">
+                                <IconButton
+                                    size="small"
+                                    onClick={() => {
+                                        setSearch('');
+                                        setPage(0);
+                                    }}
+                                    sx={{
+                                        border: `1px solid ${tokens.line}`,
+                                        borderRadius: '8px',
+                                        color: tokens.inkSoft,
+                                        bgcolor: tokens.paper,
+                                        '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
+                                    }}
+                                >
+                                    <RestartAltIcon fontSize="small" />
+                                </IconButton>
+                            </Tooltip>
+                        )}
+                        <Button
+                            variant="contained"
+                            startIcon={<AddIcon fontSize="small" />}
+                            onClick={openAddDialog}
+                            sx={{
+                                bgcolor: tokens.accent,
+                                color: '#FAFAFA',
+                                borderRadius: '8px',
+                                px: 2.2,
+                                py: 0.95,
+                                fontSize: 13,
+                                fontWeight: 500,
+                                boxShadow: 'none',
+                                '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
+                            }}
+                        >
+                            Add Content Type
+                        </Button>
+                    </Stack>
                 }
             />
 
@@ -186,83 +244,6 @@ export default function ContentTypesPage() {
                     {error?.message || 'Could not load content types.'}
                 </Alert>
             )}
-
-            {/* Symmetrical Search Card */}
-            <Paper
-                elevation={0}
-                sx={{
-                    bgcolor: tokens.paper,
-                    border: `1px solid ${tokens.line}`,
-                    borderRadius: '10px',
-                    p: 1.5,
-                    mb: 2,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 1.5,
-                    flexWrap: 'wrap',
-                }}
-            >
-                <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, pl: 0.5 }}>
-                    Showing{' '}
-                    <Box
-                        component="span"
-                        sx={{ fontWeight: 600, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}
-                    >
-                        {filteredTypes.length}
-                    </Box>{' '}
-                    content types
-                </Typography>
-
-                <Stack direction="row" spacing={1} alignItems="center">
-                    <TextField
-                        size="small"
-                        value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
-                            setPage(0);
-                        }}
-                        placeholder="Search content type..."
-                        InputProps={{
-                            startAdornment: (
-                                <InputAdornment position="start">
-                                    <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
-                                </InputAdornment>
-                            ),
-                        }}
-                        sx={{
-                            minWidth: { xs: '100%', sm: 250 },
-                            '& .MuiOutlinedInput-root': {
-                                bgcolor: tokens.bg,
-                                borderRadius: '8px',
-                                fontSize: 13,
-                                '& fieldset': { borderColor: tokens.line },
-                                '&:hover fieldset': { borderColor: tokens.inkSoft },
-                                '&.Mui-focused fieldset': { borderColor: tokens.accent },
-                            },
-                        }}
-                    />
-                    {search && (
-                        <Tooltip disableInteractive title="Clear search">
-                            <IconButton
-                                size="small"
-                                onClick={() => {
-                                    setSearch('');
-                                    setPage(0);
-                                }}
-                                sx={{
-                                    border: `1px solid ${tokens.line}`,
-                                    borderRadius: '8px',
-                                    color: tokens.inkSoft,
-                                    '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
-                                }}
-                            >
-                                <RestartAltIcon fontSize="small" />
-                            </IconButton>
-                        </Tooltip>
-                    )}
-                </Stack>
-            </Paper>
 
             {/* Fixed-Column Table Symmetry */}
             <Paper
@@ -393,7 +374,7 @@ export default function ContentTypesPage() {
                                                         <StatusToggle
                                                             checked={isActive}
                                                             pending={togglingId === ct.id}
-                                                            onChange={() => handleToggleActive(ct)}
+                                                            onChange={() => requestToggleActive(ct)}
                                                         />
                                                     </Box>
                                                 </Box>
@@ -497,6 +478,42 @@ export default function ContentTypesPage() {
                         </Button>
                     </DialogActions>
                 </Box>
+            </Dialog>
+
+            <Dialog
+                open={Boolean(pendingStatusChange)}
+                onClose={() => !togglingId && setPendingStatusChange(null)}
+                maxWidth="xs"
+                fullWidth
+            >
+                <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>
+                    {pendingStatusChange?.nextActive ? 'Activate Content Type' : 'Deactivate Content Type'}
+                </DialogTitle>
+                <DialogContent>
+                    <DialogContentText sx={{ fontSize: 13.5 }}>
+                        Are you sure you want to mark{' '}
+                        <strong>{pendingStatusChange?.ct?.label}</strong> as{' '}
+                        <strong>{pendingStatusChange?.nextActive ? 'Active' : 'Inactive'}</strong>?
+                    </DialogContentText>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2 }}>
+                    <Button
+                        onClick={() => setPendingStatusChange(null)}
+                        disabled={Boolean(togglingId)}
+                        sx={{ color: tokens.inkSoft, textTransform: 'none' }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        variant="contained"
+                        color={pendingStatusChange?.nextActive ? 'primary' : 'error'}
+                        disabled={Boolean(togglingId)}
+                        onClick={confirmToggleActive}
+                        sx={{ textTransform: 'none', boxShadow: 'none' }}
+                    >
+                        {togglingId ? 'Updating...' : 'Confirm'}
+                    </Button>
+                </DialogActions>
             </Dialog>
         </Box>
     );

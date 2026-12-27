@@ -1,13 +1,11 @@
 import { useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
-import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined';
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useAuth } from '../context/AuthContext';
 import { tokens } from '../theme/theme';
-import AgenciesPage from './AgenciesPage';
 import ContentTypesPage from './ContentTypesPage';
 import UsersPage from './UsersPage';
 
@@ -17,40 +15,53 @@ export default function MasterDataPage() {
 
     const activeTab = useMemo(() => {
         const raw = searchParams.get('tab');
-        if ((raw === 'content-types' || raw === 'users') && isAdmin) return raw;
-        return 'agencies';
+        if (raw === 'users' && isAdmin) return 'users';
+        return 'content-types';
     }, [searchParams, isAdmin]);
 
     useEffect(() => {
         const raw = searchParams.get('tab');
-        if ((raw === 'content-types' || raw === 'users') && !isAdmin) {
-            setSearchParams({}, { replace: true });
+        if ((raw === 'agencies' || (raw === 'users' && !isAdmin))) {
+            setSearchParams({ tab: 'content-types' }, { replace: true });
         }
     }, [searchParams, isAdmin, setSearchParams]);
 
     const handleTabChange = (_, nextTab) => {
-        if ((nextTab === 'content-types' || nextTab === 'users') && !isAdmin) return;
-        setSearchParams(nextTab === 'agencies' ? {} : { tab: nextTab }, { replace: true });
+        if (nextTab === 'users' && !isAdmin) return;
+        setSearchParams(nextTab === 'content-types' ? {} : { tab: nextTab }, { replace: true });
     };
 
     return (
         <Box sx={{ width: '100%' }}>
-            <PageHeaderBanner
-                title="Master Data"
-                subtitle="Manage agencies, rate cards, content types, and user accounts."
-            />
+            <Box
+                sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 2,
+                    mb: 2,
+                    borderBottom: `1px solid ${tokens.line}`,
+                }}
+            >
+                <Box sx={{ '& > *': { mb: '0 !important', borderBottom: 'none !important' } }}>
+                    <PageHeaderBanner
+                        title="Master Data"
+                        subtitle="Manage content types and user accounts."
+                    />
+                </Box>
 
-            <Box sx={{ borderBottom: `1px solid ${tokens.line}`, mb: 2.5 }}>
                 <Tabs
                     value={activeTab}
                     onChange={handleTabChange}
                     sx={{
-                        minHeight: 42,
+                        minHeight: 38,
+                        mb: '-1px',
+                        flexShrink: 0,
                         '& .MuiTab-root': {
-                            minHeight: 42,
-                            px: 2,
+                            minHeight: 38,
+                            px: 1.75,
                             textTransform: 'none',
-                            fontSize: 13.5,
+                            fontSize: 13,
                             fontWeight: 500,
                             color: tokens.inkSoft,
                             gap: 0.75,
@@ -66,19 +77,11 @@ export default function MasterDataPage() {
                     }}
                 >
                     <Tab
-                        value="agencies"
-                        label="Agencies"
-                        icon={<BusinessOutlinedIcon sx={{ fontSize: 16 }} />}
+                        value="content-types"
+                        label="Content Types"
+                        icon={<CategoryOutlinedIcon sx={{ fontSize: 16 }} />}
                         iconPosition="start"
                     />
-                    {isAdmin && (
-                        <Tab
-                            value="content-types"
-                            label="Content Types"
-                            icon={<CategoryOutlinedIcon sx={{ fontSize: 16 }} />}
-                            iconPosition="start"
-                        />
-                    )}
                     {isAdmin && (
                         <Tab
                             value="users"
@@ -90,8 +93,7 @@ export default function MasterDataPage() {
                 </Tabs>
             </Box>
 
-            {activeTab === 'agencies' && <AgenciesPage showHeader={false} />}
-            {activeTab === 'content-types' && isAdmin && <ContentTypesPage showHeader={false} />}
+            {activeTab === 'content-types' && <ContentTypesPage showHeader={false} />}
             {activeTab === 'users' && isAdmin && <UsersPage showHeader={false} />}
         </Box>
     );

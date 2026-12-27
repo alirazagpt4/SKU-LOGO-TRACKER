@@ -383,17 +383,74 @@ export default function ArticlesPage() {
     return (
         <Box sx={{ width: '100%' }}>
             <PageHeaderBanner
-                title="Articles & Social Tracker"
+                title="Articles Media Tracker"
                 subtitle="Lifecycle steps (with work-order shoot sync) and social deliverables in one grid."
                 action={
-                    <Button
-                        variant="contained"
-                        startIcon={<AddIcon fontSize="small" />}
-                        onClick={() => setOpenCreate(true)}
-                        sx={{ bgcolor: tokens.accent, '&:hover': { bgcolor: tokens.accentHover } }}
-                    >
-                        New Article
-                    </Button>
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <TextField
+                            size="small"
+                            value={search}
+                            onChange={(e) => {
+                                setSearch(e.target.value);
+                                setPage(0);
+                            }}
+                            placeholder="Search SKU or category..."
+                            InputProps={{
+                                startAdornment: (
+                                    <InputAdornment position="start">
+                                        <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
+                                    </InputAdornment>
+                                ),
+                            }}
+                            sx={{
+                                minWidth: { xs: 200, sm: 250 },
+                                '& .MuiOutlinedInput-root': {
+                                    bgcolor: tokens.paper,
+                                    borderRadius: '8px',
+                                    fontSize: 13,
+                                    '& fieldset': { borderColor: tokens.line },
+                                    '&:hover fieldset': { borderColor: tokens.inkSoft },
+                                    '&.Mui-focused fieldset': { borderColor: tokens.accent },
+                                },
+                            }}
+                        />
+
+                        {search && (
+                            <Tooltip title="Reset search">
+                                <IconButton
+                                    size="small"
+                                    onClick={() => {
+                                        setSearch('');
+                                        setPage(0);
+                                    }}
+                                    sx={{
+                                        border: `1px solid ${tokens.line}`,
+                                        borderRadius: '8px',
+                                        bgcolor: tokens.paper,
+                                        color: tokens.inkSoft,
+                                        '&:hover': { bgcolor: tokens.surfaceMuted, color: tokens.ink },
+                                    }}
+                                >
+                                    <RestartAltIcon fontSize="small" />
+                                </IconButton>
+                            </Tooltip>
+                        )}
+
+                        <Button
+                            variant="contained"
+                            startIcon={<AddIcon fontSize="small" />}
+                            onClick={() => setOpenCreate(true)}
+                            sx={{
+                                bgcolor: tokens.accent,
+                                borderRadius: '8px',
+                                whiteSpace: 'nowrap',
+                                boxShadow: 'none',
+                                '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
+                            }}
+                        >
+                            New Article
+                        </Button>
+                    </Stack>
                 }
             />
 
@@ -402,40 +459,6 @@ export default function ArticlesPage() {
                     {error?.message || socialError?.message || 'Failed to load data.'}
                 </Alert>
             )}
-
-            <Paper elevation={0} sx={{ p: 1.5, mb: 2, border: `1px solid ${tokens.line}`, borderRadius: '10px' }}>
-                <Stack direction="row" spacing={1} justifyContent="flex-end">
-                    <TextField
-                        size="small"
-                        value={search}
-                        onChange={(e) => {
-                            setSearch(e.target.value);
-                            setPage(0);
-                        }}
-                        placeholder="Search SKU or category..."
-                        InputProps={{
-                            startAdornment: (
-                                <InputAdornment position="start">
-                                    <SearchIcon fontSize="small" />
-                                </InputAdornment>
-                            ),
-                        }}
-                    />
-                    {search && (
-                        <Tooltip title="Reset">
-                            <IconButton
-                                size="small"
-                                onClick={() => {
-                                    setSearch('');
-                                    setPage(0);
-                                }}
-                            >
-                                <RestartAltIcon fontSize="small" />
-                            </IconButton>
-                        </Tooltip>
-                    )}
-                </Stack>
-            </Paper>
 
             <Paper elevation={0} sx={{ border: `1px solid ${tokens.line}`, borderRadius: '10px', overflow: 'hidden' }}>
                 <TableContainer sx={{ overflowX: 'auto' }}>
@@ -449,7 +472,7 @@ export default function ArticlesPage() {
                     >
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ ...gridHeaderCellSx, width: 220, px: 2 }}>Article</TableCell>
+                                <TableCell sx={{ ...gridHeaderCellSx, width: 220, px: 2 }}>Article Name</TableCell>
                                 {ARTICLE_STEPS.map((st) => (
                                     <TableCell key={st.key} align="center" sx={{ ...gridHeaderCellSx, width: st.width }}>
                                         {st.label}

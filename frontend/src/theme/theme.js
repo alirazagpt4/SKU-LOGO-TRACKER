@@ -102,14 +102,15 @@ export const theme = createTheme({
         ...tokens,
     },
     typography: {
-        fontFamily: '"Poppins", "Inter", "Roboto", "Helvetica", "Arial", sans-serif',
-        headingFontFamily: '"Cormorant Garamond", "Georgia", serif',
-        h1: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 700, letterSpacing: '-0.015em' },
-        h2: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 700, letterSpacing: '-0.01em' },
-        h3: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 600, letterSpacing: '-0.01em' },
-        h4: { fontFamily: '"Cormorant Garamond", "Georgia", serif', fontWeight: 600 },
-        button: { fontFamily: '"Poppins", sans-serif', textTransform: 'none', fontWeight: 500 },
+        fontFamily: '"Calibri", "Carlito", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif',
+        headingFontFamily: '"Calibri", "Carlito", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif',
+        h1: { fontFamily: 'inherit', fontWeight: 700, letterSpacing: '-0.015em' },
+        h2: { fontFamily: 'inherit', fontWeight: 700, letterSpacing: '-0.01em' },
+        h3: { fontFamily: 'inherit', fontWeight: 600, letterSpacing: '-0.01em' },
+        h4: { fontFamily: 'inherit', fontWeight: 600 },
+        button: { fontFamily: 'inherit', textTransform: 'none', fontWeight: 500 },
     },
+
 
     shape: {
         borderRadius: 10,

@@ -10,6 +10,7 @@ import ArticlesPage from './pages/ArticlesPage';
 import WorkOrdersPage from './pages/WorkOrdersPage';
 import SocialMediaTrackerPage from './pages/SocialMediaTrackerPage';
 import MasterDataPage from './pages/MasterDataPage';
+import AgenciesPage from './pages/AgenciesPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -41,11 +42,10 @@ export default function App() {
                   <Route path="/articles" element={<ArticlesPage />} />
                   <Route path="/social-media-tracker" element={<SocialMediaTrackerPage />} />
                   <Route path="/work-orders" element={<WorkOrdersPage />} />
+                  <Route path="/agencies" element={<AgenciesPage />} />
                   <Route path="/master-data" element={<MasterDataPage />} />
-                  <Route path="/agencies" element={<Navigate to="/master-data" replace />} />
                   <Route path="/content-types" element={<Navigate to="/master-data?tab=content-types" replace />} />
                   <Route path="/users" element={<Navigate to="/master-data?tab=users" replace />} />
-
                 </Route>
               </Route>
 

@@ -17,7 +17,7 @@ export default function Footer() {
             }}
         >
             <Typography variant="caption" color="text.secondary">
-                SKU Lifecycle Portal
+                SKU Media Tracker
             </Typography>
             <Typography variant="caption" color="text.secondary">
                 v1.0.0
