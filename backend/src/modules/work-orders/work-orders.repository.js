@@ -440,7 +440,6 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
         select: {
             id: true,
             category: true,
-            totalAmount: true,
             socialItems: {
                 select: { qty: true, price: true, qaStatus: true, liveAt: true, postLink: true },
             },
@@ -481,18 +480,13 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
         }
     }
 
-    const currentTotal =
-        wo.totalAmount === null || wo.totalAmount === undefined
-            ? null
-            : Number(wo.totalAmount);
-    const shouldSeedTotal =
-        (currentTotal === null || !Number.isFinite(currentTotal) || currentTotal === 0) &&
-        items.length > 0;
-    const grossTotal = shouldSeedTotal ? itemsSum : (currentTotal || 0);
+    const grossTotal = itemsSum;
     const approvedAmount = Math.max(0, grossTotal - rejectedAmount);
 
     let status = 'pending';
-    if (activeItems.length > 0) {
+    if (items.length > 0 && activeItems.length === 0) {
+        status = 'cancelled';
+    } else if (activeItems.length > 0) {
         const hasRejected = activeItems.some((it) => it.qaStatus === 'rejected');
         const allDone = activeItems.every((it) =>
             isShoot
@@ -508,7 +502,7 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
     return tx.workOrder.update({
         where: { id: workOrderId },
         data: {
-            ...(shouldSeedTotal ? { totalAmount: grossTotal } : {}),
+            totalAmount: grossTotal,
             totalQuantity,
             rejectedAmount,
             approvedAmount,
@@ -517,6 +511,7 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
         include: workOrderInclude,
     });
 }
+
 
 
 
