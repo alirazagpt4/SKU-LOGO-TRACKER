@@ -440,6 +440,7 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
         select: {
             id: true,
             category: true,
+            totalAmount: true,
             socialItems: {
                 select: { qty: true, price: true, qaStatus: true, liveAt: true, postLink: true },
             },
@@ -454,6 +455,15 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
     const items = isShoot ? wo.shootItems : wo.socialItems;
     const activeItems = items.filter((it) => it.qaStatus !== 'cancelled');
 
+    const getLineTotal = (it) => {
+        const price = Number(it.price);
+        const safePrice = Number.isFinite(price) ? price : 0;
+        if (isShoot) return safePrice;
+        const q = Number(it.qty);
+        const safeQty = Number.isFinite(q) && q > 0 ? q : 1;
+        return safeQty * safePrice;
+    };
+
     const totalQuantity = isShoot
         ? 0
         : activeItems.reduce((sum, it) => {
@@ -461,14 +471,15 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
             return sum + (Number.isFinite(q) && q > 0 ? q : 1);
         }, 0);
 
-    const totalAmount = activeItems.reduce((sum, it) => {
-        const price = Number(it.price);
-        const safePrice = Number.isFinite(price) ? price : 0;
-        if (isShoot) return sum + safePrice;
-        const q = Number(it.qty);
-        const safeQty = Number.isFinite(q) && q > 0 ? q : 1;
-        return sum + safeQty * safePrice;
-    }, 0);
+    let rejectedAmount = 0;
+    for (const it of items) {
+        if (it.qaStatus === 'rejected' || it.qaStatus === 'cancelled') {
+            rejectedAmount += getLineTotal(it);
+        }
+    }
+
+    const grossTotal = Number(wo.totalAmount) || 0;
+    const approvedAmount = Math.max(0, grossTotal - rejectedAmount);
 
     let status = 'pending';
     if (activeItems.length > 0) {
@@ -486,9 +497,16 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
 
     return tx.workOrder.update({
         where: { id: workOrderId },
-        data: { totalQuantity, totalAmount, status },
+        data: {
+            totalQuantity,
+            rejectedAmount,
+            approvedAmount,
+            status,
+        },
         include: workOrderInclude,
     });
 }
+
+
 
 export { workOrderInclude };

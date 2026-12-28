@@ -286,6 +286,14 @@ export async function createNewWorkOrder(input, actor) {
         }))
         : undefined;
 
+    const initialTotalAmount =
+        input.category === 'web_shoot'
+            ? (shootCreate || []).reduce((sum, it) => sum + (Number(it.price) || 0), 0)
+            : (socialCreate || []).reduce(
+                (sum, it) => sum + (Number(it.price) || 0) * (Number(it.qty) || 1),
+                0,
+            );
+
     if (socialCreate) {
         assertNoDuplicatePairs(
             socialCreate,
@@ -346,6 +354,7 @@ export async function createNewWorkOrder(input, actor) {
                     category: input.category,
                     articleId: input.articleId,
                     agencyId: resolvedAgencyId,
+                    totalAmount: initialTotalAmount,
                     qaStatus,
                     ...qaAudit,
                     createdById: actor.id,
@@ -378,6 +387,7 @@ export async function createNewWorkOrder(input, actor) {
         throw err;
     }
 }
+
 
 export async function updateWorkOrderById(id, input, actor) {
     const existing = await findWorkOrderById(id);
