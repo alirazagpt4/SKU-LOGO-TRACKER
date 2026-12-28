@@ -6,11 +6,13 @@ function isAgencyScopedUser(actor) {
 
 function computeStatus(item, allowLiveLink) {
     if (!item) return 'pending';
+    if (item.qaStatus === 'cancelled') return 'cancelled';
     if (item.qaStatus === 'rejected') return 'rejected';
     if (item.qaStatus === 'pending') return 'needs_qa';
     if (allowLiveLink && item.liveAt && item.postLink) return 'live';
     return 'approved';
 }
+
 
 function toColumn(item, allowLiveLink) {
     if (!item) {
@@ -64,7 +66,9 @@ function isNewerItem(candidate, current) {
 }
 
 function computeWorkOrderCompletedAt(wo, columnEntries) {
-    const activeEntries = columnEntries.filter(([, cell]) => cell?.itemId || cell?.status !== 'pending');
+    const activeEntries = columnEntries.filter(
+        ([, cell]) => (cell?.itemId || cell?.status !== 'pending') && cell?.status !== 'cancelled',
+    );
     if (activeEntries.length === 0) return null;
 
     const allDone = activeEntries.every(([, cell]) =>
@@ -91,6 +95,7 @@ function computeWorkOrderCompletedAt(wo, columnEntries) {
 
     return latest.raw;
 }
+
 
 export async function getTrackerRows(actor) {
     const where = isAgencyScopedUser(actor)
