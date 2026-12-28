@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { Box, Tab, Tabs } from '@mui/material';
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
-import PageHeaderBanner from '../components/PageHeaderBanner';
 import { useAuth } from '../context/AuthContext';
 import { tokens } from '../theme/theme';
 import ContentTypesPage from './ContentTypesPage';
@@ -21,7 +20,7 @@ export default function MasterDataPage() {
 
     useEffect(() => {
         const raw = searchParams.get('tab');
-        if ((raw === 'agencies' || (raw === 'users' && !isAdmin))) {
+        if (raw === 'agencies' || (raw === 'users' && !isAdmin)) {
             setSearchParams({ tab: 'content-types' }, { replace: true });
         }
     }, [searchParams, isAdmin, setSearchParams]);
@@ -37,28 +36,19 @@ export default function MasterDataPage() {
                 sx={{
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 2,
+                    justifyContent: 'flex-start',
                     mb: 2,
                     borderBottom: `1px solid ${tokens.line}`,
                 }}
             >
-                <Box sx={{ '& > *': { mb: '0 !important', borderBottom: 'none !important' } }}>
-                    <PageHeaderBanner
-                        title="Master Data"
-                        subtitle="Manage content types and user accounts."
-                    />
-                </Box>
-
                 <Tabs
                     value={activeTab}
                     onChange={handleTabChange}
                     sx={{
-                        minHeight: 38,
+                        minHeight: 40,
                         mb: '-1px',
-                        flexShrink: 0,
                         '& .MuiTab-root': {
-                            minHeight: 38,
+                            minHeight: 40,
                             px: 1.75,
                             textTransform: 'none',
                             fontSize: 13,

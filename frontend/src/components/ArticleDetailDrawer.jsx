@@ -130,11 +130,8 @@ function getTypeFlag(item, fallbackCategory) {
     return 'other';
 }
 
-function buildStatusLabel(flags, allApproved, article) {
-    if (allApproved) {
-        return article?.step6LiveOnShopify ? 'Approved · Live' : 'Completed';
-    }
-    if (article?.step6LiveOnShopify) return 'Live';
+function buildStatusLabel(allApproved) {
+    if (allApproved) return 'Completed';
     return 'In Progress';
 }
 
@@ -164,7 +161,7 @@ function normalizeWorkOrderItems(article, fallbackList) {
                 `WO-${orderKey}`;
 
             const qaStatus = String(item?.qaStatus || wo?.status || '').toLowerCase();
-            const isApproved = qaStatus === 'approved' || qaStatus === 'done';
+            const isApproved = qaStatus === 'approved' || qaStatus === 'live' || qaStatus === 'done';
             const isRejected = qaStatus === 'rejected';
             const completedAt =
                 item?.qaApprovedAt ||
@@ -224,7 +221,7 @@ function normalizeWorkOrderItems(article, fallbackList) {
         const isCompleted = entry.allApproved || Boolean(entry.completedAt && !entry.hasRejected);
         const statusLabel = entry.hasRejected
             ? 'Rejected'
-            : buildStatusLabel(entry.flags, entry.allApproved, article);
+            : buildStatusLabel(entry.allApproved);
 
         return {
             id: entry.id,
@@ -735,21 +732,21 @@ export default function ArticleDetailDrawer({
                                                     sx={{
                                                         height: 22,
                                                         fontSize: 10.5,
+                                                        fontWeight: 600,
                                                         flexShrink: 0,
-                                                        ml: 'auto',
-                                                        '& .MuiChip-label': { px: 1 },
                                                     }}
                                                 />
                                             </Box>
-                                            <Typography noWrap sx={{ fontSize: 12, fontWeight: 600, color: tokens.ink }}>
+
+                                            <Typography sx={{ fontSize: 12, fontWeight: 500, color: tokens.ink }}>
                                                 {wo.typeLabel}
                                             </Typography>
-                                            <Typography noWrap sx={{ fontSize: 11, color: tokens.inkSoft }}>
+                                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
                                                 {wo.agencyName}
                                             </Typography>
-                                            <Box sx={{ pt: 0.55, mt: 0.15, borderTop: `1px dashed ${tokens.line}` }}>
+
+                                            <Box sx={{ mt: 0.35, display: 'flex', flexDirection: 'column', gap: 0.2 }}>
                                                 <Typography
-                                                    noWrap
                                                     sx={{
                                                         fontSize: 11,
                                                         color: tokens.inkSoft,
@@ -759,20 +756,16 @@ export default function ArticleDetailDrawer({
                                                     Assigned: {formatDateTime(wo.assignedAt)}
                                                 </Typography>
                                                 <Typography
-                                                    noWrap
                                                     sx={{
                                                         fontSize: 11,
-                                                        color: wo.isCompleted ? tokens.ink : tokens.inkSoft,
-                                                        fontWeight: wo.isCompleted ? 600 : 400,
+                                                        color: tokens.inkSoft,
                                                         fontVariantNumeric: 'tabular-nums',
-                                                        mt: 0.35,
                                                     }}
                                                 >
-                                                    Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : '—'}
+                                                    Completed: {formatDateTime(wo.completedAt)}
                                                 </Typography>
                                             </Box>
                                         </Paper>
-
                                     ))}
                                 </Box>
                             )}
@@ -784,13 +777,14 @@ export default function ArticleDetailDrawer({
             <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: `1px solid ${tokens.line}` }}>
                 <Button
                     onClick={onClose}
+                    variant="contained"
                     sx={{
                         bgcolor: tokens.accent,
                         color: '#FAFAFA',
                         borderRadius: '8px',
-                        px: 2,
-                        fontSize: 12.5,
-                        '&:hover': { bgcolor: tokens.accentHover },
+                        textTransform: 'none',
+                        boxShadow: 'none',
+                        '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
                     }}
                 >
                     Close

@@ -63,6 +63,15 @@ function formatAmount(val) {
     return `Rs. ${num.toLocaleString()}`;
 }
 
+function formatWoType(category) {
+    if (!category) return '—';
+    if (category === 'web_and_ai_shoot' || category === 'web_shoot') return 'Web & AI Shoot';
+    if (category === 'social_media') return 'Social Media';
+    return String(category)
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 function getAgencyActiveState(row) {
     if (!row || typeof row !== 'object') return false;
     if (typeof row.active === 'boolean') return row.active;
@@ -104,16 +113,55 @@ function normalizeWorkOrder(wo) {
         [wo?.articleId, wo?.article?.id, ...items.map((it) => it?.articleId)].filter(Boolean),
     );
 
-    const counts = items.reduce(
+    const computed = items.reduce(
         (acc, it) => {
-            const status = it?.qaStatus || 'pending';
+            const status = String(it?.qaStatus || 'pending').toLowerCase();
+            const qty = Number(it?.qty) > 0 ? Number(it.qty) : 1;
+            const amount = (Number(it?.price) || 0) * qty;
+
             acc[status] = (acc[status] || 0) + 1;
             if (it?.postLink || it?.liveAt) acc.live += 1;
-            acc.totalPrice += Number(it?.price) || 0;
+
+            if (status !== 'cancelled') {
+                acc.totalPrice += amount;
+            }
+            if (status === 'approved' || status === 'live' || Boolean(it?.qaApprovedAt)) {
+                acc.approvedPrice += amount;
+            }
+            if (status === 'rejected') {
+                acc.rejectedPrice += amount;
+            }
             return acc;
         },
-        { pending: 0, approved: 0, rejected: 0, live: 0, totalPrice: 0 },
+        {
+            pending: 0,
+            approved: 0,
+            rejected: 0,
+            cancelled: 0,
+            live: 0,
+            totalPrice: 0,
+            approvedPrice: 0,
+            rejectedPrice: 0,
+        },
     );
+
+    const counts = {
+        ...computed,
+        totalPrice:
+            wo?.totalAmount !== undefined && wo?.totalAmount !== null
+                ? Number(wo.totalAmount)
+                : computed.totalPrice,
+        approvedPrice:
+            wo?.approvedAmount !== undefined && wo?.approvedAmount !== null
+                ? Number(wo.approvedAmount)
+                : computed.approvedPrice,
+        rejectedPrice:
+            wo?.rejectedAmount !== undefined && wo?.rejectedAmount !== null
+                ? Number(wo.rejectedAmount)
+                : computed.rejectedPrice,
+    };
+
+
 
     const derivedStatus =
         items.length === 0
@@ -128,6 +176,7 @@ function normalizeWorkOrder(wo) {
         id: wo.id,
         code: wo.workOrderCode || '—',
         category,
+        woTypeLabel: formatWoType(category),
         agencyId: wo.agencyId || wo.agency?.id || '',
         createdAt: wo.createdAt,
         createdByName: wo.createdBy?.name || '—',
@@ -566,7 +615,6 @@ function AgencyFormView({
     );
 }
 
-
 function AgencyDetailDialog({
     agency,
     workOrders = [],
@@ -580,7 +628,7 @@ function AgencyDetailDialog({
     const isActive = getAgencyActiveState(agency);
 
     return (
-        <Dialog open={Boolean(agency)} onClose={onClose} maxWidth="md" fullWidth>
+        <Dialog open={Boolean(agency)} onClose={onClose} maxWidth="lg" fullWidth>
             <DialogTitle sx={{ fontSize: 16, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                 <span>{agency.name}</span>
                 <Chip
@@ -590,7 +638,7 @@ function AgencyDetailDialog({
                 />
             </DialogTitle>
             <DialogContent dividers sx={{ p: 0 }}>
-                <AgencyExpandedDetails
+                <AgencyDetailBody
                     agency={agency}
                     workOrders={workOrders}
                     canViewPricing={canViewPricing}
@@ -617,7 +665,7 @@ function AgencyDetailDialog({
     );
 }
 
-function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
+function AgencyDetailBody({ agency, workOrders = [], canViewPricing }) {
     const [expandedWoId, setExpandedWoId] = useState(null);
 
     const enabledContentRates = useMemo(
@@ -630,66 +678,49 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
         [workOrders],
     );
 
+    const colCount = canViewPricing ? 8 : 5;
+
     return (
         <Box sx={{ p: 2, bgcolor: tokens.bg, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Box
-                sx={{
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
-                    gap: 1.5,
-                }}
-            >
-                <Paper elevation={0} sx={{ p: 1.5, borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
-                    <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: tokens.ink, mb: 0.75 }}>
-                        Contact person & Rates
+            <Paper elevation={0} sx={{ p: 1.5, borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
+                <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: tokens.ink, mb: 0.75 }}>
+                    Contact person & Rates
+                </Typography>
+                <Stack direction="row" spacing={3} flexWrap="wrap" sx={{ mb: 1, fontSize: 12.5 }}>
+                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                        Contact person: <strong style={{ color: tokens.ink }}>{agency?.pocName || '—'}</strong>
                     </Typography>
-                    <Stack direction="row" spacing={3} flexWrap="wrap" sx={{ mb: 1, fontSize: 12.5 }}>
-                        <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                            Contact person: <strong style={{ color: tokens.ink }}>{agency?.pocName || '—'}</strong>
-                        </Typography>
-                        <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                            Mobile Number: <strong style={{ color: tokens.ink }}>{agency?.pocPhone || '—'}</strong>
-                        </Typography>
-                    </Stack>
-                    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                        {(agency?.shootRates || [])
-                            .filter((r) => r?.enabled)
-                            .map((r) => (
-                                <Chip
-                                    key={r.id || r.shootType}
-                                    size="small"
-                                    label={`${r.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : r.shootType}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
-                                    sx={{ fontSize: 11.5, bgcolor: tokens.surfaceMuted }}
-                                />
-                            ))}
-                        {enabledContentRates.map((r) => (
+                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
+                        Mobile Number: <strong style={{ color: tokens.ink }}>{agency?.pocPhone || '—'}</strong>
+                    </Typography>
+                </Stack>
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                    {(agency?.shootRates || [])
+                        .filter((r) => r?.enabled)
+                        .map((r) => (
                             <Chip
-                                key={r.id || r.contentTypeId}
+                                key={r.id || r.shootType}
                                 size="small"
-                                label={`${r.contentType?.label || r.contentType?.key || 'Content'}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
+                                label={`${r.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : r.shootType}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
                                 sx={{ fontSize: 11.5, bgcolor: tokens.surfaceMuted }}
                             />
                         ))}
-                        {(agency?.shootRates || []).filter((r) => r?.enabled).length === 0 &&
-                            enabledContentRates.length === 0 && (
-                                <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
-                                    No active rates configured.
-                                </Typography>
-                            )}
-                    </Stack>
-                </Paper>
-
-                <Paper elevation={0} sx={{ p: 1.5, borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
-                    <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: tokens.ink, mb: 0.75 }}>
-                        Assignment Summary
-                    </Typography>
-                    <Stack direction="row" spacing={2} flexWrap="wrap">
-                        <Chip size="small" label={`Total WOs: ${agency?._count?.workOrders ?? normalizedOrders.length}`} />
-                        <Chip size="small" label={`Loaded WOs: ${normalizedOrders.length}`} />
-                        <Chip size="small" label={`Users: ${agency?._count?.users ?? 0}`} />
-                    </Stack>
-                </Paper>
-            </Box>
+                    {enabledContentRates.map((r) => (
+                        <Chip
+                            key={r.id || r.contentTypeId}
+                            size="small"
+                            label={`${r.contentType?.label || r.contentType?.key || 'Content'}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
+                            sx={{ fontSize: 11.5, bgcolor: tokens.surfaceMuted }}
+                        />
+                    ))}
+                    {(agency?.shootRates || []).filter((r) => r?.enabled).length === 0 &&
+                        enabledContentRates.length === 0 && (
+                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
+                                No active rates configured.
+                            </Typography>
+                        )}
+                </Stack>
+            </Paper>
 
             <Paper elevation={0} sx={{ borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper, overflow: 'hidden' }}>
                 <Box sx={{ px: 1.75, py: 1, borderBottom: `1px solid ${tokens.line}`, bgcolor: tokens.surfaceMuted }}>
@@ -708,15 +739,22 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                             <TableHead>
                                 <TableRow>
                                     <TableCell width={40} />
-                                    <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>WO Code</TableCell>
-                                    <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>Category</TableCell>
+                                    <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>WO NO</TableCell>
+                                    <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>WO Type</TableCell>
                                     <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>Articles</TableCell>
-                                    <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>Created By</TableCell>
-                                    <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>QA Breakdown</TableCell>
+                                    
                                     {canViewPricing && (
-                                        <TableCell align="right" sx={{ fontSize: 11.5, fontWeight: 600 }}>
-                                            Total
-                                        </TableCell>
+                                        <>
+                                            <TableCell align="right" sx={{ fontSize: 11.5, fontWeight: 600 }}>
+                                                WO Total Amount
+                                            </TableCell>
+                                            <TableCell align="right" sx={{ fontSize: 11.5, fontWeight: 600 }}>
+                                                Approval Amount
+                                            </TableCell>
+                                            <TableCell align="right" sx={{ fontSize: 11.5, fontWeight: 600 }}>
+                                                Rejected Amount
+                                            </TableCell>
+                                        </>
                                     )}
                                 </TableRow>
                             </TableHead>
@@ -747,27 +785,26 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                                     </IconButton>
                                                 </TableCell>
                                                 <TableCell sx={{ fontSize: 12.5, fontWeight: 600 }}>{wo.code}</TableCell>
-                                                <TableCell sx={{ fontSize: 12 }}>{wo.category}</TableCell>
+                                                <TableCell sx={{ fontSize: 12 }}>{wo.woTypeLabel}</TableCell>
                                                 <TableCell sx={{ fontSize: 12 }}>
                                                     {wo.primarySku} ({wo.articleCount})
                                                 </TableCell>
-                                                <TableCell sx={{ fontSize: 12 }}>{wo.createdByName}</TableCell>
-                                                <TableCell sx={{ fontSize: 11.5 }}>
-                                                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                                                        <Chip size="small" label={`Approved: ${wo.counts.approved}`} />
-                                                        <Chip size="small" label={`Pending: ${wo.counts.pending}`} />
-                                                        <Chip size="small" label={`Rejected: ${wo.counts.rejected}`} />
-                                                        {wo.counts.live > 0 && <Chip size="small" label={`Live: ${wo.counts.live}`} />}
-                                                    </Stack>
-                                                </TableCell>
                                                 {canViewPricing && (
-                                                    <TableCell align="right" sx={{ fontSize: 12.5, fontWeight: 600 }}>
-                                                        {formatAmount(wo.counts.totalPrice)}
-                                                    </TableCell>
+                                                    <>
+                                                        <TableCell align="right" sx={{ fontSize: 12.5, fontWeight: 600 }}>
+                                                            {formatAmount(wo.counts.totalPrice)}
+                                                        </TableCell>
+                                                        <TableCell align="right" sx={{ fontSize: 12.5, fontWeight: 600, color: '#1B5E20' }}>
+                                                            {formatAmount(wo.counts.approvedPrice)}
+                                                        </TableCell>
+                                                        <TableCell align="right" sx={{ fontSize: 12.5, fontWeight: 600, color: '#B25000' }}>
+                                                            {formatAmount(wo.counts.rejectedPrice)}
+                                                        </TableCell>
+                                                    </>
                                                 )}
                                             </TableRow>
                                             <TableRow>
-                                                <TableCell colSpan={canViewPricing ? 7 : 6} sx={{ p: 0, borderBottom: isWoOpen ? undefined : 'none' }}>
+                                                <TableCell colSpan={colCount} sx={{ p: 0, borderBottom: isWoOpen ? undefined : 'none' }}>
                                                     <Collapse in={isWoOpen} timeout="auto" unmountOnExit>
                                                         <Box sx={{ p: 1.5, bgcolor: tokens.surfaceMuted }}>
                                                             <Table size="small">
@@ -775,9 +812,9 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                                                     <TableRow>
                                                                         <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>Type</TableCell>
                                                                         <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>Size</TableCell>
-                                                                        <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>Color</TableCell>
+                                                                   
                                                                         <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>QA Status</TableCell>
-                                                                        <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>Note / Link</TableCell>
+                                                                        
                                                                         {canViewPricing && (
                                                                             <TableCell align="right" sx={{ fontSize: 11, fontWeight: 600 }}>
                                                                                 Rate
@@ -797,11 +834,9 @@ function AgencyExpandedDetails({ agency, workOrders = [], canViewPricing }) {
                                                                             <TableRow key={item.id}>
                                                                                 <TableCell sx={{ fontSize: 12 }}>{item.kindLabel}</TableCell>
                                                                                 <TableCell sx={{ fontSize: 12 }}>{item.size || '—'}</TableCell>
-                                                                                <TableCell sx={{ fontSize: 12 }}>{item.color || '—'}</TableCell>
+                                                                             
                                                                                 <TableCell sx={{ fontSize: 12 }}>{item.qaStatus || 'pending'}</TableCell>
-                                                                                <TableCell sx={{ fontSize: 12 }}>
-                                                                                    {item.postLink || item.qaNote || '—'}
-                                                                                </TableCell>
+                                                                              
                                                                                 {canViewPricing && (
                                                                                     <TableCell align="right" sx={{ fontSize: 12 }}>
                                                                                         {formatAmount(item.price)}
@@ -835,7 +870,6 @@ export default function AgenciesPage() {
     const [viewMode, setViewMode] = useState('list'); // 'list' | 'form'
     const [editingAgency, setEditingAgency] = useState(null);
     const [viewingAgencyId, setViewingAgencyId] = useState(null);
-    const [expandedAgencyIds, setExpandedAgencyIds] = useState(() => new Set());
 
     const [search, setSearch] = useState('');
     const [filters, setFilters] = useState(INITIAL_FILTERS);
@@ -903,15 +937,6 @@ export default function AgenciesPage() {
         () => filteredAgencies.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
         [filteredAgencies, page, rowsPerPage],
     );
-
-    const toggleExpand = (agencyId) => {
-        setExpandedAgencyIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(agencyId)) next.delete(agencyId);
-            else next.add(agencyId);
-            return next;
-        });
-    };
 
     const handleOpenCreate = () => {
         setEditingAgency(null);
@@ -985,7 +1010,7 @@ export default function AgenciesPage() {
     const hasActiveFilter = Boolean(search.trim()) || filters.status !== 'all';
 
     const headerCellSx = {
-        px: 1.75,
+        px: 2,
         py: 1.5,
         fontSize: 12,
         fontWeight: 600,
@@ -1121,21 +1146,18 @@ export default function AgenciesPage() {
                 }}
             >
                 <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                    <Table sx={{ minWidth: 720, tableLayout: 'fixed' }}>
+                    <Table sx={{ minWidth: 640, tableLayout: 'fixed' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell align="center" sx={{ ...headerCellSx, width: 52, px: 1 }}>
-                                    Expand
-                                </TableCell>
-                                <TableCell align="left" sx={{ ...headerCellSx, width: '42%' }}>
+                                <TableCell align="left" sx={{ ...headerCellSx, width: '50%' }}>
                                     Agency Name
                                 </TableCell>
-                                <TableCell align="center" sx={{ ...headerCellSx, width: '16%' }}>
+                                <TableCell align="center" sx={{ ...headerCellSx, width: '20%' }}>
                                     Orders
                                 </TableCell>
                                 <TableCell
                                     align="center"
-                                    sx={{ ...headerCellSx, width: '34%', borderRight: 'none' }}
+                                    sx={{ ...headerCellSx, width: '30%', borderRight: 'none' }}
                                 >
                                     Actions
                                 </TableCell>
@@ -1145,87 +1167,101 @@ export default function AgenciesPage() {
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={4} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={3} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         Loading agencies...
                                     </TableCell>
                                 </TableRow>
                             ) : paginatedAgencies.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={4} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
+                                    <TableCell colSpan={3} align="center" sx={{ py: 5, color: tokens.inkSoft, fontSize: 13 }}>
                                         No agencies match the current filters.
                                     </TableCell>
                                 </TableRow>
                             ) : (
                                 paginatedAgencies.map((row) => {
                                     const isActive = getAgencyActiveState(row);
-                                    const isExpanded = expandedAgencyIds.has(row.id);
                                     const agencyOrders = workOrdersByAgencyId.get(row.id) || [];
 
                                     return (
-                                        <Fragment key={row.id}>
-                                            <TableRow
-                                                hover
-                                                sx={{
-                                                    '&:hover': { bgcolor: tokens.bg },
-                                                    '& td': {
-                                                        borderBottom: isExpanded ? 'none' : `1px solid ${tokens.line}`,
-                                                        verticalAlign: 'middle',
-                                                        py: 1.4,
-                                                    },
-                                                }}
-                                            >
-                                                <TableCell align="center" sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}>
-                                                    <IconButton
-                                                        size="small"
-                                                        onClick={() => toggleExpand(row.id)}
-                                                        aria-label={isExpanded ? 'Collapse agency' : 'Expand agency'}
-                                                    >
-                                                        {isExpanded ? <KeyboardArrowUpIcon fontSize="small" /> : <KeyboardArrowDownIcon fontSize="small" />}
-                                                    </IconButton>
-                                                </TableCell>
+                                        <TableRow
+                                            key={row.id}
+                                            hover
+                                            sx={{
+                                                '&:hover': { bgcolor: tokens.bg },
+                                                '& td': {
+                                                    borderBottom: `1px solid ${tokens.line}`,
+                                                    verticalAlign: 'middle',
+                                                    py: 1.4,
+                                                },
+                                            }}
+                                        >
+                                            <TableCell align="left" sx={{ px: 2, borderRight: `1px solid ${tokens.line}` }}>
+                                                <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>
+                                                    {row.name}
+                                                </Typography>
+                                            </TableCell>
 
-                                                <TableCell align="left" sx={{ px: 1.75, borderRight: `1px solid ${tokens.line}` }}>
-                                                    <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>
-                                                        {row.name}
-                                                    </Typography>
-                                                </TableCell>
+                                            <TableCell align="center" sx={{ px: 2, borderRight: `1px solid ${tokens.line}` }}>
+                                                <Box
+                                                    component="span"
+                                                    sx={{
+                                                        display: 'inline-block',
+                                                        minWidth: 44,
+                                                        px: 1.25,
+                                                        py: 0.35,
+                                                        borderRadius: '6px',
+                                                        bgcolor: tokens.surfaceMuted,
+                                                        border: `1px solid ${tokens.line}`,
+                                                        fontSize: 12,
+                                                        fontWeight: 600,
+                                                        color: tokens.ink,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    {row._count?.workOrders ?? agencyOrders.length}
+                                                </Box>
+                                            </TableCell>
 
-                                                <TableCell align="center" sx={{ px: 1.5, borderRight: `1px solid ${tokens.line}` }}>
-                                                    <Box
-                                                        component="span"
-                                                        sx={{
-                                                            display: 'inline-block',
-                                                            minWidth: 44,
-                                                            px: 1.2,
-                                                            py: 0.35,
-                                                            borderRadius: '6px',
-                                                            bgcolor: tokens.surfaceMuted,
-                                                            border: `1px solid ${tokens.line}`,
-                                                            fontSize: 12,
-                                                            fontWeight: 600,
-                                                            color: tokens.ink,
-                                                            fontVariantNumeric: 'tabular-nums',
-                                                        }}
-                                                    >
-                                                        {row._count?.workOrders ?? agencyOrders.length}
-                                                    </Box>
-                                                </TableCell>
+                                            <TableCell align="center" sx={{ px: 2 }}>
+                                                <Box
+                                                    sx={{
+                                                        display: 'inline-flex',
+                                                        gap: 1,
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                    }}
+                                                >
+                                                    <Tooltip title="View Details">
+                                                        <IconButton
+                                                            size="small"
+                                                            type="button"
+                                                            onClick={() => handleOpenView(row)}
+                                                            aria-label="View agency details"
+                                                            sx={{
+                                                                width: 30,
+                                                                height: 30,
+                                                                borderRadius: '8px',
+                                                                border: `1px solid ${tokens.line}`,
+                                                                bgcolor: tokens.paper,
+                                                                color: tokens.inkSoft,
+                                                                '&:hover': {
+                                                                    bgcolor: tokens.surfaceMuted,
+                                                                    color: tokens.ink,
+                                                                },
+                                                            }}
+                                                        >
+                                                            <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                                                        </IconButton>
+                                                    </Tooltip>
 
-                                                <TableCell align="center" sx={{ px: 1.5 }}>
-                                                    <Box
-                                                        sx={{
-                                                            display: 'inline-flex',
-                                                            gap: 0.75,
-                                                            alignItems: 'center',
-                                                            justifyContent: 'center',
-                                                        }}
-                                                    >
-                                                        <Tooltip title="View Details">
+                                                    {isAdmin && (
+                                                        <Tooltip title="Edit Contact person & Price List">
                                                             <IconButton
                                                                 size="small"
                                                                 type="button"
-                                                                onClick={() => handleOpenView(row)}
-                                                                aria-label="View agency details"
+                                                                disabled={isSaving}
+                                                                onClick={() => handleOpenEdit(row)}
+                                                                aria-label="Edit agency"
                                                                 sx={{
                                                                     width: 30,
                                                                     height: 30,
@@ -1239,67 +1275,29 @@ export default function AgenciesPage() {
                                                                     },
                                                                 }}
                                                             >
-                                                                <VisibilityOutlinedIcon sx={{ fontSize: 15 }} />
+                                                                <EditOutlinedIcon sx={{ fontSize: 15 }} />
                                                             </IconButton>
                                                         </Tooltip>
+                                                    )}
 
-                                                        {isAdmin && (
-                                                            <Tooltip title="Edit Contact person & Price List">
-                                                                <IconButton
-                                                                    size="small"
-                                                                    type="button"
-                                                                    disabled={isSaving}
-                                                                    onClick={() => handleOpenEdit(row)}
-                                                                    aria-label="Edit agency"
-                                                                    sx={{
-                                                                        width: 30,
-                                                                        height: 30,
-                                                                        borderRadius: '8px',
-                                                                        border: `1px solid ${tokens.line}`,
-                                                                        bgcolor: tokens.paper,
-                                                                        color: tokens.inkSoft,
-                                                                        '&:hover': {
-                                                                            bgcolor: tokens.surfaceMuted,
-                                                                            color: tokens.ink,
-                                                                        },
-                                                                    }}
-                                                                >
-                                                                    <EditOutlinedIcon sx={{ fontSize: 15 }} />
-                                                                </IconButton>
-                                                            </Tooltip>
-                                                        )}
-
-                                                        <Box
-                                                            sx={{
-                                                                display: 'flex',
-                                                                justifyContent: 'center',
-                                                                alignItems: 'center',
-                                                                width: 92,
-                                                            }}
-                                                        >
-                                                            <StatusToggle
-                                                                checked={isActive}
-                                                                disabled={!isAdmin}
-                                                                pending={togglingId === row.id}
-                                                                onChange={() => requestToggleActive(row)}
-                                                            />
-                                                        </Box>
-                                                    </Box>
-                                                </TableCell>
-                                            </TableRow>
-
-                                            <TableRow>
-                                                <TableCell colSpan={4} sx={{ p: 0, borderBottom: `1px solid ${tokens.line}` }}>
-                                                    <Collapse in={isExpanded} timeout="auto" unmountOnExit>
-                                                        <AgencyExpandedDetails
-                                                            agency={row}
-                                                            workOrders={agencyOrders}
-                                                            canViewPricing={canViewPricing}
+                                                    <Box
+                                                        sx={{
+                                                            display: 'flex',
+                                                            justifyContent: 'center',
+                                                            alignItems: 'center',
+                                                            width: 92,
+                                                        }}
+                                                    >
+                                                        <StatusToggle
+                                                            checked={isActive}
+                                                            disabled={!isAdmin}
+                                                            pending={togglingId === row.id}
+                                                            onChange={() => requestToggleActive(row)}
                                                         />
-                                                    </Collapse>
-                                                </TableCell>
-                                            </TableRow>
-                                        </Fragment>
+                                                    </Box>
+                                                </Box>
+                                            </TableCell>
+                                        </TableRow>
                                     );
                                 })
                             )}

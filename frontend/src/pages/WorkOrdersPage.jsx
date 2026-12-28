@@ -807,7 +807,7 @@ function WorkOrderCreateFullPage({
                                 textTransform: 'none',
                             }}
                         >
-                            {isSaving ? 'Saving...' : 'Create Work Order'}
+                            {isSaving ? 'Saving...' : 'Save Work Order'}
                         </Button>
 
                         <Stack spacing={0.5} sx={{ alignItems: 'flex-end' }}>
