@@ -7,22 +7,46 @@
 > Padhne ka tareeqa: Part 1 → 3 concept banate hain, Part 4 → 7 code ka naqsha,
 > Part 8 → 11 asal flows (end-to-end), Part 12 reference tables.
 >
-> **Aakhri baar code se milaya gaya: 2026-12-22** (commit `39c4e45`).
+> **Aakhri baar code se milaya gaya: 2026-12-28** (commit `b713e15`).
 >
-> Is round mein do baatein ahem hain:
+> Is round (22 Dec → 28 Dec) mein **paanch** bari tabdeeliyan aayi hain. Agar aap
+> purana version padh chuke hain, sirf yeh padh lein:
 >
-> 1. **Login ab email ke bajaye `username` se hota hai** (Part 5.1), aur `users`
->    table ka shape badal gaya (Part 3.3). Yeh tabdeeli **sirf login ke raaste par
->    mukammal hai** — `users` module, seed aur `authenticate` abhi bhi email par
->    hain (Part 14).
-> 2. **`schema.prisma` aur `prisma/migrations/` ek doosre se alag ho chuke hain.**
->    Aakhri migration 2026-12-08 ki hai; us ke baad do tables (rate cards) aur
->    chaar columns sirf schema mein add hue hain. Fresh DB par yeh code chalega hi
->    nahi. Yeh is waqt project ka sab se bara masla hai — Part 14 ka pehla section.
+> 1. **`web_shoot` + `ai_shoot` ab ek hi cheez hain: `web_and_ai_shoot`.**
+>    `ShootContentType` enum mein ab sirf ek value hai. Purane naam API par
+>    accept to hote hain (alias), par andar canonical value hi save hoti hai
+>    (Part 3.4).
+> 2. **Naya QA status: `cancelled`.** Yeh sirf ek status nahi — **pura locking
+>    system** isi par khada hai: ek article ka ek content type / shoot type kisi
+>    bhi waqt sirf **ek** active (yani non-cancelled) item mein ho sakta hai, chahe
+>    woh item kisi bhi work order ya kisi bhi agency ka ho (Part 8.3b).
+> 3. **Work order ab apne totals khud rakhta hai** — `status`, `totalQuantity`,
+>    `totalAmount` nayi columns hain, aur `syncWorkOrderSummary()` har item
+>    write ke baad inhein dobara ginta hai (Part 8.3c).
+> 4. **`qty` aaya** social items par (shoot par nahi — shoot per-SKU kaam hai,
+>    per-piece nahi). Line total = `qty × price`.
+> 5. **Eligible-articles ab agency-aware hain.** `?agencyId=` ke saath yeh
+>    endpoints sirf wohi SKU dikhate hain jin par **us agency ke enabled** type
+>    ka kaam abhi khula hai (Part 8.8). Pehle yeh sirf "step 6 done" wali seedhi
+>    list thi.
 >
-> Live database is baar reachable nahi tha (`127.0.0.1:5433` down), to jo baat
-> sirf DB mein hai woh `ProjectStatus.md` ke 2026-12-09 wale check se li gayi hai —
-> yahan aisi har baat par nishan laga hai.
+> Do purane masle **jyun ke tyun** hain:
+>
+> - **`schema.prisma` aur `prisma/migrations/` ab aur door ho gaye hain.** Aakhri
+>   migration 2026-12-08 ki hai; ab us ke baad **do tables aur das columns/enum
+>   values** sirf schema mein hain. Fresh DB par yeh code chalega hi nahi — yeh
+>   abhi bhi project ka sab se bara masla hai (Part 14 ka pehla section).
+> - **Login `username` se hota hai, par switch abhi bhi adhoora hai.** Is round
+>   mein `users` module theek hua (`username` field, P2002/P2003 mapping,
+>   `publicUserSelect`), lekin `authenticate` aur `seed.js` abhi bhi email par
+>   khade hain (Part 14).
+>
+> ✅ Is round mein `npm run lint` **saaf** ho gaya (0 error, 14 warnings — sab
+> `seed.js` ke `console`), aur `npx vitest run` par **2 files / 7 tests pass**.
+>
+> Live database is baar bhi reachable nahi tha, to jo baat sirf DB mein hai woh
+> `ProjectStatus.md` ke purane check se li gayi hai — yahan aisi har baat par
+> nishan laga hai.
 
 ---
 
@@ -142,10 +166,13 @@ users                      content_types            social_work_order_items
       ┌─────▼─────┐      ┌──────▼──────┐   ┌────────▼────────┐  ┌──▼──────────┐
       │   users   │      │ work_orders │   │agency_shoot_    │  │agency_      │
       │           │      │             │   │rates            │  │content_rates│
-      │ agencyId? │      │ agencyId    │   │ (web/ai price)  │  │ (per CT     │
-      │ (null =   │      │ articleId   │   │                 │  │  price)     │
-      │  internal)│      │ category    │   └─────────────────┘  └──┬──────────┘
-      └───────────┘      └──────┬──────┘                          │ N:1
+      │ username  │      │ agencyId    │   │ web_and_ai_     │  │ (per CT     │
+      │ agencyId? │      │ articleId   │   │ shoot ka price  │  │  price)     │
+      │ (null =   │      │ category    │   │                 │  │             │
+      │  internal)│      │ status      │   └─────────────────┘  └──┬──────────┘
+      └───────────┘      │ totalQty    │                          │ N:1
+                         │ totalAmount │                          │
+                         └──────┬──────┘                          │
                                 │                                 │
                   ┌─────────────┴─────────────┐          ┌────────▼───────┐
                   │ 1:N                   1:N │          │ content_types  │
@@ -156,8 +183,9 @@ users                      content_types            social_work_order_items
       │ articleId              │   │ articleId         │
       │ agencyId (apna!)       │   │ agencyId (apna!)  │
       │ size,color,price       │   │ shootType         │
-      │ qaStatus, postLink     │   │ size,color,price  │
-      │ liveAt                 │   │ qaStatus          │
+      │ qty  ← naya            │   │ (web_and_ai_shoot)│
+      │ qaStatus*, postLink    │   │ size,color,price  │
+      │ liveAt                 │   │ qaStatus*         │
       └───────────┬────────────┘   └─────────┬─────────┘
                   │ N:1                      │ N:1
                   └────────────┬─────────────┘
@@ -166,6 +194,10 @@ users                      content_types            social_work_order_items
                         └─────────────┘
 ```
 
+> `*` `qaStatus` ki ab **chaar** values hain: `pending | approved | rejected |
+> cancelled`. `cancelled` is poore system ka naya markazi concept hai — Part
+> 3.4(b) aur Part 8.3b.
+
 ## 3.3 — Har table ka maqsad (aur uska "first principle")
 
 ### `agencies`
@@ -173,6 +205,12 @@ Bahar ka vendor. `active` flag hai — **delete nahi hota, deactivate hota hai**
 Kyun? Kyunki purane work orders usey reference karte hain; delete karne se tareekh
 mit jaati. Isi liye `agencies.service.js` ka `deleteAgencyService` asal mein
 `updateAgency(id, { active: false })` chalata hai.
+
+**Naya column: `dateLimit DateTime?`** — is agency ko kaam poora karne ki aakhri
+tareekh (SLA / deadline). Backend isey **sirf carry karta hai, enforce nahi
+karta**: har work-order aur item query ab `agency: { select: { ..., dateLimit } }`
+karti hai taake UI "late" badge dikha sake, par kisi service mein `dateLimit` par
+koi `if` nahi hai. Yani yeh abhi **display-only** hai.
 
 ### `users`
 `role` (admin/editor/viewer) + **`agencyId` nullable**. Yeh nullable hona pura
@@ -196,29 +234,48 @@ aur `email` optional ho gaya. Wajah seedhi hai: **internal staff ko login ke liy
 email dena zaroori nahi** — ek chhota `username` kaafi hai. Email ab ek attribute
 hai, identity nahi.
 
-> ⚠️ **Yeh tabdeeli abhi adhoori hai — char sire khule hain.** Code padhte waqt
-> yeh zehn mein rakhein, warna "schema to username kehta hai, phir yeh email
-> kyun?" par waqt zaya hoga:
+**2026-12-28 par `users` module theek ho gaya.** Ab yeh kaam karta hai:
+
+```js
+// users.schema.js — naya username validator
+const usernameSchema = z.string().trim()
+    .min(2).max(50)
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Username can only contain letters, numbers, ., _, -')
+    .toLowerCase();                       // ← identity hamesha lowercase
+
+createUserSchema = {
+    name, username: usernameSchema.optional(), email, password, role,
+    agencyId: z.preprocess(v => (v === '' ? null : v), uuid.nullable().optional()),
+}                                          // ← khali dropdown '' ab null ban jaata hai
+```
+
+```js
+// users.service.js — teen naye asool
+normalizeEmail / normalizeUsername  → dono trim + lowercase (DB hit se PEHLE)
+agencyId: input.role === 'admin' ? null : (input.agencyId ?? null)
+          ↑ ADMIN KABHI AGENCY-SCOPED NAHI HO SAKTA — service zabardasti null kar deti hai
+mapPrismaUserError(err):
+    P2002 → 409 CONFLICT  'A user with this email or username already exists'
+    P2003 → 400 INVALID_AGENCY 'Referenced agency does not exist'
+```
+
+`publicUserSelect` mein ab `username: true` bhi hai, aur `findByEmail` khud email
+ko lowercase karke dhoondta hai (taake `Ali@x.com` aur `ali@x.com` do alag user
+na ban sakein).
+
+> ⚠️ **Phir bhi do sire khule hain** (Part 14):
 >
-> 1. **Migration bani hi nahi.** `prisma/migrations/` mein aakhri migration
->    2026-12-08 ki hai; `users` table abhi bhi `email TEXT NOT NULL UNIQUE` par
->    khadi hai aur `username` column **kisi migration mein nahi**. Yani fresh DB
->    par `prisma migrate deploy` chalane se jo DB banega usmein `username` hoga
->    hi nahi → login DB level par fail karega.
-> 2. **`users` module abhi poora email-based hai.** `createUserSchema` mein
->    `username` field hai hi nahi, `users.service.createNewUser` sirf
->    `findByEmail` se duplicate check karta hai, aur `publicUserSelect` mein
->    `username` shaamil nahi. Matlab `POST /api/v1/users` se banne wale user ke
->    paas `username` hoga hi nahi — Prisma required field maang kar error degi.
+> 1. **Migration ab bhi nahi bani.** `users` table DB mein abhi bhi
+>    `email TEXT NOT NULL UNIQUE` par khadi hai aur `username` column **kisi
+>    migration mein nahi**. Fresh DB par login SQL level par fail karega.
+> 2. **`username` schema mein `.optional()` hai, DB mein `NOT NULL`.** Agar UI
+>    `username` na bheje to Zod chup chaap guzar jayega aur Prisma required-field
+>    error dega — jo `mapPrismaUserError` handle **nahi** karta (woh sirf P2002/P2003
+>    dekhta hai) → 500. Sahi jagah yeh hai ke `username` required hota.
 > 3. **`authenticate` middleware `username` select nahi karta** — `req.user` mein
 >    ab bhi `{ id, email, name, role, agencyId }` hai (Part 5.2).
 > 4. **`prisma/seed.js` ab bhi email par chalta hai** (`user.upsert({ where: { email } })`,
 >    `ensureUser({ email, ... })`) — yani seed naye schema ke saath nahi chalega.
->
-> Sirf **login ka raasta** mukammal badla hai: `auth.schema.js` → `auth.service.js`
-> → `auth.repository.findUserByUsername`. Frontend bhi wahi bhejta hai
-> (`LoginPage.jsx` → `{ username, password }`), par `UsersPage.jsx` ka
-> create-user form abhi bhi `email` bhejta hai.
 
 ### `articles` — system ka dil
 Har SKU ki ek row. Khaas baat: **6 steps ka pattern**. Har step ke 2 columns:
@@ -276,16 +333,38 @@ rate ho sakti hai. Isi `@@unique` ki wajah se `upsert` kaam karta hai
 
 ### `work_orders` — kaam ka lifafa (envelope)
 ```
-workOrderCode  WO-A3F9K2  ← insaan ke padhne wala ID
+workOrderCode  WO-A3F9K2  ← insaan ke padhne wala ID (hamesha UPPERCASE)
 category       social_media | web_shoot
 articleId      ← "primary" article
 agencyId       ← default agency
+qaStatus       pending | approved | rejected | cancelled   ← lifafe ki apni QA
+─────────────── naye DERIVED columns (2026-12-28) ───────────────
+status         not_started | pending | delayed | done   ← items se nikla
+totalQuantity  Int    @default(0)    ← sab active social items ke qty ka jor
+totalAmount    Float  @default(0)    ← Σ (qty × price)
 ```
 
-⚠️ **Yahan ek bada nukta hai** (`articles.repository.js` ke comments mein bhi
-likha hai): Work order ka apna `qaStatus` field **items aane ke baad update nahi
-hota**. Asal QA **per-item** hoti hai. Isi liye kisi article ki asal haalat
-`WorkOrder.qaStatus` se nahi, uske **items** se nikali jaati hai.
+**Yeh teen columns derived hain, input nahi.** Client inhein kabhi nahi bhejta;
+`syncWorkOrderSummary()` (repository) har item write ke baad inhein dobara
+ginta hai — bilkul waise hi jaise `article.overallStatus` steps se nikalta hai.
+Pura hisaab Part 8.3c mein hai.
+
+**Yeh store kyun kiya, har baar gin kyun nahi liya?** Kyunki WO list page par
+har row ka total chahiye. Har request par saare items load kar ke jorna N+1
+bana deta; ab list query seedhi column padh leti hai. Qeemat yeh hai ke **har
+write par sync karna lazmi hai** — ek bhi jagah bhool gaye to total jhoot bolne
+lagega.
+
+⚠️ **`qaStatus` ka purana nukta ab bhi qaim hai**: work order ka apna `qaStatus`
+field **items aane ke baad update nahi hota**. Asal QA **per-item** hoti hai.
+Naya `status` column woh khala bharta hai — par `qaStatus` aur `status` do alag
+cheezein hain, aur dono ek saath schema mein maujood hain. Padhte waqt confuse
+mat hona:
+
+```
+qaStatus  → "lifafe par insaan ne kya thappa lagaya"     (manual, PATCH se)
+status    → "andar ke items asal mein kis haal mein hain" (derived, khud-ba-khud)
+```
 
 ### `social_work_order_items` / `shoot_work_order_items` — asal kaam
 Yahi woh jagah hai jahan paisa aur QA rehta hai.
@@ -299,12 +378,103 @@ Matlab: ek work order mein ek article ka ek Instagram Post do baar nahi aa sakta
 Yeh **database-level** guarantee hai — code bhool bhi jaye to DB rok dega
 (Prisma `P2002` error → controller 409 CONFLICT bana deta hai).
 
+> 🔑 **Ahem: yeh `@@unique` `workOrderId` se SHURU hoti hai.** Yani DB sirf *ek hi
+> work order ke andar* duplicate rokti hai. Naya business rule is se kahin zyada
+> sakht hai — "ek article ka ek content type **poore system mein** sirf ek active
+> item mein" — aur woh rule **DB enforce nahi karti, application karti hai**
+> (Part 8.3b). Yeh farq yaad rakhein: yahan DB aakhri defence **nahi** hai.
+
+**Naya field `qty Int @default(1)` — sirf social items par.**
+
+```
+social item:  qty × price  = line total      (3 reels = 3 × 1800)
+shoot item:   price        = line total      (qty hai hi nahi)
+```
+
+Shoot par `qty` kyun nahi? Kyunki shoot **per-SKU** kaam hai, per-piece nahi —
+ek article ka web+AI shoot ek hi dafa hota hai. Isi liye `syncWorkOrderSummary`
+mein shoot ke liye `totalQuantity` hamesha `0` rehta hai aur `calculateLineTotal`
+ka `isShoot: true` branch `qty` ko nazarandaz kar deta hai.
+
 **Item ke paas apna `agencyId` kyun hai jab work order ke paas pehle se hai?**
 Kyunki ek work order ke andar alag-alag items alag agency ko di ja sakti hain.
 Item ka `agencyId` default work order se aata hai, par baad mein badal sakta hai
 (`social-items.service.js` ka comment isi ko explain karta hai).
 
-## 3.4 — `onDelete` policies: kya hoga jab kuch mitaya jaye
+## 3.4 — Enums: do bari tabdeeliyan (2026-12-28)
+
+### (a) `ShootContentType` — do value se ek value
+
+```prisma
+enum ShootContentType {
+  web_and_ai_shoot      // ← bas yahi. web_shoot aur ai_shoot KHATAM.
+}
+```
+
+**Wajah (business):** practice mein koi agency sirf web shoot ya sirf AI shoot
+nahi karti — dono ek hi shoot session se nikalte hain. Do alag rate, do alag QA
+aur do alag item rakhna kaagzi kaam tha, asal kaam nahi.
+
+**Purane naam kaise handle hue?** Do jagah alias lagaya gaya taake purana
+frontend/payload toote nahi:
+
+```js
+// agencies.schema.js — Zod ke andar, parse se PEHLE
+const shootTypeSchema = z.preprocess(
+    (val) => (val === 'web_shoot' || val === 'ai_shoot' ? 'web_and_ai_shoot' : val),
+    z.enum(['web_and_ai_shoot']),
+);
+
+// agencies.service.js — rate card normalize karte waqt
+const SHOOT_TYPE_ALIAS_MAP = {
+    web_shoot: 'web_and_ai_shoot',
+    ai_shoot:  'web_and_ai_shoot',
+    web_and_ai_shoot: 'web_and_ai_shoot',
+};
+```
+
+Yani **purani do rates ek mein merge ho jaati hain.** Merge ka asool
+(`normalizeShootRates`) yeh hai: *"koi bhi enabled tha to natija enabled, aur
+enabled wali ki price jeetegi"* —
+
+```js
+map.set(canonicalType, {
+    enabled: prev?.enabled || enabled,                       // OR
+    price:   enabled ? price : (prev?.enabled ? prev.price : null),
+});
+```
+
+> ⚠️ `work-orders.schema.js` aur `shoot-items.schema.js` ke enums mein yeh alias
+> **nahi** hai — wahan sirf `z.enum(['web_and_ai_shoot'])` hai. Yani purana
+> `shootType: 'web_shoot'` **rate card par to chal jayega, par item banate waqt
+> 400 dega.** Alias sirf agencies module mein hai.
+
+Isi tabdeeli ka ek seedha asar article steps par hai — ek approve se **do** step
+tick hote hain (Part 8.6).
+
+### (b) `QaStatus` / `SocialQaStatus` — naya `cancelled`
+
+```prisma
+enum QaStatus       { pending  approved  rejected  cancelled }   // work order
+enum SocialQaStatus { pending  approved  rejected  cancelled }   // dono item tables
+```
+
+`cancelled` baqi teen jaisa ek aur status **nahi** hai — yeh "yeh item ab ginti
+mein hi nahi" ka matlab rakhta hai, aur teen jagah iska khaas asar hota hai:
+
+| Jahan | `cancelled` ka asar |
+|-------|---------------------|
+| **Locking** (Part 8.3b) | Sirf non-cancelled item lock lagata hai. Cancel karne se woh content type dobara khul jaata hai. |
+| **Totals** (Part 8.3c) | `activeItems = items.filter(it => it.qaStatus !== 'cancelled')` — cancelled na qty mein ginta, na amount mein. |
+| **Agency switch** (Part 8.4) | `if (item.qaStatus === 'cancelled') continue;` — cancelled items ki re-pricing hoti hi nahi. |
+
+**Row delete kyun nahi kar dete?** Kyunki delete se tareekh mit jaati — kis ne,
+kab, kis agency ko diya tha, aur phir cancel kyun hua. `cancelled` **soft-delete
+with history** hai. Isi liye `getLatestItemByType()` (repository) cancelled rows
+ko bhi history mein rakhti hai aur sirf **latest** row ka status dekh kar faisla
+karti hai ke type lock hai ya khula.
+
+## 3.5 — `onDelete` policies: kya hoga jab kuch mitaya jaye
 
 Yeh sochne ka tareeqa: **"is cheez ke bina bachche record ka koi matlab hai?"**
 
@@ -817,7 +987,7 @@ POST /api/v1/work-orders
   articleId: 'a1',
   agencyId:  'ag1',
   strictRates: true,
-  shootItems: [ { shootType:'web_shoot', size:'M', color:'Blue' } ]
+  shootItems: [ { shootType:'web_and_ai_shoot', size:'M', color:'Blue' } ]
 }
 
 1. authenticate + authorize('admin','editor')
@@ -857,7 +1027,7 @@ POST /api/v1/work-orders
 
    ┌─ STEP D: PRICING (asal kaam) ─────────────────────────────┐
    │ { shootRateMap, contentRateMap } = buildAgencyRateMaps()  │
-   │   shootRateMap:   Map<'web_shoot'|'ai_shoot', rate>       │
+   │   shootRateMap:   Map<'web_and_ai_shoot', rate>           │
    │   contentRateMap: Map<contentTypeId, rate>                │
    │   ↑ Map isliye: har item par array dhoondhna O(n),        │
    │     Map se O(1). 20 items × 30 rates = farq padta hai.    │
@@ -882,15 +1052,50 @@ POST /api/v1/work-orders
    ┌─ STEP E: QA audit fields ─────────────────────────────────┐
    │ qaStatus = input.qaStatus ?? 'pending'                    │
    │ approved → { qaApprovedAt: new Date(), qaApprovedById }   │
-   │ warna    → { qaApprovedAt: null, qaApprovedById: null }   │
+   │ warna    → { qaApprovedAt: null }                         │
+   │            ⚠️ ab qaApprovedById null NAHI hota — purana   │
+   │               approver ka naam reh jaata hai (audit trail)│
    └───────────────────────────────────────────────────────────┘
 
-4. createWorkOrder({ ...wo, shootItems: { create: [...] } })
-   ↑ Prisma NESTED WRITE — work order + saare items EK transaction mein.
-     Aap ko $transaction likhne ki zarurat nahi, Prisma khud karta hai.
+   ┌─ STEP F: DUPLICATE CHECK (request ke andar) ──────────────┐
+   │ assertNoDuplicatePairs(socialCreate, articleId:contentTypeId)│
+   │ assertNoDuplicatePairs(shootCreate,  articleId:shootType)  │
+   │   ek hi payload mein wahi jora do baar → 409 ITEM_LOCKED   │
+   │   ↑ DB tak jaane se pehle, memory mein Set se pakda jaata  │
+   └───────────────────────────────────────────────────────────┘
 
-5. 201 { workOrder: <pura object with article, agency, items> }
+4. prisma.$transaction(async (tx) => {
+      // F ke baad: DOOSRE work orders ke khilaf LOCK CHECK
+      har social item → findActiveSocialItemLock(articleId, contentTypeId, tx)
+      har shoot  item → findActiveShootItemLock(articleId, shootType, tx)
+          mila → 409 ITEM_LOCKED
+                 "... already assigned in an active work order (pending)"
+
+      created = tx.workOrder.create({ data: { ...wo,
+                    socialItems: { create: [...] },     ← NESTED WRITE
+                    shootItems:  { create: [...] } },
+                  include: workOrderInclude })
+
+      return syncWorkOrderSummary(created.id, tx)   ← totals + status bhar do
+   })
+
+   ↑ Pehle yeh seedha `createWorkOrder(...)` tha. Ab **explicit $transaction**
+     hai, kyunki ab teen kaam ek saath atomic hone chahiye:
+     lock check → create → summary sync.
+
+5. catch (P2002):
+      target mein 'content_type' ya 'shoot_type' → 409 ITEM_LOCKED
+      warna                                     → 409 CONFLICT
+                                                   "code already exists"
+
+6. 201 { workOrder: <pura object + totals + items> }
 ```
+
+> 📝 `resolveUniqueWorkOrderCode` ab code ko **uppercase** bhi karta hai
+> (`.trim().toUpperCase()`), aur 5 koshish ke baad `throw new Error(...)` ki
+> jagah seedha **409 CONFLICT** phenkta hai. Isi liye `findWorkOrderByCode` ab
+> `findUnique` ke bajaye `findFirst` istemaal karti hai — kyunki woh normalized
+> (uppercase) value par dhoondti hai, raw unique key par nahi.
 
 ### `strictRates` ka matlab (business decision, code decision nahi)
 
@@ -903,6 +1108,172 @@ strictRates: false  → "rate card nahi to manual price le lo, woh bhi nahi
 
 Frontend `workOrders.api.js` mein `switchAgency` default `strictRates: true`
 bhejta hai — yani agency badalte waqt sakhti.
+
+## 8.3b — ITEM LOCKING: naya markazi asool (2026-12-28)
+
+Yeh is round ki **sab se ahem** tabdeeli hai. Agar aap sirf ek naya concept
+samajhna chahte hain, yeh wahi hai.
+
+### Asool ek line mein
+
+> **Ek article ka ek content type (ya shoot type) poore system mein sirf EK
+> active item mein ho sakta hai** — chahe woh item kisi bhi work order ka ho,
+> kisi bhi agency ka ho.
+
+"Active" ka matlab: `qaStatus !== 'cancelled'`. Yani `pending`, `approved` aur
+`rejected` — teenon lock lagate hain. Sirf `cancelled` lock khol deta hai.
+
+### Kyun? (first principle)
+
+Lock se pehle yeh mumkin tha:
+
+```
+Article SKU-001 ka "Instagram Reel":
+   WO-AAA → Agency Alpha ko diya   (pending)
+   WO-BBB → Agency Beta  ko diya   (pending)     ← dono valid the!
+```
+
+Natija: **ek hi kaam ke do invoice**, do QA, aur yeh sawal ke asal reel kis ne
+banayi. DB ki `@@unique([workOrderId, articleId, contentTypeId])` yeh nahi rok
+sakti thi — kyunki woh `workOrderId` se shuru hoti hai, aur yahan work order do
+alag hain. Isi liye yeh rule **application layer** mein lagana pada.
+
+### Kahan-kahan laga hai (5 jagah)
+
+```
+work-orders.repository.js
+   findActiveSocialItemLock(articleId, contentTypeId, tx)
+   findActiveShootItemLock (articleId, shootType,     tx)
+        ↑ dono: where { articleId, <type>, qaStatus: { not: 'cancelled' } }
+
+social-items.repository.js / shoot-items.repository.js
+   wahi do functions, par EK EXTRA ARGUMENT ke saath:
+   findActiveSocialItemLock(articleId, contentTypeId, excludeItemId, tx)
+                                                      ↑ "khud ko mat ginna"
+```
+
+| Jagah | Kab chalta hai |
+|-------|----------------|
+| `createNewWorkOrder` | Har nested item par, create se pehle |
+| `addSocialItemToWorkOrder` | Item add karte waqt |
+| `addShootItemToWorkOrder` | Item add karte waqt |
+| `updateSocialItemById` | **Sirf jab naya status `cancelled` nahi** |
+| `updateShootItemById` | Wahi |
+
+Update par condition yeh hai:
+
+```js
+const nextStatus = input.qaStatus ?? existing.qaStatus;
+if (nextStatus !== 'cancelled') {
+    const conflict = await findActiveSocialItemLock(
+        effectiveArticleId, effectiveContentTypeId,
+        existing.id,                 // ← khud ko exclude karo, warna har update block ho jata
+        tx,
+    );
+    if (conflict) throw 409 ITEM_LOCKED;
+}
+```
+
+**`excludeItemId` kyun lazmi hai?** Warna item khud ko hi apna lock samajh kar
+har update par 409 de deta — `size` badalna bhi namumkin ho jata.
+
+**`cancelled` par check skip kyun?** Kyunki cancel karna lock **khol** raha hai,
+laga nahi raha. Cancel karte waqt conflict poochna ulta hai.
+
+### `getLatestItemByType` — "latest status jeetega"
+
+Eligible-articles wali list (Part 8.8) ko yeh faisla karna hota hai ke type lock
+hai ya khula — aur wahan ek article ke **kai** purane items ho sakte hain
+(cancelled bhi, approved bhi). Us ke liye repository mein yeh helper hai:
+
+```js
+// Keep cancelled items in history so true latest status decides lock vs unlock.
+function getLatestItemByType(items, getTypeKey) {
+    // har type ke liye sirf SAB SE NAYA item rakho
+    // naya = bada updatedAt (updatedAt na ho to createdAt)
+    // tie → bada createdAt jeetega
+}
+```
+
+Phir faisla sirf us latest row ke status par:
+
+```
+latest.qaStatus === undefined   → kabhi assign hi nahi hua  → KHULA
+latest.qaStatus === 'cancelled' → cancel ho chuka            → KHULA
+warna (pending/approved/rejected)                            → LOCKED
+```
+
+> 🔴 **Yahan ek asal race condition hai.** Lock check aur insert ek hi
+> `$transaction` mein to hain, par Postgres ka default isolation level
+> **Read Committed** hai — do request ek hi waqt par aayein to dono ka
+> `findFirst` khali aa sakta hai, aur dono insert kar lenge. DB par is rule ka
+> koi constraint **nahi** hai (`@@unique` `workOrderId`-scoped hai), to DB bhi
+> nahi rokegi. `catch (P2002)` wala ITEM_LOCKED sirf **ek hi WO ke andar** wale
+> duplicate par chalta hai, cross-WO par nahi.
+>
+> Theek karne ka asal tareeqa: ek **partial unique index** —
+> `CREATE UNIQUE INDEX ... ON social_work_order_items (article_id, content_type_id) WHERE qa_status <> 'cancelled';`
+> — jo rule ko DB par le jaye. Abhi yeh maujood nahi (Part 14).
+
+## 8.3c — `syncWorkOrderSummary`: totals kaise bhare jaate hain
+
+Nayi repository function (`work-orders.repository.js`) jo WO ke teen derived
+columns dobara ginti hai. **Har item write ke baad chalti hai.**
+
+```js
+export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
+    const wo = await tx.workOrder.findUnique({ ... items with qty/price/qaStatus/liveAt ... });
+
+    const isShoot     = wo.category === 'web_shoot';
+    const items       = isShoot ? wo.shootItems : wo.socialItems;
+    const activeItems = items.filter(it => it.qaStatus !== 'cancelled');   // ← cancelled bahar
+
+    totalQuantity = isShoot ? 0 : Σ (qty || 1)
+    totalAmount   = Σ ( isShoot ? price : qty × price )      // NaN/null → 0
+
+    status = activeItems.length === 0        → 'pending'
+             koi bhi item 'rejected'          → 'delayed'
+             har item done                    → 'done'
+             warna                            → 'pending'
+
+    //  "done" ka matlab category par depend karta hai:
+    //    shoot  → qaStatus === 'approved'
+    //    social → qaStatus === 'approved'  YA  (liveAt ya postLink maujood)
+    return tx.workOrder.update({ data: { totalQuantity, totalAmount, status },
+                                 include: workOrderInclude });
+}
+```
+
+**Social par `liveAt || postLink` bhi "done" kyun?** Kyunki social ka asal saboot
+**live post** hai. Agar reel live ho chuki hai to woh kaam ho gaya, bhale QA ka
+thappa abhi baqi ho. Shoot ka koi public link hota hi nahi, is liye wahan sirf
+`approved` chalta hai.
+
+**`delayed` ka pehla asal istemaal.** Purane doc mein likha tha ke `delayed`
+enum mein hai par koi code isey set nahi karta — ab `syncWorkOrderSummary`
+`hasRejected` par isey set karta hai. (Article ka `overallStatus` ab bhi
+`delayed` kabhi nahi deta — woh alag function hai, Part 8.2.)
+
+### Kaun-kaun bulata hai
+
+| Flow | Sync hota hai? |
+|------|----------------|
+| `createNewWorkOrder` | ✅ create ke baad, usi tx mein |
+| `addSocialItemToWorkOrder` / `addShootItemToWorkOrder` | ✅ usi tx mein |
+| `updateSocialItemById` / `updateShootItemById` | ✅ usi tx mein |
+| `removeSocialItemById` / `removeShootItemById` | ✅ delete ke baad, usi tx mein |
+| `updateWorkOrderById` **jab agency badli** | ✅ re-pricing ke aakhir mein |
+| `updateWorkOrderById` **jab agency nahi badli** | 🔴 **NAHI** — `updateWorkOrderAndArticleStep` seedha chalta hai |
+
+> ⚠️ Aakhri row ka asar: sirf `category` badlein (social ↔ web_shoot) to totals
+> **purani category ke hisaab se atke reh jaate hain**, kyunki `syncWorkOrderSummary`
+> chalta hi nahi. Items na badlein to farq nahi padta, par category switch par
+> padta hai.
+
+> ⚠️ `work-orders-pricing.js` mein ek `calculateLineTotal({ price, qty, isShoot })`
+> export hua hai jo bilkul yahi hisaab karta hai — par **koi usey import nahi
+> karta**. `syncWorkOrderSummary` ne wahi math apne andar dobara likha hua hai.
+> Yani yeh dead code hai aur do jagah ek hi rule — ek badlo, doosra bhool jao.
 
 ## 8.4 — Flow: Agency switch karna (sab se nazuk)
 
@@ -926,15 +1297,21 @@ PATCH /api/v1/work-orders/:id   { agencyId:'ag2', strictRates:true,
    agar BADLI → $transaction:
       ├─ workOrder.update({ agencyId: nayi })
       ├─ har socialItem:
+      │     if (item.qaStatus === 'cancelled') continue;   ← NAYA: cancelled chhoro
       │     nextPrice = resolveItemPrice({
       │       rate: nayi agency ka contentRateMap.get(item.contentTypeId),
       │       overridePrice: preserveManualPrices ? item.price : null,
       │       strict: strictRates
       │     })
       │     update({ agencyId: nayi, price: nextPrice })
-      ├─ har shootItem: same, shootRateMap ke saath
-      └─ return mukammal workOrder (dobara findUnique)
+      ├─ har shootItem: same (cancelled skip + shootRateMap)
+      └─ return syncWorkOrderSummary(id, tx)      ← NAYA: 60 line ka dobara
+                                                    likha hua findUnique hat gaya
 ```
+
+> 📝 Pehle is function ke aakhir mein pura `include` block dobara likha hua tha
+> (~60 line). Ab woh `workOrderInclude` constant ban kar export hota hai aur
+> `syncWorkOrderSummary` wahi istemaal karta hai — ek hi jagah par shape.
 
 ### `preserveManualPrices` ka asal matlab
 
@@ -969,15 +1346,43 @@ service.addSocialItemToWorkOrder:
     ⚠️ service `strict: Boolean(input.strictRates)` padhti hai, par
        createSocialItemSchema mein yeh field hai hi nahi → Zod usey gira
        deta hai → item level par strictRates HAMESHA false (Part 14)
- 8. LIVE LINK RULE:
+ 8. normalizedQty = normalizePositiveQty(input.qty, 'qty')      ← NAYA
+      undefined/null/'' → 1
+      non-integer ya < 1 → 400 VALIDATION_ERROR 'qty must be a positive integer'
+      (Zod bhi yahi check karta hai — yeh doosri deewar hai)
+ 9. LIVE LINK RULE:
       parsedLiveAt    = input.liveAt ? new Date(input.liveAt) : null
       effectiveLiveAt = parsedLiveAt ?? (input.postLink ? new Date() : null)
                         ↑ link diya par liveAt nahi → abhi live maan lo
       if (effectiveLiveAt && !input.postLink)
            → 400 LIVE_LINK_REQUIRED
- 9. createSocialItem({...})
-    DB @@unique(workOrderId, articleId, contentTypeId) → dobara → P2002 → 409
+10. prisma.$transaction(async (tx) => {                        ← NAYA
+       findActiveSocialItemLock(articleId, contentTypeId, null, tx)
+           mila → 409 ITEM_LOCKED
+                  'Content type "Reel" is already assigned in an
+                   active work order (pending)'
+       created = createSocialItem({ ..., qty: normalizedQty }, tx)
+       await syncWorkOrderSummary(workOrderId, tx)
+       return created
+    })
+11. catch P2002 → 409 ITEM_LOCKED
 ```
+
+> 🔑 Yahan dekhein ke **har repository function ab `tx = prisma` default leta
+> hai**: `createSocialItem(data, tx)`, `findSocialItemById(id, tx)`,
+> `findWorkOrderForSocial(id, tx)` — sab. Yeh is round ka ek refactor hai aur
+> is ka faida seedha hai: wahi function transaction ke andar bhi chalta hai aur
+> bahar bhi, bina do copy likhe. Pattern:
+>
+> ```js
+> export function createSocialItem(data, tx = prisma) {
+>     return tx.socialWorkOrderItem.create({ data, include: socialItemInclude });
+> }
+> ```
+>
+> Agar aap naya repository function likhein to **yeh default zaroor dein**,
+> warna woh transaction ke andar se bulane par alag connection par chalega aur
+> atomicity toot jayegi.
 
 **Live link rule ka asool:** "live" ka dawa saboot ke bagair nahi. `liveAt` tabhi
 set ho sakta hai jab `postLink` mojood ho. Update mein bhi yahi check
@@ -1005,7 +1410,29 @@ buildSocialQaFields('approved', actorId):
 buildSocialQaFields('pending', actorId):
   { qaStatus:'pending', saare 4 audit fields null, qaNote: null }
   (size/colour/price ko haath nahi lagta)
+
+buildSocialQaFields('cancelled', actorId):          ← NAYA (2026-12-28)
+  { qaStatus:'cancelled',
+    qaApprovedAt: null, qaApprovedById: null,
+    qaRejectedAt: null, qaRejectedById: null }
+    ↑ gaur karein: qaNote ko HAATH NAHI LAGTA —
+      cancel karne ki wajah likhi hui reh jaati hai (yahi maqsad hai)
 ```
+
+**`cancelled` par poora PATCH ab transaction mein hai**, aur do kaam hote hain:
+
+```js
+return prisma.$transaction(async (tx) => {
+    if (nextStatus !== 'cancelled') { /* lock conflict check — Part 8.3b */ }
+    const saved = await updateSocialItem(itemId, data, tx);
+    await syncWorkOrderSummary(existing.workOrderId, tx);   // totals se nikal jao
+    return saved;
+});
+```
+
+Yani ek item cancel karte hi: (1) uska content type dobara **khul** jaata hai
+doosre work order ke liye, aur (2) WO ka `totalAmount` / `totalQuantity` apne aap
+ghat jaata hai. Ek PATCH, do asar.
 
 **Dono side kyun saaf karte hain?** Warna aisi row ban sakti hai jo kahe
 "approved" par uske andar `qaRejectedAt` bhi bhara ho — data jhooth bolne lagta
@@ -1023,26 +1450,33 @@ if (input.qaStatus === 'approved') {
   await syncArticleStepOnApproval(effectiveArticleId, effectiveShootType, actor.id);
 }
 
-// syncArticleStepOnApproval:
-//   shootType 'web_shoot' → flag 'step2WebShootReceived'
-//   shootType 'ai_shoot'  → flag 'step3AiShootReceived'
-//   await updateArticleById(articleId, { [flag]: true }, actorId)
+// syncArticleStepOnApproval — 2026-12-28 par BADAL GAYA:
+//   shootType 'web_and_ai_shoot' → { step2WebShootReceived: true,
+//                                    step3AiShootReceived:  true }   ← DONO!
+//   koi aur value                → { step2WebShootReceived: true }   ← fallback
+//   await updateArticleById(articleId, stepData, actorId)
 //                           ↑ articles.service ka function!
 ```
 
-**Yeh kya hua?** Agency ka shoot QA approve hote hi Article ka step 2/3 apne aap
-tick ho jaata hai, aur `updateArticleById` chalne se `overallStatus` bhi
-automatically recalculate ho jaata hai.
+**Yeh kya hua?** Agency ka shoot QA approve hote hi Article ke **step 2 aur step 3
+dono** apne aap tick ho jaate hain (pehle sirf ek hota tha), aur
+`updateArticleById` chalne se `overallStatus` bhi automatically recalculate ho
+jaata hai.
 
 ```
-shoot item approve
+shoot item approve   (shootType = web_and_ai_shoot)
       ↓
-step2WebShootReceived = true  (+ uska timestamp)
+step2WebShootReceived = true   +  step3AiShootReceived = true   (+ timestamps)
       ↓
 deriveOverallStatus() dobara chalta hai
       ↓
 article.overallStatus 'pending' → shayad 'done'
 ```
+
+**Dono ek saath kyun?** Kyunki ab shoot type hi ek hai (Part 3.4a). Jab web aur
+AI shoot ek hi deliverable hain to unka article-level step bhi ek saath poora
+hona chahiye — warna article hamesha step 3 par atka rehta aur kabhi `done` na
+hota.
 
 Yani: **item QA aur article progress ek doosre se bandhe hue hain.** Human ko
 dobara manually tick nahi karna padta.
@@ -1100,6 +1534,113 @@ HAL (service mein, memory mein, ek hi DB query ke baad):
 **Asool: DB ko normalized rakho, display shape service mein banao.**
 Grid ko DB mein store karte to naya content type add karne par schema badalna
 padta. Ab sirf ek row insert karni hai `content_types` mein.
+
+---
+
+## 8.8 — Flow: Eligible articles (agency-aware filtering) — NAYA
+
+```
+GET /api/v1/work-orders/social/eligible-articles?q=shirt&agencyId=ag1
+GET /api/v1/work-orders/webshoot/eligible-articles?q=shirt&agencyId=ag1
+```
+
+Pehle yeh endpoint sirf itna tha: *"jin articles ka step 6 (ya step 1) done hai,
+woh sab do."* Ek `findMany` aur baat khatam. **Ab yeh 4-query ka filter hai**,
+kyunki locking (Part 8.3b) aane ke baad woh seedhi list jhooth bolti thi — usmein
+aise SKU bhi aate the jin ka saara kaam pehle se kisi aur work order mein lock
+tha, aur banda WO banane jata to 409 milta.
+
+### Nayi parameter: `agencyId`
+
+```js
+// controller
+const agencyId = typeof req.query.agencyId === 'string' ? req.query.agencyId : null;
+const articles = await getSocialEligibleArticles(q, req.user, agencyId);
+
+// service — resolveTargetAgencyId(actor, agencyId)
+if (agencyId) assertAgencyAccess(actor, agencyId);        // scope check
+return isAgencyScopedUser(actor) ? actor.agencyId : (agencyId || null);
+                                   ↑ agency user ki apni agency HAMESHA jeetegi
+```
+
+Yani agency user `?agencyId=` se doosri agency ki list nahi dekh sakta — uski
+apni agency zabardasti lag jaati hai. Internal (admin/editor) user chahe to
+`agencyId` de kar "is agency ke liye kya khula hai" dekh sakta hai, ya chhor kar
+company-wide nazar rakh sakta hai.
+
+### Andar ka hisaab (social wala, shoot bhi bilkul yahi)
+
+```
+1. articles = findMany({ step6LiveOnShopify: true, ...search })
+      search = OR(skuCode, name, vendor) contains q, insensitive
+      khali → []  (aage ki queries chalti hi nahi)
+
+2. allActiveTypeIds = contentType.findMany({ active: true })
+      khali → []   ← koi content type hi nahi to kuch eligible nahi
+
+3. agencyEnabledTypeIds:
+      agencyId nahi diya → allActiveTypeIds (sab)
+      diya → agencyContentRate.findMany({ agencyId, enabled: true,
+                                          contentType: { active: true } })
+             se filter karo
+      khali → []   ← is agency ka rate card bilkul band hai to kuch dikhane ko nahi
+
+4. items = socialWorkOrderItem.findMany({ articleId: in(...), contentTypeId: in(...) })
+      // Cross-agency lookup: agencyId filter JAAN BOOJH KAR nahi lagaya —
+      // doosri agency ka kaam bhi lock ginta hai
+      ↑ cancelled bhi uthate hain, taake getLatestItemByType sahi faisla kare
+
+5. har article par faisla:
+      latestByType = getLatestItemByType(items of that article)
+
+      (a) agar HAR active company content type ka latest 'approved' hai
+            → HIDE  (is SKU ka social kaam mukammal ho chuka)
+
+      (b) agencyId nahi diya → SHOW
+
+      (c) agencyId diya → SHOW sirf tab jab kam az kam EK agency-enabled type
+          khula ho:  status === undefined  ya  status === 'cancelled'
+```
+
+### Teen asool jo in 5 steps mein chhupe hain
+
+**1. "Hide" ka paimana company-wide hai, agency-wide nahi.**
+Step 5(a) `allActiveTypeIds` dekhta hai, `agencyEnabledTypeIds` nahi. Matlab:
+article tab tak list mein rehta hai jab tak **poori company** ka saara social
+kaam approve na ho jaye — bhale is agency ke paas karne ko kuch na bacha ho.
+Comment bhi yahi kehta hai: *"Hide only when EVERY active company content type is
+approved."*
+
+**2. "Show" ka paimana agency-wide hai.**
+Step 5(c) sirf un types ko dekhta hai jo **is agency ke rate card par enabled**
+hain. Agency Alpha sirf Reels karti hai aur SKU ka Reel lock hai → Alpha ko woh
+SKU nahi dikhega, chahe uska Story abhi khula ho (woh Story Beta ka kaam hai).
+
+**3. Lock cross-agency hai.**
+Step 4 par `agencyId` filter jaan boojh kar nahi lagaya gaya (code mein comment
+likha hai). Agar Beta ne SKU-001 ka Reel le rakha hai, to Alpha ko woh khula
+nahi dikhega. Yahi locking ka pura maqsad hai.
+
+### Shoot wali list ka farq
+
+Bilkul wahi 5 step, bas:
+
+```
+gate              step1SampleReceived (step 6 nahi)
+types             requiredShootTypes = ['web_and_ai_shoot']   ← hardcoded array
+rate table        agencyShootRate ({ agencyId, enabled: true })
+```
+
+> 📝 Gaur karein: shoot ke types **array mein hardcoded** hain
+> (`const requiredShootTypes = ['web_and_ai_shoot']`), jab ke social ke types DB
+> se aate hain. Wajah: shoot enum hai, content type table. Agar kabhi teesra
+> shoot type aaya to yeh array yaad rakhna padega.
+
+> ⚠️ **Performance:** per request ab 4 queries hain (3 + ek `in(...)` wali jo
+> saare matching items uthati hai), aur phir filtering **JS mein** hoti hai, SQL
+> mein nahi. Pagination kahin nahi hai (Part 14), to 10,000 SKU par yeh query
+> poore items table ka bara hissa memory mein le aayegi. Chhote data par theek,
+> scale par yeh pehli jagah hai jo tootegi.
 
 ---
 
@@ -1286,6 +1827,8 @@ ka seedha jawab hai:
 │                                                                     │
 │   ↑ Gate 5 jagah lagta hai: UI dropdown filter + create + update.   │
 │     Yeh "defence in depth" hai — UI bhool jaye to API rok dega.     │
+│     Dono dropdown queries ab gate ke SAATH LOCK bhi dekhti hain     │
+│     (aur agencyId diya ho to us agency ka rate card bhi) — Part 8.8 │
 ├─────────────────────────────────────────────────────────────────────┤
 │ 4. CONTENT TYPES  →  RATES + ITEMS + TRACKER COLUMNS                │
 │                                                                     │
@@ -1306,6 +1849,23 @@ ka seedha jawab hai:
 │         └→ DETAIL: assertAgencyAccess() → 403                       │
 │                                                                     │
 │   (work-orders, social-items, shoot-items, tracker — chaaron mein)  │
+├─────────────────────────────────────────────────────────────────────┤
+│ 6. ITEM WRITE  →  LOCK  +  WORK ORDER TOTALS        🆕 2026-12-28   │
+│                                                                     │
+│   koi bhi item create / update / delete                             │
+│        ├→ findActive{Social,Shoot}ItemLock()   (create/update par)   │
+│        │     → 409 ITEM_LOCKED agar woh type pehle se kisi active   │
+│        │       item mein hai — CHAHE WOH KISI BHI WO/AGENCY KA HO   │
+│        └→ work-orders.repository.syncWorkOrderSummary(woId, tx)     │
+│              → work_orders.status / totalQuantity / totalAmount     │
+│                                                                     │
+│   (cross-module import: social-items + shoot-items dono             │
+│    work-orders.repository se syncWorkOrderSummary lete hain —       │
+│    yani work order ke totals ka malik work-orders module hai,       │
+│    lekin trigger items ke module se aata hai.)                      │
+│                                                                     │
+│   Aur: item cancel karna LOCK KHOL deta hai → Part 8.8 ki eligible  │
+│   list mein woh SKU dobara aa jaata hai. Ek PATCH, teen asar.       │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1321,9 +1881,10 @@ app.js
       ├─ agencies      → content-types   │ (rates ke liye active CTs)
       ├─ content-types                   │
       ├─ work-orders   → agencies(rates) │
-      │    ├─ social-items → work-orders.repository (findAgencyWithRatesById)
+      │    ├─ social-items → work-orders.repository (findAgencyWithRatesById,
+      │    │                                         syncWorkOrderSummary 🆕)
       │    │                → work-orders-pricing
-      │    └─ shoot-items  → work-orders.repository
+      │    └─ shoot-items  → work-orders.repository (dono wahi 🆕)
       │                     → work-orders-pricing
       │                     → articles.service ◄───────┘ (step sync!)
       └─ social-media-tracker  → sirf apni repository
@@ -1366,7 +1927,7 @@ Agar `/:id` upar hota, to `/social/eligible-articles` ko Express
 | GET | `/api/v1/health/ready` | — | DB ping + memory (503 if down) |
 | POST | `/api/v1/auth/login` | — | Token lo — body `{ username, password }` |
 | GET | `/api/v1/users` | admin | Sab users |
-| POST | `/api/v1/users` | admin | Naya user — 🔴 abhi toota hua (username field nahi, Part 14) |
+| POST | `/api/v1/users` | admin | Naya user — `username` ab support hai, par `.optional()` (Part 3.3) |
 | PATCH | `/api/v1/users/:id/status` | admin | Active/inactive |
 | GET | `/api/v1/articles` | sab | List (`?overallStatus&vendor&q`) |
 | GET | `/api/v1/articles/:id` | sab | Ek article + uske items |
@@ -1386,8 +1947,8 @@ Agar `/:id` upar hota, to `/social/eligible-articles` ko Express
 | POST | `/api/v1/work-orders` | admin, editor | Naya WO (+nested items) |
 | PATCH | `/api/v1/work-orders/:id` | admin, editor | Update / agency switch |
 | DELETE | `/api/v1/work-orders/:id` | admin | Mitao (items cascade) |
-| GET | `/api/v1/work-orders/social/eligible-articles` | sab | Step 6 wale SKUs |
-| GET | `/api/v1/work-orders/webshoot/eligible-articles` | sab | Step 1 wale SKUs |
+| GET | `/api/v1/work-orders/social/eligible-articles` | sab | Step 6 wale SKUs jin ka koi social type khula ho (`?q&agencyId`) — Part 8.8 |
+| GET | `/api/v1/work-orders/webshoot/eligible-articles` | sab | Step 1 wale SKUs jin ka shoot khula ho (`?q&agencyId`) — Part 8.8 |
 | GET | `/api/v1/work-orders/:id/social-items` | sab | WO ke social items |
 | POST | `/api/v1/work-orders/:id/social-items` | admin, editor | Item add |
 | PATCH | `/api/v1/work-orders/social-items/:itemId` | admin, editor | Item/QA update |
@@ -1411,13 +1972,15 @@ Agar `/:id` upar hota, to `/social/eligible-articles` ko Express
 | `INVALID_CATEGORY` | 400 | galat item galat WO mein |
 | `INACTIVE_CONTENT_TYPE` | 400 | band content type |
 | `SELF_DEACTIVATION_NOT_ALLOWED` | 400 | admin khud ko band kare |
+| `INVALID_AGENCY` | 400 | user create par Prisma `P2003` (agency maujood nahi) |
 | `UNAUTHORIZED` | 401 | header nahi / user inactive |
 | `INVALID_TOKEN` | 401 | expired / tampered JWT |
 | `INVALID_CREDENTIALS` | 401 | username ya password galat |
 | `ACCOUNT_INACTIVE` | 403 | login par active=false |
 | `FORBIDDEN` | 403 | role ya agency scope |
 | `NOT_FOUND` | 404 | record nahi / route nahi |
-| `CONFLICT` | 409 | duplicate (ya Prisma P2002) |
+| `CONFLICT` | 409 | duplicate code / duplicate user (ya Prisma P2002) |
+| `ITEM_LOCKED` | 409 | **NAYA** — yeh article+type pehle se kisi active WO mein hai (Part 8.3b). Payload ke andar duplicate jora bhi yahi deta hai. |
 | `PAYLOAD_TOO_LARGE` | 413 | body > 100kb |
 | `INTERNAL_ERROR` | 500 | unhandled |
 
@@ -1545,7 +2108,26 @@ sirf schema mein hain, DB mein nahi:
 | table `agency_content_rates` | wahi, plus `ContentType.agencyRates` |
 | `agencies.poc_name`, `poc_phone` | `agencySelect`, agencies create/update |
 | `users.username` (NOT NULL, unique) | pura login ka raasta |
-| `users.email` → nullable | `createUserSchema` abhi bhi required maangta hai |
+| `users.email` → nullable | ab `createUserSchema` bhi email optional maanta hai, par DB mein NOT NULL |
+| `agencies.date_limit` 🆕 | har WO/item query ka `agency.select` |
+| `work_orders.status` 🆕 | `syncWorkOrderSummary` ka `update` |
+| `work_orders.total_quantity` 🆕 | wahi |
+| `work_orders.total_amount` 🆕 | wahi |
+| `social_work_order_items.qty` 🆕 | `createSocialItem`, totals ka pura hisaab |
+| enum `ShootContentType` → `web_and_ai_shoot` 🆕 | har shoot item, rate card, eligibility |
+| enum `QaStatus` / `SocialQaStatus` → `cancelled` 🆕 | **pura locking system** |
+
+🆕 = is round (2026-12-28) mein add hua. Yani drift **5 columns aur 3 enum
+tabdeeliyon se bara ho gaya hai**, aur ab ye koi chhoti baat nahi: `cancelled`
+enum value DB mein na hone ka matlab hai ke **har item write `cancelled` wale
+`where` clause par Postgres error dega**.
+
+> **Enum ki ek khaas tanbeeh:** `ShootContentType` se `web_shoot` / `ai_shoot`
+> **hatana** Postgres mein seedha nahi hota — `ALTER TYPE ... DROP VALUE` hai hi
+> nahi. Raasta yeh hai: naya type banao → column ko `USING` ke saath cast karo →
+> purana type `DROP` karo. Aur us se pehle maujooda rows ko `web_and_ai_shoot`
+> par backfill karna hoga. Yeh migration haath se likhni padegi,
+> `prisma migrate dev` ki generated SQL par aankh band kar ke bharosa na karein.
 
 **Matlab:** fresh machine par `prisma migrate deploy` chala kar jo DB banegi, us par
 agencies, work orders, items aur login — **sab SQL level par fail karenge**. Jo dev
@@ -1556,15 +2138,28 @@ Theek karne ka tareeqa: `prisma migrate dev --create-only` → generated SQL **p
 pehle se hain — pehle nullable add karein, phir backfill, phir constraint) → commit
 karein → scratch DB par `prisma migrate reset` chala kar app boot karke dekhein.
 
-### Username switch ke adhoore sire (2026-12-22)
+### Locking / totals ke naye khule sire (2026-12-28)
+
+| Cheez | Haalat |
+|-------|--------|
+| **Lock ki race condition** | 🔴 `findActiveSocialItemLock` → `create` Read Committed ke tehat atomic **nahi** hai. Do concurrent request ek hi type do WO mein daal sakti hain. Hal: partial unique index `(article_id, content_type_id) WHERE qa_status <> 'cancelled'` (Part 8.3b). |
+| **`cancelled` enum DB mein nahi** | 🔴 Migration nahi bani. Jab tak DB `db push` se sync na ho, har lock query Postgres par fail karegi. |
+| **`calculateLineTotal` dead code** | 🟠 `work-orders-pricing.js` mein export hua, kisi ne import nahi kiya. Wahi math `syncWorkOrderSummary` ke andar dobara likha hua hai. |
+| **Category switch par stale totals** | 🟠 `updateWorkOrderById` mein agency na badle to `syncWorkOrderSummary` chalta hi nahi, to sirf `category` badalne par totals purani family ke reh jaate hain (Part 8.3c). |
+| **`work_orders.status` vs `qaStatus`** | 🟠 Do column, dono "haalat" batate hain, dono schema mein. `qaStatus` manual hai, `status` derived. Kisi ek ko retire karne ka faisla abhi baqi hai. |
+| **Alias sirf agencies module mein** | 🟠 `web_shoot` / `ai_shoot` ka alias `agencies.schema.js` mein hai, par `work-orders.schema.js` / `shoot-items.schema.js` mein nahi — purana payload rate card par chalta hai, item par 400 deta hai (Part 3.4a). |
+| **Eligible-articles ki JS filtering** | 🟠 4 query + memory mein filter + koi pagination nahi (Part 8.8). |
+
+### Username switch ke adhoore sire
 
 | Cheez | Haalat |
 |-------|--------|
 | **Username ki migration** | 🔴 Upar wali table dekhein — `username` column kisi migration mein nahi. |
-| **`users` module** | 🔴 `createUserSchema`, `createNewUser`, `publicUserSelect` — teenon abhi email-only hain. `POST /api/v1/users` naya user bana hi nahi sakta (required `username` missing). |
-| **`prisma/seed.js`** | 🔴 Email par chalta hai, naye schema ke saath fail karega (Part 12.4). |
+| **`users` module** | ✅ **2026-12-28 par theek ho gaya** — `username` field, normalize, P2002/P2003 mapping, `publicUserSelect` mein `username`. (Part 3.3) |
+| **`username` optional vs NOT NULL** | 🟠 Zod `.optional()` hai par DB `NOT NULL` — na bheja to Prisma required-field error → unmapped → 500. |
+| **`prisma/seed.js`** | 🔴 Ab bhi email par chalta hai (`upsert({ where: { email } })`, `ensureUser({ email })`), naye schema ke saath fail karega (Part 12.4). |
 | **`req.user.username`** | 🟠 `authenticate` middleware `username` select nahi karta, to login ke baad pura system ab bhi `email` carry karta hai. |
-| **Frontend ka create-user form** | 🟠 `UsersPage.jsx` abhi `{ name, email, password, role }` bhejta hai — username ka field hai hi nahi. (Login wala form theek hai.) |
+| **Frontend ka create-user form** | 🟠 `UsersPage.jsx` ka payload check karna baqi hai — backend ab `username` le sakta hai. |
 
 ### Purani kamiyan (abhi tak waise hi)
 
@@ -1575,15 +2170,15 @@ karein → scratch DB par `prisma migrate reset` chala kar app boot karke dekhei
 | **Refresh token** | Sirf 12-ghante ka access token. Expire hone par dobara login. |
 | **`GET /auth/me`** | Frontend `authApi.me()` call karta hai par **backend par yeh route hai hi nahi** → 404 aayega. (`auth.repository.findUserById` is route ke liye taiyar pada hai, bas route/controller/service nahi.) |
 | **`articleQaDone`** | Schema mein hai aur 5 queries isey select karti hain (work-orders, social-items), par **backend code mein koi isey likhta nahi** — iska likhne wala ek DB trigger tha jo kisi migration mein mojood nahi (dekho `ProjectStatus.md` §4.2). `articles.repository.articleSelect` ne ab isey select karna bhi chhod diya hai, to `GET /articles` ke response mein yeh field aati hi nahi. |
-| **`delayed` status** | Enum mein hai, `deriveOverallStatus` kabhi return nahi karta. |
-| **`WorkOrder.qaStatus`** | Create par set hota hai, phir items aane ke baad kabhi reflect nahi karta — asal QA per-item hai. |
-| **Tests** | Sirf 2 files, 7 tests (sab pass — 2026-12-22 par chala kar dekha). Health + error format + validate middleware. Business logic (pricing, gates, derive, scoping) poori untested. |
+| **`delayed` status** | 🟡 Aadha hal ho gaya: `syncWorkOrderSummary` ab `work_orders.status` par `delayed` set karta hai, par **article** ka `deriveOverallStatus` ab bhi kabhi `delayed` nahi deta. |
+| **`WorkOrder.qaStatus`** | Create par set hota hai, phir items aane ke baad kabhi reflect nahi karta — asal QA per-item hai. Naya `status` column yahi khala bharta hai (Part 3.3). |
+| **Tests** | Sirf 2 files, 7 tests (sab pass — 2026-12-28 par `npx vitest run` se check kiya). Health + error format + validate middleware. Business logic (pricing, gates, derive, **locking**, totals, scoping) poori untested — aur locking is waqt system ka sab se nazuk rule hai. |
 | **Articles ki agency scoping** | 🔴 Nahi hai — Part 5.3 ka warning box dekhein. |
 | **Audit log** | `createdBy`/`updatedBy` hai, par "kya badla" ki history nahi. |
 | **`validate` middleware** | 1 route par (auth), baqi 7 modules controller mein parse karte hain. |
-| **Pricing duplication** | `resolveItemPrice` + `buildAgencyRateMaps` `work-orders-pricing.js` mein bhi hain **aur** `work-orders.service.js` mein dobara likhe hain. |
+| **Pricing duplication** | `resolveItemPrice` + `buildAgencyRateMaps` `work-orders-pricing.js` mein bhi hain **aur** `work-orders.service.js` (line 108, 118) mein dobara likhe hain. `calculateLineTotal` ka bhi yahi haal (upar dekhein). |
 | **Shoot QA + step sync atomicity** | Do alag writes, ek transaction mein nahi. |
-| **Lint saaf nahi** | `npm run lint` par **1 error**: `work-orders.service.js:6` mein `findAgencySummaryById` import hua par istemaal nahi hua (pricing `work-orders-pricing.js` mein shift hone ke baad bacha hua). Plus 14 `no-console` warnings (sab `seed.js` mein — wahan theek hai, eslint override chahiye). |
+| **Lint** | ✅ **Saaf ho gaya** — `npm run lint` par 0 error. Woh bekaar `findAgencySummaryById` import hat gaya. 14 `no-console` warnings baqi hain (sab `seed.js` mein — wahan theek hai, eslint override chahiye). |
 | **`strictRates` / `preserveManualPrices` items par** | `social-items.schema.js` aur `shoot-items.schema.js` mein yeh fields **hain hi nahi**, par service unhein `input.strictRates` / `input.preserveManualPrices` se padhti hai. Zod unknown keys chup chaap gira deta hai (`.strict()` nahi lagaya gaya), to item-level par yeh dono hamesha `undefined` → `false` rehte hain. Sirf work-order level par kaam karte hain. |
 
 ---
@@ -1598,14 +2193,25 @@ PERMISSION        role (authorize middleware) × agencyId (service scoping)
                   ⚠️ articles par scoping laga hi nahi — Part 5.3
 VALIDATION        Zod — shape only (schema.js) · env bhi Zod se, fail-fast
 BUSINESS          Service layer — step gates, rate cards, QA fields, derived status
-DATA ACCESS       Repository — shared select/include · $transaction jahan zaroori
+DATA ACCESS       Repository — shared select/include · har function `tx = prisma`
+                  default leta hai → wahi code transaction ke andar bhi chalta hai
 ERROR             Har jagah { error: { code, message } } · 500 ka message chhupa
-DERIVED           overallStatus kabhi client se nahi — hamesha steps se nikla
-GATES             Step 1 → web shoot ka kaam · Step 6 → social ka kaam
+DERIVED           overallStatus (article) aur status/totalQuantity/totalAmount
+                  (work order) — kabhi client se nahi, hamesha nikale jaate hain
+GATES             Step 1 → shoot ka kaam · Step 6 → social ka kaam
+LOCKING 🆕        Ek article + ek type = ek hi ACTIVE item, poore system mein.
+                  cancelled = lock khula. Rule application mein hai, DB mein nahi.
+SHOOT 🆕          web_shoot + ai_shoot ek ho gaye: `web_and_ai_shoot`.
+                  Ek approve → article ke step 2 AUR 3 dono tick.
+QTY 🆕            Social par qty (line total = qty × price) · shoot par nahi
 PRICING           Agency rate card jeetta hai · strictRates = sakhti · null = tay nahi
 QA                Per item (WO par nahi) · reject mein note lazmi · dono side saaf
+                  · cancelled = soft delete with history
 MAGIC LINK        Shoot approve → article step → overallStatus (apne aap)
+                  Item write    → syncWorkOrderSummary → WO totals (apne aap)
 RESPONSE          Named key (array nahi) · 200/201/400/401/403/404/409/413/500
+🔴 SAB SE BARA    schema.prisma ↔ prisma/migrations alag hain (ab 2 table +
+   MASLA          5 column + 3 enum tabdeeli). Fresh DB par kuch nahi chalega.
 ```
 
 **Agar sirf ek cheez yaad rakhni ho:**
@@ -1617,3 +2223,14 @@ RESPONSE          Named key (array nahi) · 200/201/400/401/403/404/409/413/500
 >
 > Har layer sirf apna sawal poochti hai. Isi liye system samajh aata hai,
 > test ho sakta hai, aur badla ja sakta hai.
+
+**Aur agar doosri cheez yaad rakhni ho (2026-12-28 se):**
+
+> Ab har item write ke baad **do cheezein khud-ba-khud hoti hain**: lock ka
+> hisaab (yeh type ab kisi aur ko mil sakta hai ya nahi) aur work order ke
+> totals ka hisaab. Naya item-write ka raasta likhte waqt teen cheez zaroor
+> dein, warna system chup chaap jhoot bolega:
+>
+> 1. `$transaction` ke andar lock check (`cancelled` ho to skip)
+> 2. aakhir mein `syncWorkOrderSummary(workOrderId, tx)`
+> 3. repository call par `tx` pass karna
