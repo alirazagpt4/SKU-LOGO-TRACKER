@@ -18,7 +18,9 @@ enum OverallStatus {
   pending
   delayed
   done
+  cancelled
 }
+
 
 enum WorkOrderCategory {
   social_media
