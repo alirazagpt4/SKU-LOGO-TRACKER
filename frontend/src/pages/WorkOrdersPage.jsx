@@ -1094,20 +1094,21 @@ function WorkOrderDetailFullPage({
                                         const qty = normalizeQty(item?.qty);
                                         const lineTotal = getItemLineTotal(item, isViewingSocial);
 
-                                        const combinedAudits = mergeItemLogs(
-                                            {
-                                                [item.id]: [
-                                                    ...(item.editLogs || []),
-                                                    ...(editAuditByItemId[item.id] || []),
-                                                    ...(actionAuditByItemId[item.id] || []),
-                                                ],
-                                            },
-                                            {},
-                                            MAX_LOGS_PER_ITEM,
-                                        )[item.id] || [];
-                                        const latestAudit = combinedAudits[0] || null;
-                                        const olderAudits = combinedAudits.slice(latestAudit ? 1 : 0);
-                                        const isExpanded = Boolean(expandedHistoryByItemId[item.id]);
+                                        // Commented out while activity logs are hidden:
+                                        // const combinedAudits = mergeItemLogs(
+                                        //     {
+                                        //         [item.id]: [
+                                        //             ...(item.editLogs || []),
+                                        //             ...(editAuditByItemId[item.id] || []),
+                                        //             ...(actionAuditByItemId[item.id] || []),
+                                        //         ],
+                                        //     },
+                                        //     {},
+                                        //     MAX_LOGS_PER_ITEM,
+                                        // )[item.id] || [];
+                                        // const latestAudit = combinedAudits[0] || null;
+                                        // const olderAudits = combinedAudits.slice(latestAudit ? 1 : 0);
+                                        // const isExpanded = Boolean(expandedHistoryByItemId[item.id]);
 
                                         return (
                                             <Fragment key={item.id}>
@@ -1192,16 +1193,14 @@ function WorkOrderDetailFullPage({
                                                     </TableCell>
                                                 </TableRow>
 
-                                                {((statusKey === 'rejected' && item.qaNote) || latestAudit) && (
+                                                {statusKey === 'rejected' && item.qaNote && (
                                                     <TableRow sx={{ bgcolor: tokens.bg }}>
                                                         <TableCell colSpan={colCount} sx={{ py: 0.85, px: 3 }}>
                                                             <Stack spacing={0.75}>
-                                                                {statusKey === 'rejected' && item.qaNote && (
-                                                                    <Typography sx={{ fontSize: 12, color: tokens.coralText }}>
-                                                                        Rejection note: “{item.qaNote}”
-                                                                    </Typography>
-                                                                )}
-                                                                {latestAudit && (
+                                                                <Typography sx={{ fontSize: 12, color: tokens.coralText }}>
+                                                                    Rejection note: “{item.qaNote}”
+                                                                </Typography>
+                                                                {/* {latestAudit && (
                                                                     <Typography sx={{ fontSize: 11.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
                                                                         Last activity: {formatDateTime(latestAudit.editedAt)} — {latestAudit.remark}
                                                                         {olderAudits.length > 0 && (
@@ -1215,24 +1214,7 @@ function WorkOrderDetailFullPage({
                                                                     <Typography key={log.id} sx={{ fontSize: 11.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
                                                                         {formatDateTime(log.editedAt)} — {log.remark}
                                                                     </Typography>
-                                                                ))}
-                                                                {/* {isEditing && (
-                                                                    <Stack spacing={1} sx={{ pt: 0.5 }}>
-                                                                        <Box sx={{ display: 'grid', gridTemplateColumns: isViewingSocial ? '120px 140px 90px 140px 1fr' : '120px 140px 140px 1fr', gap: 1 }}>
-                                                                            <TextField size="small" label="Size" value={editForm.size} onChange={(e) => setEditForm((f) => ({ ...f, size: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
-                                                                            <TextField size="small" label="Color" value={editForm.color} onChange={(e) => setEditForm((f) => ({ ...f, color: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
-                                                                            {isViewingSocial && (
-                                                                                <TextField size="small" type="number" label="Qty" inputProps={{ min: 1, step: 1 }} value={editForm.qty ?? '1'} onChange={(e) => setEditForm((f) => ({ ...f, qty: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
-                                                                            )}
-                                                                            <TextField size="small" label="Price (locked)" disabled value={editForm.price} InputProps={{ readOnly: true }} sx={{ bgcolor: tokens.paper }} />
-                                                                            <TextField size="small" label="Edit remark" value={editForm.remark} onChange={(e) => setEditForm((f) => ({ ...f, remark: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
-                                                                        </Box>
-                                                                        <Stack direction="row" spacing={1} justifyContent="flex-end">
-                                                                            <Button size="small" onClick={cancelEditItem} sx={{ textTransform: 'none' }}>Cancel</Button>
-                                                                            <Button size="small" variant="contained" disabled={isBusy} onClick={saveEditItem} sx={{ bgcolor: tokens.accent, color: '#FAFAFA', textTransform: 'none' }}>Save</Button>
-                                                                        </Stack>
-                                                                    </Stack>
-                                                                )} */}
+                                                                ))} */}
                                                             </Stack>
                                                         </TableCell>
                                                     </TableRow>
@@ -1276,6 +1258,7 @@ function WorkOrderDetailFullPage({
         </Box>
     );
 }
+
 
 export default function WorkOrdersPage() {
     const { isAgencyScoped, agencyId, user } = useAuth();
