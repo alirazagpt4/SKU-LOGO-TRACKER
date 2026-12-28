@@ -79,6 +79,7 @@ const ARTICLE_STEPS = [
         label: 'Sample Received',
         width: 148,
         manual: true,
+        requiresShootDone: false,
         dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'],
         isDone: (a) => Boolean(a?.step1SampleReceived),
     },
@@ -87,6 +88,7 @@ const ARTICLE_STEPS = [
         label: 'Web & AI Shoot',
         width: 164,
         manual: false,
+        requiresShootDone: false,
         dateKeys: ['step2WebShootReceivedAt', 'step3AiShootReceivedAt'],
         isDone: (a) => isShootWorkOrderDone(a),
         isInProgress: (a) => !isShootWorkOrderDone(a) && hasShootWorkOrderActivity(a),
@@ -96,6 +98,7 @@ const ARTICLE_STEPS = [
         label: 'Sample Returned',
         width: 148,
         manual: true,
+        requiresShootDone: true,
         dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'],
         isDone: (a) => Boolean(a?.step4SampleReturned),
     },
@@ -104,6 +107,7 @@ const ARTICLE_STEPS = [
         label: 'Production Received',
         width: 158,
         manual: true,
+        requiresShootDone: true,
         dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'],
         isDone: (a) => Boolean(a?.step5ProductionReceived),
     },
@@ -112,6 +116,7 @@ const ARTICLE_STEPS = [
         label: 'Live on Shopify',
         width: 148,
         manual: true,
+        requiresShootDone: true,
         dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt'],
         isDone: (a) => Boolean(a?.step6LiveOnShopify),
     },
@@ -136,6 +141,7 @@ function formatDateShort(rawDate) {
 }
 
 function getStepDetails(article) {
+    const shootDone = isShootWorkOrderDone(article);
     let foundManualCurrent = false;
 
     return ARTICLE_STEPS.map((st) => {
@@ -152,6 +158,10 @@ function getStepDetails(article) {
             if (inProgress || dateText) {
                 return { ...st, variant: 'pending', statusText: 'In Progress', dateText };
             }
+            return { ...st, variant: 'dash', statusText: '—', dateText: null };
+        }
+
+        if (st.requiresShootDone && !shootDone) {
             return { ...st, variant: 'dash', statusText: '—', dateText: null };
         }
 
@@ -603,3 +613,4 @@ export default function ArticlesPage() {
         </Box>
     );
 }
+

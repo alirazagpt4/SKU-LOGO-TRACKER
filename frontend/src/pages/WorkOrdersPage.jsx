@@ -63,17 +63,15 @@ import {
 const INITIAL_FILTERS = { category: 'all', qaStatus: 'all', statusChip: 'all' };
 const INITIAL_FORM = { agencyId: '', category: 'social_media', strictRates: true };
 
-
-
 const QA_STYLE = {
-    pending: { bg: tokens.surfaceMuted, color: tokens.inkSoft, label: 'Pending' },
+    pending: { bg: tokens.surfaceMuted, color: tokens.inkSoft, label: 'In Progress' },
     approved: { bg: tokens.surfaceMuted, color: tokens.ink, label: 'Approved' },
     rejected: { bg: tokens.coralTint, color: tokens.coralText, label: 'Rejected' },
     cancelled: { bg: tokens.surfaceMuted, color: tokens.inkSoft, label: 'Cancelled' },
 };
 
 const WO_STATUS_META = {
-    pending: { label: 'Pending', color: 'warning' },
+    pending: { label: 'In Progress', color: 'warning' },
     delayed: { label: 'Delayed', color: 'error' },
     done: { label: 'Done', color: 'success' },
     cancelled: { label: 'Cancelled', color: 'default' },
@@ -249,7 +247,7 @@ function getWorkOrderTotalQty(wo) {
         if (Number.isFinite(parsed)) return parsed;
     }
 
-    if (wo?.category === 'web_shoot') return 0;
+    if (wo?.category === 'web_shoot') return 1;
     return getRowItems(wo)
         .filter((it) => it.qaStatus !== 'cancelled')
         .reduce((sum, it) => sum + normalizeQty(it?.qty), 0);
@@ -260,7 +258,6 @@ function formatMoney(amount) {
     const safe = Number.isFinite(val) ? val : 0;
     return `Rs ${Math.round(safe).toLocaleString('en-US')}`;
 }
-
 
 function getArticleCount(row) {
     const keys = new Set(
@@ -358,8 +355,6 @@ function WorkOrderCreateFullPage({
 
     const selectedAgency = agenciesById.get(activeCreateAgencyId);
     const selectedAgencyName = selectedAgency?.name || selectedAgency?.title || '';
-    const agencyDateLimit = selectedAgency?.dateLimit || null;
-    const dateLimitExpired = isPastDateLimit(agencyDateLimit);
 
     const visibleArticles = useMemo(() => {
         const addedSet = new Set(addedArticleIds.map(String));
@@ -563,17 +558,7 @@ function WorkOrderCreateFullPage({
                                     </Typography>
                                 </Box>
 
-                                <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Date Limit</Typography>
-                                    <Stack direction="row" spacing={1} alignItems="center">
-                                        <Typography sx={{ fontSize: 13.5, color: dateLimitExpired ? tokens.coralText : tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
-                                            {formatDateOnly(agencyDateLimit)}
-                                        </Typography>
-                                        {agencyDateLimit && dateLimitExpired && (
-                                            <Chip size="small" label="Past limit" color="error" variant="outlined" sx={{ height: 22, fontSize: 11 }} />
-                                        )}
-                                    </Stack>
-                                </Box>
+                                {/* Date Limit removed from Create Work Order header */}
                             </Stack>
 
                             <Stack spacing={1.25}>
@@ -597,12 +582,6 @@ function WorkOrderCreateFullPage({
                                 </Box>
                             </Stack>
                         </Box>
-
-                        {agencyDateLimit && dateLimitExpired && (
-                            <Alert severity="warning" sx={{ mt: 2, borderRadius: '8px' }}>
-                                This agency&apos;s date limit ({formatDateOnly(agencyDateLimit)}) has passed. Confirm with billing before submitting.
-                            </Alert>
-                        )}
 
                         {createFormError && (
                             <Alert severity="error" sx={{ mt: 2, borderRadius: '8px' }}>
@@ -664,7 +643,7 @@ function WorkOrderCreateFullPage({
                         </Box>
                     ) : flatRows.length > 0 ? (
                         <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                            <Table size="small" sx={{ minWidth: isSocial ? 820 : 700 }}>
+                            <Table size="small" sx={{ minWidth: isSocial ? 700 : 580 }}>
                                 <TableHead>
                                     <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
                                         <TableCell padding="checkbox" sx={{ width: 44 }} />
@@ -674,7 +653,7 @@ function WorkOrderCreateFullPage({
                                         )}
                                         <TableCell sx={{ width: 170, fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
                                         <TableCell sx={{ width: 115, fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
-                                        <TableCell sx={{ width: 125, fontWeight: 600, fontSize: 12.5 }}>Color</TableCell>
+                                        {/* <TableCell sx={{ width: 125, fontWeight: 600, fontSize: 12.5 }}>Color</TableCell> */}
                                         <TableCell align="right" sx={{ width: 150, fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
                                     </TableRow>
                                 </TableHead>
@@ -737,7 +716,7 @@ function WorkOrderCreateFullPage({
                                                         sx={{ width: 100, bgcolor: tokens.paper }}
                                                     />
                                                 </TableCell>
-                                                <TableCell>
+                                                {/* <TableCell>
                                                     <TextField
                                                         size="small"
                                                         placeholder="Color"
@@ -746,7 +725,7 @@ function WorkOrderCreateFullPage({
                                                         onChange={(e) => updateItemTypeField(art.id, opt.key, 'color', e.target.value)}
                                                         sx={{ width: 110, bgcolor: tokens.paper }}
                                                     />
-                                                </TableCell>
+                                                </TableCell> */}
                                                 <TableCell align="right" sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                                                     {r.unitPrice == null
                                                         ? '—'
@@ -844,8 +823,6 @@ function WorkOrderCreateFullPage({
     );
 }
 
-
-
 function WorkOrderDetailFullPage({
     wo,
     groupedItems,
@@ -906,7 +883,7 @@ function WorkOrderDetailFullPage({
         return rows;
     }, [groupedItems, lineQuery, wo?.category, contentTypesById]);
 
-    const colCount = isViewingSocial ? 8 : 7;
+    const colCount = isViewingSocial ? 7 : 6;
 
     return (
         <Box sx={{ width: '100%', maxWidth: '100%', minWidth: 0, fontFamily: SANS_FONT }}>
@@ -954,7 +931,6 @@ function WorkOrderDetailFullPage({
                         </Button>
                     </Stack>
                 </Box>
-
 
                 {/* Header metadata grid (matches Create page) */}
                 <Box sx={{ px: 3, pt: 3, pb: 2.5 }}>
@@ -1083,7 +1059,7 @@ function WorkOrderDetailFullPage({
                     </Box>
                 ) : (
                     <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
-                        <Table size="small" sx={{ minWidth: isViewingSocial ? 980 : 880 }}>
+                        <Table size="small" sx={{ minWidth: isViewingSocial ? 880 : 780 }}>
                             <TableHead>
                                 <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
                                     <TableCell sx={{ fontWeight: 600, fontSize: 12.5 }}>Article</TableCell>
@@ -1092,10 +1068,10 @@ function WorkOrderDetailFullPage({
                                     )}
                                     <TableCell sx={{ width: 150, fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
                                     <TableCell sx={{ width: 95, fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
-                                    <TableCell sx={{ width: 105, fontWeight: 600, fontSize: 12.5 }}>Color</TableCell>
+                                    {/* <TableCell sx={{ width: 105, fontWeight: 600, fontSize: 12.5 }}>Color</TableCell> */}
                                     <TableCell align="right" sx={{ width: 125, fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
-                                    <TableCell sx={{ width: 110, fontWeight: 600, fontSize: 12.5 }}>Status</TableCell>
-                                    <TableCell align="center" sx={{ width: 250, fontWeight: 600, fontSize: 12.5 }}>Actions</TableCell>
+                                    <TableCell sx={{ width: 125, fontWeight: 600, fontSize: 12.5 }}>Status</TableCell>
+                                    <TableCell align="center" sx={{ width: 220, fontWeight: 600, fontSize: 12.5 }}>Actions</TableCell>
                                 </TableRow>
                             </TableHead>
                             <TableBody>
@@ -1110,11 +1086,11 @@ function WorkOrderDetailFullPage({
                                         const isApproved = item.qaStatus === 'approved';
                                         const isCancelled = item.qaStatus === 'cancelled';
                                         const isLive = Boolean(item.liveAt || item.postLink);
-                                        const isEditing = editingItemId === item.id && editForm;
+                                        // const isEditing = editingItemId === item.id && editForm;
                                         const isRejecting = rejectingItemId === item.id;
                                         const isBusy = busyItemId === item.id;
                                         const statusKey = item.qaStatus || 'pending';
-                                        const statusLabel = isLive ? 'Live' : QA_STYLE[statusKey]?.label || 'Pending';
+                                        const statusLabel = isLive ? 'Live' : QA_STYLE[statusKey]?.label || 'In Progress';
                                         const qty = normalizeQty(item?.qty);
                                         const lineTotal = getItemLineTotal(item, isViewingSocial);
 
@@ -1153,7 +1129,7 @@ function WorkOrderDetailFullPage({
                                                     )}
                                                     <TableCell sx={{ fontSize: 13, color: tokens.ink }}>{typeLabel}</TableCell>
                                                     <TableCell sx={{ fontSize: 13, color: tokens.ink }}>{item.size || '—'}</TableCell>
-                                                    <TableCell sx={{ fontSize: 13, color: tokens.ink }}>{item.color || '—'}</TableCell>
+                                                    {/* <TableCell sx={{ fontSize: 13, color: tokens.ink }}>{item.color || '—'}</TableCell> */}
                                                     <TableCell align="right" sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                                                         {item.price == null ? '—' : formatMoney(lineTotal)}
                                                     </TableCell>
@@ -1196,16 +1172,16 @@ function WorkOrderDetailFullPage({
                                                                         </Button>
                                                                     </>
                                                                 )}
-                                                                {item.qaStatus !== 'pending' && !isCancelled && !isLive && (
+                                                                {/* {item.qaStatus !== 'pending' && !isCancelled && !isLive && (
                                                                     <Button size="small" disabled={isBusy} onClick={() => onSendBack(item.id)} sx={{ fontSize: 11.5, textTransform: 'none', px: 0.75, py: 0.25 }}>
                                                                         Send back
                                                                     </Button>
-                                                                )}
+                                                                )} */}
                                                                 {!isApproved && !isCancelled && !isLive && (
                                                                     <>
-                                                                        <Button size="small" disabled={isBusy} onClick={() => startEditItem(item)} sx={{ fontSize: 11.5, color: tokens.ink, textTransform: 'none', px: 0.75, py: 0.25 }}>
+                                                                        {/* <Button size="small" disabled={isBusy} onClick={() => startEditItem(item)} sx={{ fontSize: 11.5, color: tokens.ink, textTransform: 'none', px: 0.75, py: 0.25 }}>
                                                                             Edit
-                                                                        </Button>
+                                                                        </Button> */}
                                                                         <Button size="small" disabled={isBusy} onClick={() => onCancelItem(item.id)} sx={{ fontSize: 11.5, color: tokens.inkSoft, textTransform: 'none', px: 0.75, py: 0.25 }}>
                                                                             Cancel
                                                                         </Button>
@@ -1214,10 +1190,9 @@ function WorkOrderDetailFullPage({
                                                             </Stack>
                                                         )}
                                                     </TableCell>
-
                                                 </TableRow>
 
-                                                {(isEditing || (statusKey === 'rejected' && item.qaNote) || latestAudit) && (
+                                                {((statusKey === 'rejected' && item.qaNote) || latestAudit) && (
                                                     <TableRow sx={{ bgcolor: tokens.bg }}>
                                                         <TableCell colSpan={colCount} sx={{ py: 0.85, px: 3 }}>
                                                             <Stack spacing={0.75}>
@@ -1241,7 +1216,7 @@ function WorkOrderDetailFullPage({
                                                                         {formatDateTime(log.editedAt)} — {log.remark}
                                                                     </Typography>
                                                                 ))}
-                                                                {isEditing && (
+                                                                {/* {isEditing && (
                                                                     <Stack spacing={1} sx={{ pt: 0.5 }}>
                                                                         <Box sx={{ display: 'grid', gridTemplateColumns: isViewingSocial ? '120px 140px 90px 140px 1fr' : '120px 140px 140px 1fr', gap: 1 }}>
                                                                             <TextField size="small" label="Size" value={editForm.size} onChange={(e) => setEditForm((f) => ({ ...f, size: e.target.value }))} sx={{ bgcolor: tokens.paper }} />
@@ -1257,7 +1232,7 @@ function WorkOrderDetailFullPage({
                                                                             <Button size="small" variant="contained" disabled={isBusy} onClick={saveEditItem} sx={{ bgcolor: tokens.accent, color: '#FAFAFA', textTransform: 'none' }}>Save</Button>
                                                                         </Stack>
                                                                     </Stack>
-                                                                )}
+                                                                )} */}
                                                             </Stack>
                                                         </TableCell>
                                                     </TableRow>
@@ -1297,13 +1272,10 @@ function WorkOrderDetailFullPage({
                         </Typography>
                     </Stack>
                 </Box>
-
             </Paper>
         </Box>
     );
 }
-
-
 
 export default function WorkOrdersPage() {
     const { isAgencyScoped, agencyId, user } = useAuth();
@@ -1839,7 +1811,7 @@ export default function WorkOrdersPage() {
         try {
             await activeUpdateMutation.mutateAsync({ itemId, payload: { qaStatus: 'pending' } });
             await invalidateWorkOrderQueries();
-            appendActionAudit(itemId, 'Sent back to pending');
+            appendActionAudit(itemId, 'Sent back to in progress');
         } finally {
             setBusyItemId(null);
         }
@@ -2043,8 +2015,6 @@ export default function WorkOrdersPage() {
 
             {isError && <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>{error?.message || 'Work order request failed.'}</Alert>}
 
-
-
             <Paper
                 elevation={0}
                 sx={{
@@ -2064,7 +2034,7 @@ export default function WorkOrdersPage() {
                     {[
                         { key: 'all', label: `All (${statusCounts.all})` },
                         { key: 'done', label: `Done (${statusCounts.done})` },
-                        { key: 'pending', label: `Pending (${statusCounts.pending})` },
+                        { key: 'pending', label: `In Progress (${statusCounts.pending})` },
                         { key: 'delayed', label: `Delayed (${statusCounts.delayed})` },
                         { key: 'cancelled', label: `Cancelled (${statusCounts.cancelled})` },
                     ].map((chip) => (
@@ -2096,7 +2066,7 @@ export default function WorkOrdersPage() {
                         <InputLabel>QA Status</InputLabel>
                         <Select label="QA Status" value={filters.qaStatus} onChange={(e) => { setFilters((p) => ({ ...p, qaStatus: e.target.value })); setPage(0); }} sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}>
                             <MenuItem value="all">All QA Statuses</MenuItem>
-                            <MenuItem value="pending">Pending</MenuItem>
+                            <MenuItem value="pending">In Progress</MenuItem>
                             <MenuItem value="approved">Approved</MenuItem>
                             <MenuItem value="rejected">Rejected</MenuItem>
                             <MenuItem value="cancelled">Cancelled</MenuItem>
@@ -2120,7 +2090,6 @@ export default function WorkOrdersPage() {
                 </Stack>
             </Paper>
 
-
             <Paper elevation={0} sx={{ bgcolor: tokens.paper, border: `1px solid ${tokens.line}`, borderRadius: '10px', overflow: 'hidden' }}>
                 <TableContainer sx={{ width: '100%', overflowX: 'auto' }}>
                     <Table sx={{ minWidth: 960, tableLayout: 'fixed' }}>
@@ -2134,7 +2103,6 @@ export default function WorkOrdersPage() {
                                 <TableCell align="center" sx={{ width: '9%', px: 1.25, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>
                                     Activities
                                 </TableCell>
-
                                 <TableCell align="right" sx={{ width: '13%', px: 1.5, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Total Amount</TableCell>
                                 <TableCell align="center" sx={{ width: '11%', px: 1.25, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Status</TableCell>
                                 <TableCell align="center" sx={{ width: '8%', px: 1.25, py: 1.5, fontSize: 13, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}` }}>Action</TableCell>
@@ -2142,16 +2110,15 @@ export default function WorkOrdersPage() {
                         </TableHead>
                         <TableBody>
                             {isLoading ? (
-                                <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, ...CELL_TEXT_SX }}>Loading work orders...</TableCell></TableRow>
+                                <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, ...CELL_TEXT_SX }}>Loading work orders...</TableCell></TableRow>
                             ) : paginatedRows.length === 0 ? (
-                                <TableRow><TableCell colSpan={8} align="center" sx={{ py: 5, ...CELL_TEXT_SX }}>No work orders match the current filters.</TableCell></TableRow>
+                                <TableRow><TableCell colSpan={9} align="center" sx={{ py: 5, ...CELL_TEXT_SX }}>No work orders match the current filters.</TableCell></TableRow>
                             ) : (
                                 paginatedRows.map((row) => {
                                     const derivedStatus = getDerivedWorkOrderStatus(row);
                                     const statusMeta = WO_STATUS_META[derivedStatus] || WO_STATUS_META.pending;
                                     const totalAmount = getWorkOrderTotalAmount(row);
-                                    const totalQty = row.category === 'web_shoot' ? '—' : getWorkOrderTotalQty(row);
-
+                                    const totalQty = row.category === 'web_shoot' ? 1 : getWorkOrderTotalQty(row);
 
                                     return (
                                         <TableRow key={row.id} hover sx={{ '& td': { borderBottom: `1px solid ${tokens.line}`, verticalAlign: 'middle', py: 1.4 } }}>
@@ -2173,7 +2140,6 @@ export default function WorkOrdersPage() {
                                             <TableCell align="center" sx={{ px: 1.25, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography sx={{ ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' }}>{totalQty}</Typography>
                                             </TableCell>
-
                                             <TableCell align="right" sx={{ px: 1.5, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography noWrap sx={{ ...CELL_TEXT_SX, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                                                     {formatMoney(totalAmount)}
@@ -2213,3 +2179,4 @@ export default function WorkOrdersPage() {
         </Box>
     );
 }
+
