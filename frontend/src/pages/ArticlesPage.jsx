@@ -42,6 +42,10 @@ const ORANGE_BG = '#FFF4E5';
 const ORANGE_BORDER = '#ED6C02';
 const ORANGE_TEXT = '#B25000';
 
+const CANCELLED_BG = '#F3F4F6';
+const CANCELLED_BORDER = '#9CA3AF';
+const CANCELLED_TEXT = '#4B5563';
+
 const INITIAL_FORM = { skuCode: '', name: '' };
 
 const MANUAL_STEP_KEYS = [
@@ -77,7 +81,7 @@ const ARTICLE_STEPS = [
     {
         key: 'step1SampleReceived',
         label: 'Sample Received',
-        width: 148,
+        width: '10.5%',
         manual: true,
         requiresShootDone: false,
         dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'],
@@ -86,7 +90,7 @@ const ARTICLE_STEPS = [
     {
         key: 'step2ShootReceived',
         label: 'Web & AI Shoot',
-        width: 164,
+        width: '11%',
         manual: false,
         requiresShootDone: false,
         dateKeys: ['step2WebShootReceivedAt', 'step3AiShootReceivedAt'],
@@ -96,7 +100,7 @@ const ARTICLE_STEPS = [
     {
         key: 'step4SampleReturned',
         label: 'Sample Returned',
-        width: 148,
+        width: '10.5%',
         manual: true,
         requiresShootDone: true,
         dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'],
@@ -105,7 +109,7 @@ const ARTICLE_STEPS = [
     {
         key: 'step5ProductionReceived',
         label: 'Production Received',
-        width: 158,
+        width: '11%',
         manual: true,
         requiresShootDone: true,
         dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'],
@@ -114,7 +118,7 @@ const ARTICLE_STEPS = [
     {
         key: 'step6LiveOnShopify',
         label: 'Live on Shopify',
-        width: 148,
+        width: '10.5%',
         manual: true,
         requiresShootDone: true,
         dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt'],
@@ -123,10 +127,10 @@ const ARTICLE_STEPS = [
 ];
 
 const SOCIAL_DELIVERABLE_COLS = [
-    { key: 'reel', label: 'Reel', width: 136, matchers: ['reel', 'reels'] },
-    { key: 'story', label: 'Story', width: 136, matchers: ['story', 'stories'] },
-    { key: 'post', label: 'Post', width: 136, matchers: ['post', 'posts', 'feed'] },
-    { key: 'carousel', label: 'Carousel', width: 136, matchers: ['carousel', 'carousels'] },
+    { key: 'reel', label: 'Reel', width: '8.5%', matchers: ['reel', 'reels'] },
+    { key: 'story', label: 'Story', width: '8.5%', matchers: ['story', 'stories'] },
+    { key: 'post', label: 'Post', width: '8.5%', matchers: ['post', 'posts', 'feed'] },
+    { key: 'carousel', label: 'Carousel', width: '9%', matchers: ['carousel', 'carousels'] },
 ];
 
 function formatDateShort(rawDate) {
@@ -183,6 +187,7 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
             candidates.push(cols[targetCol.key]);
             continue;
         }
+
         for (const [k, cell] of Object.entries(cols)) {
             const lower = String(k).toLowerCase();
             if (targetCol.matchers.some((m) => lower.includes(m))) {
@@ -201,38 +206,59 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
                 c.approvedAt ||
                 c.submittedAt ||
                 c.updatedAt ||
-                (c.status && String(c.status).toLowerCase() !== 'pending'))
+                c.status ||
+                c.qaStatus)
     );
 
     if (active.length === 0) {
         return { ...targetCol, variant: 'dash', statusText: '—', dateText: null };
     }
 
-    const doneCell = active.find((c) => {
-        const st = String(c.status || '').toLowerCase();
+    const sorted = [...active].sort((a, b) => {
+        const ta = new Date(a?.liveAt || a?.approvedAt || a?.updatedAt || a?.submittedAt || 0).getTime();
+        const tb = new Date(b?.liveAt || b?.approvedAt || b?.updatedAt || b?.submittedAt || 0).getTime();
+        return tb - ta;
+    });
+
+    // 1) Kisi bhi WO mein approved / live hai to Done/Live override karega
+    const doneCell = sorted.find((c) => {
+        const st = String(c?.status || c?.qaStatus || '').toLowerCase();
         return st === 'approved' || st === 'live';
     });
 
-    const chosen = doneCell || active[0];
-    const st = String(chosen.status || '').toLowerCase();
-    const isDone = st === 'approved' || st === 'live';
-    const rawDate = chosen.liveAt || chosen.approvedAt || chosen.updatedAt || chosen.submittedAt;
+    if (doneCell) {
+        const st = String(doneCell?.status || doneCell?.qaStatus || '').toLowerCase();
+        const rawDate = doneCell?.liveAt || doneCell?.approvedAt || doneCell?.updatedAt || doneCell?.submittedAt;
+        return {
+            ...targetCol,
+            variant: 'done',
+            statusText: st === 'live' ? 'Live' : 'Done',
+            dateText: formatDateShort(rawDate),
+        };
+    }
+
+    // 2) Warna latest entry agar cancelled hai to Cancelled
+    const latest = sorted[0];
+    const latestStatus = String(latest?.status || latest?.qaStatus || '').toLowerCase();
+    const rawDate = latest?.liveAt || latest?.approvedAt || latest?.updatedAt || latest?.submittedAt;
+
+    if (latestStatus === 'cancelled') {
+        return {
+            ...targetCol,
+            variant: 'cancelled',
+            statusText: 'Cancelled',
+            dateText: formatDateShort(rawDate),
+        };
+    }
 
     return {
         ...targetCol,
-        variant: isDone ? 'done' : 'pending',
-        statusText: isDone
-            ? st === 'live'
-                ? 'Live'
-                : 'Done'
-            : st === 'rejected'
-                ? 'Rejected'
-                : st === 'needs_qa'
-                    ? 'Needs QA'
-                    : 'Pending',
+        variant: 'pending',
+        statusText: 'In Progress',
         dateText: formatDateShort(rawDate),
     };
 }
+
 
 function hasNextManualStep(article) {
     return MANUAL_STEP_KEYS.some((key) => !article?.[key]);
@@ -243,12 +269,13 @@ function NeedsAction({ article }) {
     return (
         <Typography
             sx={{
-                fontSize: 9.5,
+                fontSize: 9,
                 fontWeight: 600,
-                letterSpacing: '0.06em',
+                letterSpacing: '0.05em',
                 textTransform: 'uppercase',
                 color: tokens.inkSoft,
-                mb: 0.25,
+                mb: 0.2,
+                lineHeight: 1.1,
             }}
         >
             Needs action
@@ -261,18 +288,47 @@ function StatusCell({ variant, statusText, dateText }) {
         return (
             <Box
                 sx={{
-                    minHeight: 46,
+                    minHeight: 42,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    borderRadius: '8px',
+                    borderRadius: '7px',
                     bgcolor: tokens.bg,
                     border: `1px dashed ${tokens.line}`,
                 }}
             >
-                <Typography sx={{ fontSize: 13, fontWeight: 600, color: tokens.inkSoft }}>
+                <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.inkSoft }}>
                     —
                 </Typography>
+            </Box>
+        );
+    }
+
+    if (variant === 'cancelled') {
+        return (
+            <Box
+                sx={{
+                    minHeight: 42,
+                    py: 0.45,
+                    px: 0.4,
+                    borderRadius: '7px',
+                    bgcolor: CANCELLED_BG,
+                    border: `1px solid ${CANCELLED_BORDER}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 0.15,
+                }}
+            >
+                <Typography noWrap sx={{ fontSize: 10.5, fontWeight: 600, color: CANCELLED_TEXT, lineHeight: 1.15 }}>
+                    {statusText}
+                </Typography>
+                {dateText && (
+                    <Typography noWrap sx={{ fontSize: 9.5, color: CANCELLED_TEXT, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
+                        {dateText}
+                    </Typography>
+                )}
             </Box>
         );
     }
@@ -285,31 +341,31 @@ function StatusCell({ variant, statusText, dateText }) {
     return (
         <Box
             sx={{
-                minHeight: 46,
-                py: 0.55,
-                px: 0.75,
-                borderRadius: '8px',
+                minHeight: 42,
+                py: 0.45,
+                px: 0.4,
+                borderRadius: '7px',
                 bgcolor: bg,
                 border: `1px solid ${border}`,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: 0.25,
+                gap: 0.15,
             }}
         >
-            <Stack direction="row" spacing={0.5} alignItems="center">
+            <Stack direction="row" spacing={0.35} alignItems="center" justifyContent="center" sx={{ maxWidth: '100%' }}>
                 {isDone ? (
-                    <CheckIcon sx={{ fontSize: 13, color }} />
+                    <CheckIcon sx={{ fontSize: 12, color, flexShrink: 0 }} />
                 ) : (
-                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: ORANGE_BORDER }} />
+                    <Box sx={{ width: 5, height: 5, borderRadius: '50%', bgcolor: ORANGE_BORDER, flexShrink: 0 }} />
                 )}
-                <Typography noWrap sx={{ fontSize: 11, fontWeight: 600, color }}>
+                <Typography noWrap sx={{ fontSize: 10.5, fontWeight: 600, color, lineHeight: 1.15 }}>
                     {statusText}
                 </Typography>
             </Stack>
             {dateText && (
-                <Typography noWrap sx={{ fontSize: 10, color, fontVariantNumeric: 'tabular-nums' }}>
+                <Typography noWrap sx={{ fontSize: 9.5, color, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
                     {dateText}
                 </Typography>
             )}
@@ -318,22 +374,25 @@ function StatusCell({ variant, statusText, dateText }) {
 }
 
 const gridHeaderCellSx = {
-    px: 1,
-    py: 1.4,
-    fontSize: 11.5,
+    px: 0.5,
+    py: 1.1,
+    fontSize: 11,
     fontWeight: 600,
+    lineHeight: 1.2,
     color: tokens.ink,
     borderBottom: `1px solid ${tokens.lineStrong || tokens.line}`,
     borderRight: `1px solid ${tokens.line}`,
-    whiteSpace: 'nowrap',
+    whiteSpace: 'normal',
+    wordBreak: 'break-word',
 };
 
 const gridBodyCellSx = {
-    px: 0.75,
-    py: 1.15,
+    px: 0.45,
+    py: 0.9,
     borderBottom: `1px solid ${tokens.line}`,
     borderRight: `1px solid ${tokens.line}`,
     verticalAlign: 'middle',
+    overflow: 'hidden',
 };
 
 export default function ArticlesPage() {
@@ -391,7 +450,7 @@ export default function ArticlesPage() {
     const totalCols = 1 + ARTICLE_STEPS.length + SOCIAL_DELIVERABLE_COLS.length + 1;
 
     return (
-        <Box sx={{ width: '100%' }}>
+        <Box sx={{ width: '100%', minWidth: 0 }}>
             <PageHeaderBanner
                 title="Articles Media Tracker"
                 subtitle="Lifecycle steps (with work-order shoot sync) and social deliverables in one grid."
@@ -413,7 +472,7 @@ export default function ArticlesPage() {
                                 ),
                             }}
                             sx={{
-                                minWidth: { xs: 200, sm: 250 },
+                                minWidth: { xs: 180, sm: 230 },
                                 '& .MuiOutlinedInput-root': {
                                     bgcolor: tokens.paper,
                                     borderRadius: '8px',
@@ -471,10 +530,10 @@ export default function ArticlesPage() {
             )}
 
             <Paper elevation={0} sx={{ border: `1px solid ${tokens.line}`, borderRadius: '10px', overflow: 'hidden' }}>
-                <TableContainer sx={{ overflowX: 'auto' }}>
+                <TableContainer sx={{ width: '100%', overflowX: 'hidden' }}>
                     <Table
                         sx={{
-                            minWidth: 1620,
+                            width: '100%',
                             tableLayout: 'fixed',
                             borderCollapse: 'separate',
                             borderSpacing: 0,
@@ -482,7 +541,7 @@ export default function ArticlesPage() {
                     >
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ ...gridHeaderCellSx, width: 220, px: 2 }}>Article Name</TableCell>
+                                <TableCell sx={{ ...gridHeaderCellSx, width: '11.5%', px: 1 }}>Article Name</TableCell>
                                 {ARTICLE_STEPS.map((st) => (
                                     <TableCell key={st.key} align="center" sx={{ ...gridHeaderCellSx, width: st.width }}>
                                         {st.label}
@@ -493,7 +552,7 @@ export default function ArticlesPage() {
                                         {col.label}
                                     </TableCell>
                                 ))}
-                                <TableCell align="center" sx={{ ...gridHeaderCellSx, width: 80, borderRight: 'none' }}>
+                                <TableCell align="center" sx={{ ...gridHeaderCellSx, width: '4.5%', borderRight: 'none' }}>
                                     View
                                 </TableCell>
                             </TableRow>
@@ -517,15 +576,17 @@ export default function ArticlesPage() {
                                     const socialCells = SOCIAL_DELIVERABLE_COLS.map((col) =>
                                         findSocialCell(row.socialTrackerRows, col)
                                     );
-
+                                    if (row.skuCode === 'HJHJ') {
+                                        console.log('HJHJ socialTrackerRows:', JSON.stringify(row.socialTrackerRows, null, 2));
+                                    }
                                     return (
                                         <TableRow key={row.id} hover sx={{ '&:hover': { bgcolor: tokens.bg } }}>
-                                            <TableCell sx={{ ...gridBodyCellSx, px: 2 }}>
+                                            <TableCell sx={{ ...gridBodyCellSx, px: 1 }}>
                                                 <NeedsAction article={row} />
-                                                <Typography noWrap sx={{ fontSize: 13, fontWeight: 600 }}>
+                                                <Typography noWrap sx={{ fontSize: 12, fontWeight: 600 }}>
                                                     {row.skuCode}
                                                 </Typography>
-                                                <Typography noWrap sx={{ fontSize: 12, color: tokens.inkSoft }}>
+                                                <Typography noWrap sx={{ fontSize: 11, color: tokens.inkSoft }}>
                                                     {row.name || 'No article category'}
                                                 </Typography>
                                             </TableCell>
@@ -613,4 +674,3 @@ export default function ArticlesPage() {
         </Box>
     );
 }
-

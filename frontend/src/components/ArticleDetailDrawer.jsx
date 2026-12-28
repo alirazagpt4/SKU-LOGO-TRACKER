@@ -301,9 +301,9 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
             if (rawStatus === 'live') statusLabel = 'Live';
             else if (rawStatus === 'approved') statusLabel = 'Approved';
             else if (rawStatus === 'rejected') statusLabel = 'Rejected';
-            else if (rawStatus === 'needs_qa') statusLabel = 'Needs QA';
+            else if (rawStatus === 'needs_qa' || rawStatus === 'pending') statusLabel = 'In Progress';
             else if (rawStatus) statusLabel = chosen.status;
-            else statusLabel = 'Pending';
+            else statusLabel = 'In Progress';
         }
 
         return {
@@ -331,7 +331,7 @@ const sectionTitleSx = {
 const gridSx = {
     display: 'grid',
     gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
-    gap: 1,
+    gap: 1.25,
 };
 
 export default function ArticleDetailDrawer({
@@ -417,12 +417,13 @@ export default function ArticleDetailDrawer({
     const isError = detailQuery.isError || workOrdersQuery.isError;
     const error = detailQuery.error || workOrdersQuery.error;
 
-    const handleToggleStep = (step) => {
+    const handleMarkDone = (step) => {
         if (!articleId || !step.manual || updatingStepKey) return;
         const keys = step.keys || [step.key];
-        const nextValue = !keys.some((k) => Boolean(currentArticle?.[k]));
+        if (keys.some((k) => Boolean(currentArticle?.[k]))) return;
+
         const payload = keys.reduce((acc, k) => {
-            acc[k] = nextValue;
+            acc[k] = true;
             return acc;
         }, {});
 
@@ -512,7 +513,7 @@ export default function ArticleDetailDrawer({
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 justifyContent: 'space-between',
-                                                gap: 1,
+                                                gap: 1.25,
                                             }}
                                         >
                                             <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
@@ -550,40 +551,43 @@ export default function ArticleDetailDrawer({
                                             </Stack>
 
                                             {st.manual ? (
-                                                <Button
-                                                    size="small"
-                                                    variant={done ? 'outlined' : 'contained'}
-                                                    disabled={Boolean(updatingStepKey)}
-                                                    onClick={() => handleToggleStep(st)}
-                                                    sx={{
-                                                        flexShrink: 0,
-                                                        textTransform: 'none',
-                                                        fontSize: 11,
-                                                        borderRadius: '7px',
-                                                        bgcolor: done ? 'transparent' : tokens.accent,
-                                                        color: done ? tokens.ink : '#FAFAFA',
-                                                        borderColor: tokens.line,
-                                                        boxShadow: 'none',
-                                                        '&:hover': {
-                                                            bgcolor: done ? tokens.surfaceMuted : tokens.accentHover,
+                                                done ? (
+                                                    <Chip
+                                                        size="small"
+                                                        label="Done"
+                                                        color="success"
+                                                        variant="outlined"
+                                                        sx={{ fontSize: 11, height: 24, flexShrink: 0 }}
+                                                    />
+                                                ) : (
+                                                    <Button
+                                                        size="small"
+                                                        variant="contained"
+                                                        disabled={Boolean(updatingStepKey)}
+                                                        onClick={() => handleMarkDone(st)}
+                                                        sx={{
+                                                            flexShrink: 0,
+                                                            textTransform: 'none',
+                                                            fontSize: 11,
+                                                            borderRadius: '7px',
+                                                            bgcolor: tokens.accent,
+                                                            color: '#FAFAFA',
                                                             boxShadow: 'none',
-                                                        },
-                                                    }}
-                                                >
-                                                    {isBusy ? (
-                                                        <CircularProgress size={13} color="inherit" />
-                                                    ) : done ? (
-                                                        'Undo'
-                                                    ) : (
-                                                        'Mark Done'
-                                                    )}
-                                                </Button>
+                                                            '&:hover': {
+                                                                bgcolor: tokens.accentHover,
+                                                                boxShadow: 'none',
+                                                            },
+                                                        }}
+                                                    >
+                                                        {isBusy ? <CircularProgress size={13} color="inherit" /> : 'Mark Done'}
+                                                    </Button>
+                                                )
                                             ) : (
                                                 <Chip
                                                     size="small"
                                                     label={done ? 'Synced' : 'Work Order'}
                                                     variant="outlined"
-                                                    sx={{ fontSize: 10.5, height: 24 }}
+                                                    sx={{ fontSize: 10.5, height: 24, flexShrink: 0 }}
                                                 />
                                             )}
                                         </Box>
@@ -610,7 +614,7 @@ export default function ArticleDetailDrawer({
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'space-between',
-                                            gap: 1,
+                                            gap: 1.25,
                                         }}
                                     >
                                         <Box sx={{ minWidth: 0 }}>
@@ -694,16 +698,24 @@ export default function ArticleDetailDrawer({
                                             key={wo.id}
                                             elevation={0}
                                             sx={{
-                                                p: 1.35,
+                                                p: 1.5,
                                                 borderRadius: '8px',
                                                 bgcolor: tokens.bg,
                                                 border: `1px solid ${tokens.line}`,
                                                 display: 'flex',
                                                 flexDirection: 'column',
-                                                gap: 0.4,
+                                                gap: 0.65,
                                             }}
                                         >
-                                            <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+                                            <Box
+                                                sx={{
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    columnGap: 3,
+                                                    width: '100%',
+                                                }}
+                                            >
                                                 <Typography
                                                     noWrap
                                                     sx={{
@@ -715,45 +727,52 @@ export default function ArticleDetailDrawer({
                                                 >
                                                     {wo.code}
                                                 </Typography>
-                                                <Typography
-                                                    noWrap
+                                                <Chip
+                                                    size="small"
+                                                    label={wo.statusLabel}
+                                                    color={wo.isCompleted ? 'success' : 'default'}
+                                                    variant="outlined"
                                                     sx={{
+                                                        height: 22,
                                                         fontSize: 10.5,
-                                                        fontWeight: 600,
-                                                        color: wo.isCompleted ? tokens.accent : tokens.inkSoft,
+                                                        flexShrink: 0,
+                                                        ml: 'auto',
+                                                        '& .MuiChip-label': { px: 1 },
                                                     }}
-                                                >
-                                                    {wo.statusLabel}
-                                                </Typography>
-                                            </Stack>
+                                                />
+                                            </Box>
                                             <Typography noWrap sx={{ fontSize: 12, fontWeight: 600, color: tokens.ink }}>
                                                 {wo.typeLabel}
                                             </Typography>
                                             <Typography noWrap sx={{ fontSize: 11, color: tokens.inkSoft }}>
                                                 {wo.agencyName}
                                             </Typography>
-                                            <Typography
-                                                noWrap
-                                                sx={{
-                                                    fontSize: 11,
-                                                    color: tokens.inkSoft,
-                                                    fontVariantNumeric: 'tabular-nums',
-                                                }}
-                                            >
-                                                Assigned: {formatDateTime(wo.assignedAt)}
-                                            </Typography>
-                                            <Typography
-                                                noWrap
-                                                sx={{
-                                                    fontSize: 11,
-                                                    color: wo.isCompleted ? tokens.ink : tokens.inkSoft,
-                                                    fontWeight: wo.isCompleted ? 600 : 400,
-                                                    fontVariantNumeric: 'tabular-nums',
-                                                }}
-                                            >
-                                                Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : '—'}
-                                            </Typography>
+                                            <Box sx={{ pt: 0.55, mt: 0.15, borderTop: `1px dashed ${tokens.line}` }}>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 11,
+                                                        color: tokens.inkSoft,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                    }}
+                                                >
+                                                    Assigned: {formatDateTime(wo.assignedAt)}
+                                                </Typography>
+                                                <Typography
+                                                    noWrap
+                                                    sx={{
+                                                        fontSize: 11,
+                                                        color: wo.isCompleted ? tokens.ink : tokens.inkSoft,
+                                                        fontWeight: wo.isCompleted ? 600 : 400,
+                                                        fontVariantNumeric: 'tabular-nums',
+                                                        mt: 0.35,
+                                                    }}
+                                                >
+                                                    Completed: {wo.completedAt ? formatDateTime(wo.completedAt) : '—'}
+                                                </Typography>
+                                            </Box>
                                         </Paper>
+
                                     ))}
                                 </Box>
                             )}

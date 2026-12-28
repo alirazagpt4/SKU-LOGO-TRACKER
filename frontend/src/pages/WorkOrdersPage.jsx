@@ -10,6 +10,7 @@ import {
     Checkbox,
     Chip,
     Dialog,
+    DialogActions,
     DialogContent,
     DialogTitle,
     FormControl,
@@ -198,23 +199,28 @@ function getRowItems(row) {
 }
 
 function getDerivedWorkOrderStatus(wo) {
-    if (wo?.status && WO_STATUS_META[wo.status]) {
-        return wo.status;
+    const items = getRowItems(wo);
+    const activeItems = items.filter((it) => it.qaStatus !== 'cancelled');
+
+    if (items.length > 0 && activeItems.length === 0) {
+        return 'cancelled';
     }
 
-    const items = getRowItems(wo);
-    if (!items.length) return 'pending';
+    if (!items.length) {
+        return wo?.status && WO_STATUS_META[wo.status] ? wo.status : 'pending';
+    }
 
-    const activeItems = items.filter((it) => it.qaStatus !== 'cancelled');
-    if (!activeItems.length) return 'cancelled';
-
-    if (activeItems.some((it) => it.qaStatus === 'rejected')) return 'delayed';
+    if (activeItems.some((it) => it.qaStatus === 'rejected')) {
+        return 'delayed';
+    }
 
     const allDone = activeItems.every(
         (it) => it.qaStatus === 'approved' || Boolean(it.liveAt || it.postLink),
     );
+
     return allDone ? 'done' : 'pending';
 }
+
 
 function getItemLineTotal(item, isSocial) {
     const unitPrice = Number.isFinite(Number(item?.price)) ? Number(item.price) : 0;
@@ -229,9 +235,7 @@ function getWorkOrderTotalAmount(wo) {
     }
 
     const isSocial = wo?.category !== 'web_shoot';
-    return getRowItems(wo)
-        .filter((it) => it.qaStatus !== 'cancelled')
-        .reduce((sum, it) => sum + getItemLineTotal(it, isSocial), 0);
+    return getRowItems(wo).reduce((sum, it) => sum + getItemLineTotal(it, isSocial), 0);
 }
 
 function getWorkOrderRejectedAmount(wo) {
@@ -357,7 +361,9 @@ function WorkOrderCreateFullPage({
 }) {
     const isSocial = form.category === 'social_media';
     const [articleFilter, setArticleFilter] = useState('');
+    const [pickerSearch, setPickerSearch] = useState('');
     const [addedArticleIds, setAddedArticleIds] = useState([]);
+    const [draftArticleIds, setDraftArticleIds] = useState([]);
     const [pickerOpen, setPickerOpen] = useState(false);
 
     const selectedAgency = agenciesById.get(activeCreateAgencyId);
@@ -374,12 +380,12 @@ function WorkOrderCreateFullPage({
     }, [eligibleArticles, addedArticleIds, articleFilter]);
 
     const pickerArticles = useMemo(() => {
-        const q = articleFilter.trim().toLowerCase();
+        const q = pickerSearch.trim().toLowerCase();
         return eligibleArticles.filter((art) => {
             if (!q) return true;
             return `${art.skuCode || ''} ${art.name || ''}`.toLowerCase().includes(q);
         });
-    }, [eligibleArticles, articleFilter]);
+    }, [eligibleArticles, pickerSearch]);
 
     const flatRows = useMemo(() => {
         const rows = [];
@@ -434,22 +440,47 @@ function WorkOrderCreateFullPage({
         return { totalQty, total };
     }, [checkedArticleIds, itemSelections, articleOrderHistory, form.category, createRateMaps, isSocial]);
 
-    const handlePickArticle = (articleId) => {
-        const idStr = String(articleId);
-        const alreadyAdded = addedArticleIds.includes(idStr);
+    const openArticlePicker = () => {
+        setPickerSearch('');
+        setDraftArticleIds(addedArticleIds.map(String));
+        setPickerOpen(true);
+    };
 
-        if (alreadyAdded) {
-            setAddedArticleIds((prev) => prev.filter((x) => x !== idStr));
-            clearArticleSelection(articleId);
-            return;
+    const toggleDraftArticle = (articleId) => {
+        const idStr = String(articleId);
+        setDraftArticleIds((prev) =>
+            prev.includes(idStr) ? prev.filter((x) => x !== idStr) : [...prev, idStr],
+        );
+    };
+
+    const handleConfirmPicker = () => {
+        const prevSet = new Set(addedArticleIds.map(String));
+        const nextIds = Array.from(new Set(draftArticleIds.map(String)));
+        const nextSet = new Set(nextIds);
+
+        for (const oldId of prevSet) {
+            if (!nextSet.has(oldId)) {
+                clearArticleSelection(oldId);
+            }
         }
 
-        setAddedArticleIds((prev) => [...prev, idStr]);
+        setAddedArticleIds(nextIds);
 
         if (!isSocial) {
-            selectArticleForCategory(articleId, SHOOT_TYPE_KEY);
-            setPickerOpen(false);
+            for (const artId of nextIds) {
+                if (!prevSet.has(artId)) {
+                    selectArticleForCategory(artId, SHOOT_TYPE_KEY);
+                }
+            }
         }
+
+        setPickerOpen(false);
+    };
+
+    const handleRemoveAddedArticle = (articleId) => {
+        const idStr = String(articleId);
+        setAddedArticleIds((prev) => prev.filter((x) => x !== idStr));
+        clearArticleSelection(articleId);
     };
 
     return (
@@ -515,6 +546,7 @@ function WorkOrderCreateFullPage({
                                                 onChange={(e) => {
                                                     setCreateFormError('');
                                                     setAddedArticleIds([]);
+                                                    setDraftArticleIds([]);
                                                     setForm((f) => ({ ...f, agencyId: e.target.value }));
                                                 }}
                                                 MenuProps={{ PaperProps: { sx: { maxHeight: 280 } } }}
@@ -639,9 +671,10 @@ function WorkOrderCreateFullPage({
                                         <TableCell sx={{ width: 165, fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
                                         <TableCell sx={{ width: 115, fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
                                         {isSocial && (
-                                            <TableCell sx={{ width: 95, fontWeight: 600, fontSize: 12.5 }}>Activities</TableCell>
+                                            <TableCell sx={{ width: 95, fontWeight: 600, fontSize: 12.5 }}>Activity</TableCell>
                                         )}
                                         <TableCell align="right" sx={{ width: 145, fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
+                                        <TableCell align="center" sx={{ width: 52, fontWeight: 600, fontSize: 12.5 }} />
                                     </TableRow>
                                 </TableHead>
 
@@ -711,6 +744,17 @@ function WorkOrderCreateFullPage({
                                                             ? `${formatMoney(lineTotal)} (${qty}×)`
                                                             : formatMoney(unitPrice)}
                                                 </TableCell>
+                                                <TableCell align="center">
+                                                    <Tooltip title="Remove article">
+                                                        <IconButton
+                                                            size="small"
+                                                            onClick={() => handleRemoveAddedArticle(art.id)}
+                                                            sx={{ p: 0.25, color: tokens.inkSoft }}
+                                                        >
+                                                            <CloseIcon sx={{ fontSize: 15 }} />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                </TableCell>
                                             </TableRow>
                                         );
                                     })}
@@ -725,7 +769,7 @@ function WorkOrderCreateFullPage({
                                 type="button"
                                 size="small"
                                 startIcon={<AddIcon fontSize="small" />}
-                                onClick={() => setPickerOpen(true)}
+                                onClick={openArticlePicker}
                                 sx={{ textTransform: 'none', fontSize: 13, fontWeight: 500, color: tokens.accent }}
                             >
                                 Add article
@@ -788,16 +832,31 @@ function WorkOrderCreateFullPage({
                     </IconButton>
                 </DialogTitle>
                 <DialogContent dividers>
+                    <TextField
+                        size="small"
+                        fullWidth
+                        value={pickerSearch}
+                        onChange={(e) => setPickerSearch(e.target.value)}
+                        placeholder="Search SKU or article..."
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
+                                </InputAdornment>
+                            ),
+                        }}
+                        sx={{ mb: 1.25, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '7px', fontSize: 12.5 } }}
+                    />
                     {pickerArticles.length === 0 ? (
                         <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>No eligible articles available.</Typography>
                     ) : (
                         <Stack spacing={0.5}>
                             {pickerArticles.map((art) => {
-                                const isAdded = addedArticleIds.includes(String(art.id));
+                                const isChecked = draftArticleIds.includes(String(art.id));
                                 return (
                                     <Box
                                         key={art.id}
-                                        onClick={() => handlePickArticle(art.id)}
+                                        onClick={() => toggleDraftArticle(art.id)}
                                         sx={{
                                             display: 'flex',
                                             alignItems: 'center',
@@ -806,10 +865,11 @@ function WorkOrderCreateFullPage({
                                             py: 0.5,
                                             borderRadius: '6px',
                                             cursor: 'pointer',
+                                            bgcolor: isChecked ? tokens.bg : 'transparent',
                                             '&:hover': { bgcolor: tokens.bg },
                                         }}
                                     >
-                                        <Checkbox size="small" checked={isAdded} />
+                                        <Checkbox size="small" checked={isChecked} />
                                         <Typography sx={{ fontSize: 13, fontWeight: 500, color: tokens.ink }}>
                                             {art.skuCode}
                                             {art.name ? ` — ${art.name}` : ''}
@@ -820,6 +880,28 @@ function WorkOrderCreateFullPage({
                         </Stack>
                     )}
                 </DialogContent>
+                <DialogActions sx={{ px: 2.5, py: 1.25 }}>
+                    <Button
+                        size="small"
+                        onClick={() => setPickerOpen(false)}
+                        sx={{ textTransform: 'none', color: tokens.inkSoft }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        size="small"
+                        variant="contained"
+                        onClick={handleConfirmPicker}
+                        sx={{
+                            textTransform: 'none',
+                            bgcolor: tokens.accent,
+                            color: '#FAFAFA',
+                            boxShadow: 'none',
+                        }}
+                    >
+                        OK ({draftArticleIds.length})
+                    </Button>
+                </DialogActions>
             </Dialog>
         </Box>
     );
@@ -845,7 +927,6 @@ function WorkOrderDetailFullPage({
     const [lineQuery, setLineQuery] = useState('');
 
     const categoryLabel = CATEGORY_META[wo?.category]?.label || wo?.category || 'Work Order';
-    const allItems = getRowItems(wo);
     const totalAmount = getWorkOrderTotalAmount(wo);
     const rejectedAmount = getWorkOrderRejectedAmount(wo);
     const approvedAmount = getWorkOrderApprovedAmount(wo);
@@ -1140,11 +1221,6 @@ function WorkOrderDetailFullPage({
                     }}
                 >
                     <Stack spacing={0.5} sx={{ ml: 'auto', alignItems: 'flex-end' }}>
-                        {isViewingSocial && (
-                            <Typography sx={{ fontSize: 13, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
-                                Total Activities: {totalQty}
-                            </Typography>
-                        )}
                         <Typography sx={{ fontSize: 13, color: tokens.coralText, fontVariantNumeric: 'tabular-nums' }}>
                             Rejected Amount: {formatMoney(rejectedAmount)}
                         </Typography>
@@ -1900,7 +1976,7 @@ export default function WorkOrdersPage() {
                                 <TableCell align="left" sx={{ width: '11.5%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>WO #</TableCell>
                                 <TableCell align="center" sx={{ width: '11%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Type</TableCell>
                                 <TableCell align="left" sx={{ width: '13%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Agency</TableCell>
-                                <TableCell align="center" sx={{ width: '7.5%', px: 0.5, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Articles</TableCell>
+                                <TableCell align="center" sx={{ width: '7.5%', px: 0.5, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Articles Count</TableCell>
                                 <TableCell align="center" sx={{ width: '8%', px: 0.5, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Activities</TableCell>
                                 <TableCell align="right" sx={{ width: '11.5%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>WO Total Amount</TableCell>
                                 <TableCell align="right" sx={{ width: '12%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Approval Amount</TableCell>

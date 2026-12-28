@@ -31,13 +31,23 @@ export function combineArticlesWithSocial(articles = [], trackerRows = []) {
     const { byId, bySku } = indexSocialTrackerRows(trackerRows);
 
     return articles.map((article) => {
-        const idMatch = article?.id != null ? byId.get(String(article.id)) : null;
-        const skuMatch = bySku.get(normalizeKey(article?.skuCode));
-        const socialTrackerRows = idMatch || skuMatch || [];
+        const idRows = article?.id != null ? byId.get(String(article.id)) || [] : [];
+        const skuRows = idRows.length === 0 ? bySku.get(normalizeKey(article?.skuCode)) || [] : [];
+
+        const seen = new Set();
+        const merged = [];
+        for (const row of [...idRows, ...skuRows]) {
+            const dedupeKey = row?.id ?? row;
+            if (seen.has(dedupeKey)) continue;
+            seen.add(dedupeKey);
+            merged.push(row);
+        }
 
         return {
             ...article,
-            socialTrackerRows,
+            socialTrackerRows: merged,
         };
     });
 }
+
+
