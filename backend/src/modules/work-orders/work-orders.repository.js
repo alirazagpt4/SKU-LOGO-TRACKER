@@ -471,14 +471,24 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
             return sum + (Number.isFinite(q) && q > 0 ? q : 1);
         }, 0);
 
+    let itemsSum = 0;
     let rejectedAmount = 0;
     for (const it of items) {
+        const lineTotal = getLineTotal(it);
+        itemsSum += lineTotal;
         if (it.qaStatus === 'rejected' || it.qaStatus === 'cancelled') {
-            rejectedAmount += getLineTotal(it);
+            rejectedAmount += lineTotal;
         }
     }
 
-    const grossTotal = Number(wo.totalAmount) || 0;
+    const currentTotal =
+        wo.totalAmount === null || wo.totalAmount === undefined
+            ? null
+            : Number(wo.totalAmount);
+    const shouldSeedTotal =
+        (currentTotal === null || !Number.isFinite(currentTotal) || currentTotal === 0) &&
+        items.length > 0;
+    const grossTotal = shouldSeedTotal ? itemsSum : (currentTotal || 0);
     const approvedAmount = Math.max(0, grossTotal - rejectedAmount);
 
     let status = 'pending';
@@ -498,6 +508,7 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
     return tx.workOrder.update({
         where: { id: workOrderId },
         data: {
+            ...(shouldSeedTotal ? { totalAmount: grossTotal } : {}),
             totalQuantity,
             rejectedAmount,
             approvedAmount,
@@ -506,6 +517,7 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
         include: workOrderInclude,
     });
 }
+
 
 
 
