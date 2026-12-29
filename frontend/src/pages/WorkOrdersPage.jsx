@@ -239,27 +239,44 @@ function getWorkOrderTotalAmount(wo) {
 }
 
 function getWorkOrderRejectedAmount(wo) {
+    const items = getRowItems(wo);
+    if (items.length > 0) {
+        const isSocial = wo?.category !== 'web_shoot';
+        return items
+            .filter((it) => it.qaStatus === 'rejected' || it.qaStatus === 'cancelled')
+            .reduce((sum, it) => sum + getItemLineTotal(it, isSocial), 0);
+    }
+
     if (wo?.rejectedAmount !== null && wo?.rejectedAmount !== undefined) {
         const parsed = Number(wo.rejectedAmount);
         if (Number.isFinite(parsed)) return parsed;
     }
 
-    const isSocial = wo?.category !== 'web_shoot';
-    return getRowItems(wo)
-        .filter((it) => it.qaStatus === 'rejected' || it.qaStatus === 'cancelled')
-        .reduce((sum, it) => sum + getItemLineTotal(it, isSocial), 0);
+    return 0;
 }
 
 function getWorkOrderApprovedAmount(wo) {
+    const items = getRowItems(wo);
+    if (items.length > 0) {
+        const isSocial = wo?.category !== 'web_shoot';
+        return items
+            .filter(
+                (it) =>
+                    it.qaStatus === 'approved' ||
+                    it.qaStatus === 'live' ||
+                    Boolean(it.liveAt || it.postLink),
+            )
+            .reduce((sum, it) => sum + getItemLineTotal(it, isSocial), 0);
+    }
+
     if (wo?.approvedAmount !== null && wo?.approvedAmount !== undefined) {
         const parsed = Number(wo.approvedAmount);
         if (Number.isFinite(parsed)) return parsed;
     }
 
-    const total = getWorkOrderTotalAmount(wo);
-    const rejected = getWorkOrderRejectedAmount(wo);
-    return Math.max(0, total - rejected);
+    return 0;
 }
+
 
 function getWorkOrderTotalQty(wo) {
     if (wo?.totalQuantity !== null && wo?.totalQuantity !== undefined) {

@@ -197,18 +197,31 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
         }
     }
 
-    const active = candidates.filter(
-        (c) =>
-            c &&
-            (c.itemId ||
-                c.postLink ||
-                c.liveAt ||
-                c.approvedAt ||
-                c.submittedAt ||
-                c.updatedAt ||
-                c.status ||
-                c.qaStatus)
-    );
+    const isAssignedCell = (c) => {
+        if (!c || typeof c !== 'object') return false;
+        const hasIdentityOrEvent = Boolean(
+            c.itemId ||
+            c.socialItemId ||
+            c.workOrderId ||
+            c.postLink ||
+            c.liveAt ||
+            c.approvedAt ||
+            c.submittedAt
+        );
+        const st = String(c.status || c.qaStatus || '').toLowerCase().trim();
+        const hasExplicitState =
+            st === 'approved' ||
+            st === 'live' ||
+            st === 'cancelled' ||
+            st === 'rejected' ||
+            st === 'needs_qa' ||
+            st === 'in_progress' ||
+            (st === 'pending' && hasIdentityOrEvent);
+
+        return hasIdentityOrEvent || hasExplicitState;
+    };
+
+    const active = candidates.filter(isAssignedCell);
 
     if (active.length === 0) {
         return { ...targetCol, variant: 'dash', statusText: '—', dateText: null };
@@ -222,13 +235,17 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
 
     // 1) Kisi bhi WO mein approved / live hai to Done/Live override karega
     const doneCell = sorted.find((c) => {
-        const st = String(c?.status || c?.qaStatus || '').toLowerCase();
+        const st = String(c?.status || c?.qaStatus || '').toLowerCase().trim();
         return st === 'approved' || st === 'live';
     });
 
     if (doneCell) {
-        const st = String(doneCell?.status || doneCell?.qaStatus || '').toLowerCase();
-        const rawDate = doneCell?.liveAt || doneCell?.approvedAt || doneCell?.updatedAt || doneCell?.submittedAt;
+        const st = String(doneCell?.status || doneCell?.qaStatus || '').toLowerCase().trim();
+        const rawDate =
+            doneCell?.liveAt ||
+            doneCell?.approvedAt ||
+            doneCell?.updatedAt ||
+            doneCell?.submittedAt;
         return {
             ...targetCol,
             variant: 'done',
@@ -239,14 +256,27 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
 
     // 2) Warna latest entry agar cancelled hai to Cancelled
     const latest = sorted[0];
-    const latestStatus = String(latest?.status || latest?.qaStatus || '').toLowerCase();
-    const rawDate = latest?.liveAt || latest?.approvedAt || latest?.updatedAt || latest?.submittedAt;
+    const latestStatus = String(latest?.status || latest?.qaStatus || '').toLowerCase().trim();
+    const rawDate =
+        latest?.liveAt ||
+        latest?.approvedAt ||
+        latest?.updatedAt ||
+        latest?.submittedAt;
 
     if (latestStatus === 'cancelled') {
         return {
             ...targetCol,
             variant: 'cancelled',
             statusText: 'Cancelled',
+            dateText: formatDateShort(rawDate),
+        };
+    }
+
+    if (latestStatus === 'rejected') {
+        return {
+            ...targetCol,
+            variant: 'cancelled',
+            statusText: 'Rejected',
             dateText: formatDateShort(rawDate),
         };
     }
@@ -258,6 +288,7 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
         dateText: formatDateShort(rawDate),
     };
 }
+
 
 
 function hasNextManualStep(article) {

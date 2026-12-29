@@ -130,11 +130,6 @@ function getTypeFlag(item, fallbackCategory) {
     return 'other';
 }
 
-function buildStatusLabel(allApproved) {
-    if (allApproved) return 'Completed';
-    return 'In Progress';
-}
-
 function normalizeWorkOrderItems(article, fallbackList) {
     const byOrderKey = new Map();
 
@@ -163,6 +158,7 @@ function normalizeWorkOrderItems(article, fallbackList) {
             const qaStatus = String(item?.qaStatus || wo?.status || '').toLowerCase();
             const isApproved = qaStatus === 'approved' || qaStatus === 'live' || qaStatus === 'done';
             const isRejected = qaStatus === 'rejected';
+            const isCancelled = qaStatus === 'cancelled';
             const completedAt =
                 item?.qaApprovedAt ||
                 wo?.completedAt ||
@@ -184,14 +180,20 @@ function normalizeWorkOrderItems(article, fallbackList) {
                     assignedAt,
                     completedAt,
                     hasRejected: isRejected,
+                    hasApproved: isApproved,
                     allApproved: isApproved,
+                    allCancelled: isCancelled,
+                    allResolved: isApproved || isCancelled,
                     itemCount: 1,
                 });
             } else {
                 existing.itemCount += 1;
                 if (flag !== 'other') existing.flags.add(flag);
                 existing.hasRejected = existing.hasRejected || isRejected;
+                existing.hasApproved = existing.hasApproved || isApproved;
                 existing.allApproved = existing.allApproved && isApproved;
+                existing.allCancelled = existing.allCancelled && isCancelled;
+                existing.allResolved = existing.allResolved && (isApproved || isCancelled);
                 existing.completedAt = maxDateIso(existing.completedAt, completedAt);
                 if (!existing.assignedAt && assignedAt) existing.assignedAt = assignedAt;
                 if (existing.agencyName === '—' && agencyName !== '—') {
@@ -218,10 +220,18 @@ function normalizeWorkOrderItems(article, fallbackList) {
         if (entry.flags.has('social')) labels.push('Social Media');
 
         const typeLabel = labels.length > 0 ? labels.join(' + ') : entry.fallbackType;
-        const isCompleted = entry.allApproved || Boolean(entry.completedAt && !entry.hasRejected);
+        const isCompleted =
+            entry.allApproved ||
+            (entry.allResolved && entry.hasApproved && !entry.hasRejected) ||
+            Boolean(entry.completedAt && !entry.hasRejected && !entry.allCancelled);
+
         const statusLabel = entry.hasRejected
             ? 'Rejected'
-            : buildStatusLabel(entry.allApproved);
+            : entry.allCancelled
+                ? 'Cancelled'
+                : isCompleted
+                    ? 'Completed'
+                    : 'In Progress';
 
         return {
             id: entry.id,
@@ -232,6 +242,7 @@ function normalizeWorkOrderItems(article, fallbackList) {
             completedAt: entry.completedAt,
             statusLabel,
             isCompleted,
+            isCancelled: entry.allCancelled,
         };
     });
 }
@@ -298,6 +309,7 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
             if (rawStatus === 'live') statusLabel = 'Live';
             else if (rawStatus === 'approved') statusLabel = 'Approved';
             else if (rawStatus === 'rejected') statusLabel = 'Rejected';
+            else if (rawStatus === 'cancelled') statusLabel = 'Cancelled';
             else if (rawStatus === 'needs_qa' || rawStatus === 'pending') statusLabel = 'In Progress';
             else if (rawStatus) statusLabel = chosen.status;
             else statusLabel = 'In Progress';
