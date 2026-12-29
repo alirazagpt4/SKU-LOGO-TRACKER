@@ -79,13 +79,13 @@ function assertStepsReadyForSocial(category, article) {
 }
 
 function assertStepsReadyForShoot(category, article) {
-    if (category === 'web_shoot' && !article.step1SampleReceived) {
-        throw createHttpError(
-            400,
-            'STEP_1_REQUIRED',
-            `Article ${article.skuCode} needs Sample Received (Step 1) done before a web_shoot work order`,
-        );
-    }
+    // if (category === 'web_shoot' && !article.step1SampleReceived) {
+    //     throw createHttpError(
+    //         400,
+    //         'STEP_1_REQUIRED',
+    //         `Article ${article.skuCode} needs Sample Received (Step 1) done before a web_shoot work order`,
+    //     );
+    // }
 }
 
 function assertEligibility(category, article) {
