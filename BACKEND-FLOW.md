@@ -4,7 +4,7 @@
 > (`backend/src`, `backend/prisma`). Maqsad: ek hi jagah par pura naqsha —
 > server start hone se le kar HTTP response tak, har cheez kis se kyun judi hai.
 >
-> **Aakhri baar code se milaya gaya: 2026-12-29** (commit `22702ba`, HEAD).
+> **Aakhri baar code se milaya gaya: 2026-12-29 (raat)** — commit `72c42e8`, HEAD.
 >
 > Padhne ka tareeqa:
 > - Part 1–3 → concept + database (foundation)
@@ -13,25 +13,91 @@
 > - Part 12–14 → reference tables aur imandarana gaps
 >
 > ✅ Is round ka verification (abhi chala kar):
-> - `npx vitest run` → **2 files / 7 tests pass** (3.4s)
-> - `npx eslint .` → **0 errors, 14 warnings** (saare `prisma/seed.js` ke `console`)
-> - `npx vite build` (frontend) → **pass**, 3233 modules, `dist/` bana
->   (backend isi ko serve karta hai)
+> - `npx vitest run` → **2 files / 7 tests pass** (3.7s)
+> - `npx eslint .` → ⚠️ **2 errors, 14 warnings** — pehli dafa errors aaye hain.
+>   Dono errors `work-orders.service.js:81` par hain
+>   (`assertStepsReadyForShoot` ke `category` / `article` ab unused hain,
+>   kyunke uska poora jism comment ho chuka hai — neeche dekhein).
+>   14 warnings pehle jaise `prisma/seed.js` ke `console` hain.
+> - `npx vite build` (frontend) → **pass**, 3233 modules, 2.59s,
+>   `dist/assets/index-BhLrNRRd.js` 792.57 kB (gzip 234.85 kB)
+>   (backend isi `dist/` ko serve karta hai)
 >
 > Live database reachable nahi thi, to jo baat sirf DB rows mein hoti hai woh
 > yahan nahi likhi — sirf code se jo sabit ho woh likha hai.
 
 ---
 
-## Is round mein kya naya hai (29 Dec, dobara milaya gaya)
+## Is round mein kya naya hai (29 Dec raat — STEP 1 KA GATE HAT GAYA)
 
-**Backend code is round mein bilkul nahi badla.** Aakhri backend commit
-`420e268` hai (`social-media-tracker.service.js`); us ke baad ke saare commits
-sirf frontend ke hain. Yani Part 1–13 ka naqsha jyun ka tyun sahi hai — poora
-`src/` dobara padh kar milaya gaya hai (file by file, 20 modules + 5 middleware
-+ 3 config).
+**Is baar backend code waqai badla hai.** Pichla version commit `22702ba` par
+likha gaya tha. Us ke baad teen commits aaye — `7d8a186`, `53311af`, `72c42e8` —
+aur teenon ne **ek hi kaam** kiya:
 
-Is round mein **ek naya masla dhoonda gaya** jo pehle kisi version mein nahi tha:
+> 🔴 **"Sample Received" (Step 1) ka gate poore backend se nikaal diya gaya hai.**
+> Code delete nahi hua — **comment** kar diya gaya hai, taake wapas lagana aasan
+> rahe. Yani `step1SampleReceived` column DB mein ab bhi mojood hai, likha bhi
+> ja sakta hai (`PATCH /articles/:id`), magar **ab kisi cheez ko rokta nahi.**
+
+Teen jagah se hata (exact):
+
+| # | File | Kya tha | Ab kya hai |
+|---|---|---|---|
+| 1 | `work-orders.service.js:81` | `assertStepsReadyForShoot()` — `web_shoot` WO banane se pehle `step1SampleReceived` lazmi, warna `400 STEP_1_REQUIRED` | poora jism comment — function ab **khaali** hai, kuch nahi karta |
+| 2 | `shoot-items.service.js:112` (add) aur `:197` (update) | shoot item add/update par wahi Step-1 check | dono comment |
+| 3 | `work-orders.repository.js:172, 283, 290` | `listShootEligibleArticles` ka `where: { step1SampleReceived: true }` + select | comment — ab **saare** articles shoot ke candidate hain |
+
+### Iska asal, amali matlab
+
+**Pehle:** nayi SKU banao → woh shoot ki list mein **nahi** aati thi jab tak
+koi haath se "Sample Received" tick na kare. Yani physical sample aaye bagair
+agency ko shoot ka kaam nahi diya ja sakta tha.
+
+**Ab:** SKU banate hi woh `GET /work-orders/webshoot/eligible-articles` mein
+**foran** aa jaati hai. Web shoot ka work order bina kisi shart ke ban jaata hai.
+Workflow ab yahan se shuru hota hai:
+
+```
+PEHLE:  Sample Received → Web & AI Shoot → Sample Returned
+          → Production Received → Live on Shopify → (phir social)
+
+AB:     Web & AI Shoot → Production Received → Live on Shopify → (phir social)
+        (Step 1 aur Step 4 nikaal diye gaye)
+```
+
+Frontend ne bhi theek yahi kiya hai — `ArticlesPage` ke grid aur
+`ArticleDetailDrawer` ke step cards se **Step 1 (Sample Received)** aur
+**Step 4 (Sample Returned)** dono comment ho gaye hain, aur bachi hui 4
+columns ki width barha di gayi hai (tafseel `frontend-flow.md`).
+
+### ⚠️ Teen cheezein jo is tabdeeli ne tori hain
+
+**1. `assertStepsReadyForShoot` ab ek khaali function hai — aur ESLint rok raha hai.**
+```js
+function assertStepsReadyForShoot(category, article) {
+    // ...poora jism comment...
+}
+```
+Dono arguments ab unused hain → `npx eslint .` par **2 errors**. Pehle backend
+0 errors par tha. Ya to arguments ko `_category, _article` karein, ya function
+ko `assertEligibility` se nikaal dein.
+
+**2. `STEP_1_REQUIRED` ab dead error code hai.**
+Poore `src/` mein ab woh kahin throw nahi hota. Agar frontend us code par koi
+khaas message dikhata hai to woh branch kabhi nahi chalegi (Part 12.2).
+
+**3. Shoot wali eligible list ab har article dikhati hai.**
+`listShootEligibleArticles` ka pehla `where` ab sirf search text hai. Ek hi
+filter bacha hai — woh item-lock wala (Part 8.8). Yani 10,000 SKU wale DB par
+yeh query ab **poori table** uthaayegi, aur phir memory mein filter karegi.
+Pehle Step-1 gate khud-ba-khud ek bara filter tha. Pagination na hone ki wajah
+se yeh ab asal performance ka masla hai (Part 14.7).
+
+> ℹ️ Social wala gate **jyun ka tyun hai**: `social_media` work order ke liye
+> `step6LiveOnShopify` ab bhi lazmi hai (`STEP_6_REQUIRED`). Sirf shoot wala
+> raasta khula hai.
+
+### Aur ek masla jo pichle round mein mila tha (ab bhi mojood hai)
 
 > ⚠️ **`strictRates` aur `preserveManualPrices` item endpoints par chup-chaap
 > gir jaate hain.** Dono flags sirf `work-orders.schema.js` mein declared hain.
@@ -49,7 +115,7 @@ Is round mein **ek naya masla dhoonda gaya** jo pehle kisi version mein nahi tha
 > save kar leta hai. Isi tarah `preserveManualPrices` bhi items par bekaar hai.
 > Poori tafseel Part 8.5 aur Part 14.6 mein.
 
-Pichle round (22 Dec → 29 Dec) ki teen tabdeeliyan, jo ab bhi mojooda haalat hain:
+Pichle rounds (22 Dec → 29 Dec) ki teen tabdeeliyan, jo ab bhi mojooda haalat hain:
 
 1. **Work order ab 4 paise ke khaane rakhta hai, 2 nahi.**
    `rejectedAmount` aur `approvedAmount` nayi columns hain (`totalAmount` aur
@@ -320,10 +386,10 @@ name, role, agencyId, active, createdAt, updatedAt
 skuCode (unique, hamesha UPPERCASE)
 name, vendor, dateAdded
 
-step1SampleReceived      + step1SampleReceivedAt
+step1SampleReceived      + step1SampleReceivedAt      ← ab deprecated (29 Dec)
 step2WebShootReceived    + step2WebShootReceivedAt
 step3AiShootReceived     + step3AiShootReceivedAt
-step4SampleReturned      + step4SampleReturnedAt
+step4SampleReturned      + step4SampleReturnedAt      ← ab deprecated (UI se hata)
 step5ProductionReceived  + step5ProductionReceivedAt
 step6LiveOnShopify       + step6LiveOnShopifyAt
 
@@ -331,6 +397,23 @@ articleQaDone + articleQaDoneAt
 overallStatus (derived)
 createdById / updatedById
 ```
+
+> 🔴 **Step 1 aur Step 4 ab "zinda magar bekaar" hain (29 Dec).**
+> Dono columns DB mein mojood hain aur `PATCH /articles/:id` abhi bhi inhein
+> set kar sakta hai (`updateArticleSchema` mein dono optional flags hain).
+> Magar:
+> - **Step 1 ka koi gate nahi raha** — backend mein jahan jahan
+>   `step1SampleReceived` kuch rokta tha, woh teenon jagah comment ho chuki hain.
+> - **Step 4 ka kabhi koi gate tha hi nahi** — woh hamesha sirf ek tick tha.
+> - **Frontend dono ko dikhata hi nahi** — `ArticlesPage` ke `ARTICLE_STEPS` aur
+>   Drawer ke `STEPS_SUMMARY` se dono comment ho chuke hain.
+>
+> **Ek chupa hua asar:** `deriveOverallStatus()` abhi bhi **cheh ke cheh** steps
+> ginta hai (`STEP_FIELDS` array mein koi tabdeeli nahi aayi). Yani
+> `overallStatus === 'done'` ke liye Step 1 aur Step 4 ka bhi `true` hona lazmi
+> hai — aur UI mein inhein tick karne ka **koi raasta hi nahi bacha**. Nateeja:
+> **ab koi article normal UI se kabhi `done` nahi ho sakta**; woh hamesha
+> `pending` par atka rahega (tafseel Part 8.2 aur Part 14.8).
 
 **Boolean + timestamp ka jora kyun?**
 Boolean = "hua ke nahi" (query karne ke liye tez).
@@ -1240,6 +1323,49 @@ steps to already be received.
 Yani sirf **step 2 aur 3** step 6 ke liye lazmi hain. Step 4 (sample wapas) aur
 5 (production files) parallel chal sakte hain.
 
+> ✅ Yeh gate 29 Dec ki tabdeeli se **bilkul mutasir nahi hua** — woh sirf
+> Step 1 ko chhoo kar gayi. "Live on Shopify ke liye shoot lazmi hai" ka asool
+> ab bhi poori tarah chal raha hai.
+
+### 🔴 Naya nateeja: `overallStatus` ab kabhi `done` nahi ho sakta
+
+`deriveOverallStatus()` abhi bhi **cheh ke cheh** `STEP_FIELDS` ginta hai:
+
+```js
+const completedCount = STEP_FIELDS.filter(({ flag }) => Boolean(steps[flag])).length;
+if (completedCount === 0)                  return 'not_started';
+if (completedCount === STEP_FIELDS.length) return 'done';     // ← 6 chahiye
+return 'pending';
+```
+
+Ab sawal yeh hai: **step 1 aur step 4 true kaun karega?**
+
+| Step | Kaun set karta hai | Ab bhi mumkin? |
+|---|---|---|
+| step1SampleReceived | sirf manual tick | ❌ UI se column hi hat gaya |
+| step2WebShootReceived | shoot item approve (`syncArticleStepOnApproval`) | ✅ |
+| step3AiShootReceived | wahi, ek saath | ✅ |
+| step4SampleReturned | sirf manual tick | ❌ UI se column hi hat gaya |
+| step5ProductionReceived | manual tick | ✅ (`MANUAL_STEP_KEYS` mein hai) |
+| step6LiveOnShopify | manual tick | ✅ (`MANUAL_STEP_KEYS` mein hai) |
+
+Yani normal UI se zyada se zyada **4/6** steps true ho sakte hain → article
+hamesha `'pending'` par atka rahega, `'done'` kabhi nahi.
+
+**Kis par asar parta hai:**
+- `GET /articles?overallStatus=done` → hamesha khaali list
+- Frontend ka `NeedsAction` badge (`overallStatus === 'done'` par chhupta hai)
+  → ab kabhi nahi chhupega
+- Koi bhi reporting jo "kitne SKU complete hue" ginti ho
+
+**Do mumkin hal** (dono ek-ek line ke hain, par yeh product ka faisla hai):
+1. `STEP_FIELDS` se step 1 aur step 4 nikaal dein → `done` 4/4 par aa jaayega.
+   (Purane articles jinhein step 1/4 tick tha, woh bhi theek rahenge.)
+2. Ya `deriveOverallStatus` ko "sirf un steps ko gino jo UI dikhata hai" wali
+   list de dein, taake dobara steps on/off karna aasan rahe.
+
+Abhi tak **koi bhi** nahi kiya gaya — isi liye yeh Part 14.8 mein darj hai.
+
 ## 8.3 — Flow: Work order banana (sab se bhari)
 
 `POST /api/v1/work-orders`
@@ -1266,7 +1392,10 @@ Yani sirf **step 2 aur 3** step 6 ke liye lazmi hain. Step 4 (sample wapas) aur
  3  findArticleSummaryById → nahi mila to 404
  4  assertEligibility(category, article)
        social_media → article.step6LiveOnShopify lazmi, warna 400 STEP_6_REQUIRED
-       web_shoot    → article.step1SampleReceived lazmi, warna 400 STEP_1_REQUIRED
+       web_shoot    → 🔴 KOI SHART NAHI (29 Dec se).
+                      assertStepsReadyForShoot() ka jism comment ho chuka hai.
+                      Pehle `step1SampleReceived` lazmi tha (400 STEP_1_REQUIRED).
+                      Ab web_shoot ka WO kisi bhi article par ban jaata hai.
  5  resolveTargetAgencyId(actor, input.agencyId)
        agency-scoped user ki apni agency force
        kuch na mile → 400 VALIDATION_ERROR 'agencyId is required'
@@ -2046,7 +2175,29 @@ hi nahi hua, ya ho kar cancel ho gaya. Yahi Part 8.3b ka lock ka doosra rukh hai
 ### Shoot wali list ka farq
 
 Bilkul wahi dhancha, teen chhote farq:
-1. Gate `step1SampleReceived` hai (`step6LiveOnShopify` nahi)
+
+1. 🔴 **Gate ab hai hi nahi (29 Dec).** Pehle `step1SampleReceived: true` tha.
+   Ab STEP 1 ka `where` sirf search text hai:
+   ```js
+   const articles = await prisma.article.findMany({
+       where: {
+           // step1SampleReceived: true,     ← comment ho gaya
+           ...searchWhere,
+       },
+       select: baseSelect,
+       orderBy: [{ skuCode: 'asc' }],
+   });
+   ```
+   Yani **poore DB ka har article** candidate hai; sirf item-lock wala filter
+   (STEP 5) bachta hai. Social wali list ka `step6LiveOnShopify: true` gate
+   **jyun ka tyun** hai — sirf shoot wala khula hai.
+
+   > ⚠️ **Performance:** yeh query `take`/`skip` ke bagair poori `articles`
+   > table uthaati hai, phir `shootWorkOrderItem` ki ek aur poori query karti
+   > hai, phir JS memory mein filter karti hai. Pehle Step-1 gate khud ek bara
+   > filter tha jo yeh bojh kam rakhta tha. Ab 10,000 SKU = 10,000 rows har
+   > dafa dropdown kholne par (Part 14.7).
+
 2. `requiredShootTypes = ['web_and_ai_shoot']` — hard-coded array, DB se nahi
 3. Rate card `agencyShootRate` se aata hai, aur wahan `contentType: { active: true }`
    wala extra check nahi hai (shoot type enum hai, table nahi)
@@ -2323,7 +2474,7 @@ kis par bharosa karta hai.
 │  WORK ORDER BANANA                                                        │
 │                                                                           │
 │  work-orders.service.createNewWorkOrder                                  │
-│    ├─ findArticleSummaryById       → steps gate (step1 / step6)          │
+│    ├─ findArticleSummaryById       → steps gate (sirf step6; step1 hata)│
 │    ├─ findAgencyWithRatesById      → rate card                           │
 │    ├─ buildAgencyRateMaps          → Map banayi                          │
 │    ├─ resolveItemPrice             → price fix hui                       │
@@ -2456,6 +2607,8 @@ GET    /api/v1/articles?overallStatus=&vendor=&q=  a/e/v
 GET    /api/v1/articles/:id                        a/e/v
 POST   /api/v1/articles                            a/e    { skuCode, name?, vendor? }
 PATCH  /api/v1/articles/:id                        a/e    { name?, vendor?, step1..step6? }
+       ↑ schema abhi bhi step1 + step4 qubool karta hai, magar UI inhein
+         bhejta nahi — API se seedha bhejna hi akela raasta hai (Part 8.2)
 DELETE /api/v1/articles/:id                        admin  ⚠️ CASCADE
 ```
 
@@ -2521,7 +2674,7 @@ GET    /api/v1/social-media-tracker                a/e/v   → { columns, rows }
 | `ITEM_LOCKED` | 409 | cross-WO item lock + request ke andar duplicate |
 | `VALIDATION` | 400 | validate middleware + toota JSON |
 | `VALIDATION_ERROR` | 400 | controller Zod parse + galat price + galat qty |
-| `STEP_1_REQUIRED` | 400 | web_shoot bina Sample Received ke |
+| ~~`STEP_1_REQUIRED`~~ | ~~400~~ | 🔴 **DEAD (29 Dec se)** — pehle web_shoot bina Sample Received ke rokta tha; ab teenon throw sites comment ho chuki hain, yeh code kabhi nahi aata |
 | `STEP_6_REQUIRED` | 400 | social bina Live on Shopify ke |
 | `RATE_DISABLED` | 400 | strictRates + card par type enabled nahi (⚠️ sirf `POST /work-orders` nested items aur agency-switch se — item endpoints par flag strip ho jaata hai, Part 14.6) |
 | `INVALID_CATEGORY` | 400 | social item web_shoot WO mein (ya ulta) |
@@ -2798,6 +2951,10 @@ lena hoga), ya kam az kam fail hone par `logger.error` karein.
 | `articles.articleQaDone` / `articleQaDoneAt` | kai jagah select, poore `src/` mein koi write nahi → hamesha `false`/`null` |
 | `OverallStatus.delayed` / `.cancelled` | article par kabhi set nahi hote (`deriveOverallStatus` sirf 3 deta hai) |
 | `work-orders.repository.createWorkOrder` / `updateWorkOrder` | export hain, koi service inhein nahi bulati (dead code) |
+| `assertStepsReadyForShoot()` | 🔴 **naya** — jism poora comment, function khaali; `assertEligibility` abhi bhi isey bulata hai (no-op) aur ESLint 2 errors deta hai |
+| `STEP_1_REQUIRED` error code | 🔴 **naya** — teenon throw sites comment; code kabhi nahi bheja jaata |
+| `articles.step1SampleReceived` / `step4SampleReturned` | 🔴 **naya** — DB column + Zod field zinda, magar UI inhein na dikhata hai na bhejta hai; `deriveOverallStatus` phir bhi inhein ginta hai (Part 14.8) |
+| `shoot-items.repository.findArticleGateInfo` ka `step1SampleReceived` select | 🔴 **naya** — select to hota hai, magar jo `if` usey padhta tha woh comment ho chuka hai |
 | `findAgencySummaryById` | **teenon** repositories (work-orders, social-items, shoot-items) mein export hai, kisi ko bhi koi nahi bulata |
 | `work-orders-pricing.calculateLineTotal` | export hai, koi import nahi karta (`syncWorkOrderSummary` ne apna hi `getLineTotal` likh rakha hai) |
 | `shoot-items.service` ka `else` branch | `ShootContentType` mein ek hi value hai → dead code |
@@ -2833,7 +2990,62 @@ module ke apne schema mein hona chahiye — warna woh flag "code mein likha hua
 par kabhi na chalne wala" ban jaata hai, aur test na hone ki wajah se koi pakrta
 bhi nahi.
 
-## 14.7 — Jo bilkul mojood nahi
+## 14.7 — Step-1 gate hatne ke baad ke khule sire (naya, 29 Dec)
+
+Gate hatana ek jaa'iz product faisla hai. Masla yeh hai ke woh **sirf teen
+`if` comment kar ke** kiya gaya, aur us ke aas-paas ka code waise ka waisa reh
+gaya. Jo cheezein peeche reh gayi hain:
+
+| # | Khula sira | Kahan | Asar |
+|---|---|---|---|
+| 1 | `assertStepsReadyForShoot(category, article)` ka jism khaali hai | `work-orders.service.js:81` | **ESLint 2 errors** (unused args) — build pipeline mein lint ho to woh fail hoga. Pehle backend 0 errors par tha |
+| 2 | `listShootEligibleArticles` ab **poori** `articles` table uthaata hai | `work-orders.repository.js:290` | `where` mein sirf search text bacha (aur woh khaali bhi ho sakta hai), `take`/`skip` kahin nahi. Phir in sab articles par ek aur poori `shootWorkOrderItem` query. Dono JS memory mein filter hoti hain. Pehle Step-1 gate yeh bojh kam rakhta tha |
+| 3 | `findArticleGateInfo` abhi bhi `step1SampleReceived` select karta hai | `shoot-items.repository.js:44` | bekaar column DB se aa raha hai, use koi nahi karta |
+| 4 | `findArticleSummaryById` se `step1SampleReceived` nikaal diya gaya | `work-orders.repository.js:172` | theek hai — par iska matlab `assertStepsReadyForShoot` wapas lagate waqt **yeh select bhi wapas lagana hoga**, warna `article.step1SampleReceived` `undefined` hoga aur gate har article ko rok dega |
+| 5 | `STEP_1_REQUIRED` ka koi throw site nahi bachi | poora `src/` | dead error code (Part 12.2) |
+
+**Nukta 4 sab se khatarnaak hai.** Agar kal koi sirf `work-orders.service.js`
+ka comment khol de (jo sab se qudrati kaam hai), to gate har `web_shoot` work
+order ko **400** de dega — kyunke `article.step1SampleReceived` select hi nahi
+ho raha, yani hamesha `undefined` (falsy). Comment kholne wale ko **teenon
+backend files** (`work-orders.service.js`, `shoot-items.service.js` ×2,
+`work-orders.repository.js` ke 3 select/where) ek saath kholni hongi — aur
+frontend ke 5 blocks bhi, agar step wapas UI par lana ho (frontend-flow
+Part 12.2, bug #17).
+
+**Saaf hal:** ya to yeh code poori tarah nikaal dein (git history mein mehfooz
+hai), ya ek feature flag bana dein:
+```js
+const SAMPLE_GATE_ENABLED = false;   // ek jagah se on/off
+```
+Aadha-comment wali haalat sab se buri hai — na code saaf hai, na wapas lagana
+mehfooz.
+
+## 14.8 — `overallStatus` ab `done` nahi ho sakta (naya, 29 Dec)
+
+`deriveOverallStatus()` cheh steps ginta hai, magar UI se sirf chaar bhare ja
+sakte hain (Part 8.2 mein poori table hai). Yani:
+
+```
+completedCount hamesha ≤ 4,  aur  'done' ke liye 6 chahiye
+→ har article hamesha 'pending'
+```
+
+**Asar:**
+- `GET /api/v1/articles?overallStatus=done` → hamesha khaali
+- Frontend ka `NeedsAction` badge kabhi nahi chhupta
+- "Kitne SKU complete hue" ka koi sahi jawab nahi
+
+**Hal (ek line):** `articles.service.js` ke `STEP_FIELDS` array se step 1 aur
+step 4 ki entries nikaal dein. Purane articles jin par woh tick thay, un par
+bhi koi farq nahi parega, kyunke `deriveOverallStatus` sirf baqi chaar dekhegi.
+
+> ⚠️ Yeh backend aur frontend ki **asymmetry** ki misaal hai: UI se step hataye
+> gaye, par us step ko ginne wala backend formula waise ka waisa reh gaya. Jab
+> bhi koi step on/off karein, **do** jagah dekhni hain: UI ki step list, aur
+> `STEP_FIELDS`.
+
+## 14.9 — Jo bilkul mojood nahi
 
 - **Refresh tokens** — 12 ghante baad dobara login
 - **Password reset / change password** — koi endpoint nahi
@@ -2875,12 +3087,24 @@ AUTH
   login(username) → JWT 12h → har request par DB check (deactivate turant)
   authorize(roles) route par  +  assertAgencyAccess service mein
 
-TEEN SAB SE BARE MASLE
+STEP GATES (29 Dec ke baad)
+  social_media WO  →  step6LiveOnShopify lazmi    ✅ chal raha hai
+  web_shoot WO     →  KOI SHART NAHI              🔴 step1 ka gate comment ho gaya
+  step6 tick       →  step2 + step3 lazmi          ✅ chal raha hai
+  UI par steps     →  sirf 4 (shoot, production, live + social)
+                      step1 "Sample Received" aur step4 "Sample Returned" hata diye
+
+PAANCH SAB SE BARE MASLE
   1. schema.prisma ≠ migrations (2 tables, 9 columns, 4 enum farq)
      → fresh DB par yeh code chalega hi nahi
   2. username login par hai, par seed aur authenticate abhi email par khare hain
   3. strictRates / preserveManualPrices item schemas mein nahi → Zod strip
      kar deta hai → asal app ke raaste mein RATE_DISABLED kabhi fire nahi hota
+  4. overallStatus kabhi 'done' nahi hota — deriveOverallStatus 6 steps ginta
+     hai, UI sirf 4 bhar sakta hai  (14.8)
+  5. Step-1 gate aadha-comment hai: assertStepsReadyForShoot khaali par bulaya
+     jaa raha (ESLint 2 errors), aur uska select bhi hat chuka — comment wapas
+     kholna ab seedha 400 dega  (14.7)
 
 JAB KUCH TOOTE
   error.code padho → Part 12.2 → seedha us service function par jao

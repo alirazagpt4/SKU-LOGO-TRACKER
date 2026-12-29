@@ -5,7 +5,7 @@
 > load hone se le kar screen par row render hone tak, har cheez kis se kyun
 > judi hui hai.
 >
-> **Aakhri baar code se milaya gaya: 2026-12-29** (commit `22702ba`, HEAD).
+> **Aakhri baar code se milaya gaya: 2026-12-29 (raat)** — commit `72c42e8`, HEAD.
 >
 > Padhne ka tareeqa:
 > - Part 1–2 → stack + boot sequence (foundation)
@@ -14,20 +14,83 @@
 > - Part 10–12 → contract map, reference aur imandarana gaps
 >
 > ✅ Is round ka verification (abhi chala kar):
-> - `npx vite build` → **pass**, 3233 modules, 1.88s,
->   `dist/assets/index-B0QEZEnk.js` 793.40 kB (gzip 234.98 kB)
-> - `npx eslint .` → **8 errors, 1 warning** (poori list Part 12.1 mein)
+> - `npx vite build` → **pass**, 3233 modules, 2.59s,
+>   `dist/assets/index-BhLrNRRd.js` 792.57 kB (gzip 234.85 kB)
+> - `npx eslint .` → **8 errors, 1 warning** — pichle round jaisa hi
+>   (poori list Part 12.1 mein). Jo `console.log` wala masla pichle version
+>   mein likha tha woh ab **theek ho chuka hai** (Part 12.2, bug #7).
 >
 > Backend ka isi tarah ka naqsha: `BACKEND-FLOW.md`
 
 ---
 
-## Is round mein kya naya hai (29 Dec, dobara milaya gaya)
+## Is round mein kya naya hai (29 Dec raat — DO STEP COLUMNS HAT GAYE)
 
-Pichla version commit `da9c222` par likha gaya tha. Us ke baad commit `22702ba`
-ne teen files badli — `ArticlesPage.jsx`, `ArticleDetailDrawer.jsx`,
-`WorkOrdersPage.jsx`. Teenon ka ek hi maqsad tha: **`cancelled` status ko sahi
-dikhana.** Jo kuch badla:
+Pichla version commit `22702ba` par likha gaya tha. Us ke baad commit `7d8a186`
+ne do frontend files badli — `ArticlesPage.jsx` aur `ArticleDetailDrawer.jsx` —
+aur un ka maqsad ek hi tha:
+
+> 🔴 **"Sample Received" (Step 1) aur "Sample Returned" (Step 4) UI se hata
+> diye gaye hain.** Code delete nahi hua, **comment** kar diya gaya hai. Backend
+> ne theek isi waqt Step-1 ka gate bhi hata diya (BACKEND-FLOW "Is round mein
+> kya naya hai") — yani yeh ek hi product faisla hai jo dono taraf laga.
+
+### Kya kya badla (exact)
+
+| # | File | Kya tha | Ab kya hai |
+|---|---|---|---|
+| 1 | `ArticlesPage.jsx:52` | `MANUAL_STEP_KEYS` mein 4 keys | 2 keys — sirf `step5ProductionReceived`, `step6LiveOnShopify` |
+| 2 | `ArticlesPage.jsx:82` | `ARTICLE_STEPS` mein **5** entries | **3** entries — Web & AI Shoot, Production Received, Live on Shopify |
+| 3 | `ArticlesPage.jsx:573+` | grid **11 columns** | grid **9 columns**, bachi hui columns ki width barhai gayi |
+| 4 | `ArticleDetailDrawer.jsx:24` | `STEPS_SUMMARY` mein **5** cards | **3** cards |
+| 5 | `ArticlesPage.jsx:607` | `HJHJ` wala debug `console.log` | ✅ **nikaal diya gaya** |
+| 6 | `ArticlesPage.jsx:235+` | `findSocialCell` ke do Roman-Urdu comments | hata diye (logic bilkul wahi hai) |
+
+Naya workflow jo ab screen par nazar aata hai:
+
+```
+PEHLE (5 step columns):
+  Sample Received → Web & AI Shoot → Sample Returned
+    → Production Received → Live on Shopify
+
+AB (3 step columns):
+  Web & AI Shoot → Production Received → Live on Shopify
+```
+
+### ⚠️ Do cheezein jo is tabdeeli ne tori hain
+
+**1. `NeedsAction` badge ab kabhi nahi chhupta.**
+```js
+if (article?.overallStatus === 'done' || !hasNextManualStep(article)) return null;
+```
+Backend ka `deriveOverallStatus` abhi bhi **cheh** steps ginta hai, magar UI se
+ab sirf **chaar** bhare ja sakte hain (step 2/3 shoot QA se, step 5/6 manual).
+Yani `overallStatus` **kabhi `'done'` nahi hoga** — woh hamesha `'pending'`
+rahega. Doosri shart (`!hasNextManualStep`) tab poori hoti hai jab step 5 aur 6
+dono tick hon, to badge tab chhup jaata hai — par pehli shart ab murda hai.
+Poori tafseel BACKEND-FLOW Part 14.8 mein.
+
+**2. Grid ki widths ab 104% jama hoti hain.**
+```
+Article Name 20.5  +  (13 + 13.5 + 13)  +  (9.5 + 9.5 + 9.5 + 10)  +  View 5.5
+= 104.0%
+```
+`tableLayout: 'fixed'` hai, is liye browser inhein proportionally nicha kar deta
+hai — layout toota nahi, bas asal nisbat (jo likhi gayi thi) woh nahi milti.
+Chhoti cheez hai, par in numbers ka 100 par aana behtar hai.
+
+> ✅ Ek achhi baat: `totalCols = 1 + ARTICLE_STEPS.length +
+> SOCIAL_DELIVERABLE_COLS.length + 1` **derived** hai, hard-coded nahi — is liye
+> "no rows" wali `colSpan` khud theek ho gayi. Agar yeh `11` likha hota to ab
+> toot chuka hota.
+
+---
+
+## Pichle round ki tabdeeliyan (ab bhi mojooda haalat)
+
+Commit `22702ba` ne teen files badli thin — `ArticlesPage.jsx`,
+`ArticleDetailDrawer.jsx`, `WorkOrdersPage.jsx`. Teenon ka ek hi maqsad tha:
+**`cancelled` status ko sahi dikhana.** Jo kuch badla:
 
 1. **`findSocialCell` ab "assigned" ka faisla zyada sakhti se karta hai**
    (`isAssignedCell`) — sirf `updatedAt` hone se cell ab "active" nahi banta.
@@ -46,7 +109,7 @@ bhi `cancelled` ki entry nahi hai, to tracker grid par cancelled cell **"Pending
 dikhta hai (Part 8.4, bug #2). Yani `cancelled` ka kaam ArticlesPage aur Drawer
 par poora ho gaya, Tracker par baaki hai.
 
-**Ek naya finding is round mein** (code dobara padhne se mila):
+**Us round ka finding, jo ab bhi mojood hai:**
 
 > ⚠️ Frontend item requests par `strictRates: true` bhejta hai, par **backend
 > usey qubool hi nahi karta** — `social-items.schema.js` / `shoot-items.schema.js`
@@ -193,7 +256,7 @@ src/
 │   └── Footer.jsx                26
 │
 ├── components/
-│   ├── ArticleDetailDrawer.jsx  807   ★ article ka poora detail modal
+│   ├── ArticleDetailDrawer.jsx  808   ★ article ka poora detail modal
 │   ├── DataTable.jsx            138   generic table (sirf kahin-kahin use)
 │   ├── FilterBar.jsx            102   generic filter bar (use nahi hota)
 │   ├── PageHeaderBanner.jsx      37   har page ka heading
@@ -206,7 +269,7 @@ src/
 │   ├── AgenciesPage.jsx        1374   ★ list + form + detail modal
 │   ├── SocialMediaTrackerPage.jsx 951  ★ grid + detail modal
 │   ├── UsersPage.jsx            763
-│   ├── ArticlesPage.jsx         707   ★ main grid
+│   ├── ArticlesPage.jsx         702   ★ main grid
 │   ├── ContentTypesPage.jsx     520
 │   ├── LoginPage.jsx            193
 │   └── MasterDataPage.jsx        90   tabs wrapper
@@ -218,7 +281,7 @@ src/
     └── mergeArticleSocial.js     53   articles + tracker rows jorna
 ```
 
-**Total: ~9,600 lines.** Teen files (WorkOrders, Agencies, SocialMediaTracker)
+**Total: 9,329 lines.** Teen files (WorkOrders, Agencies, SocialMediaTracker)
 mein **44%** code hai.
 
 ---
@@ -1184,7 +1247,7 @@ commits isi ko theek karne ki koshish hain.
 
 # PART 8 — PAGE-BY-PAGE FLOWS
 
-## 8.1 — `ArticlesPage` — main grid (707 lines)
+## 8.1 — `ArticlesPage` — main grid (702 lines)
 
 **Route:** `/articles` (yeh default landing page hai)
 
@@ -1236,34 +1299,61 @@ casing ka farq na pare.
 **kai work orders** ho sakte hain, aur har WO ki apni row hoti hai. Isi liye
 `findSocialCell` ko in sab mein se "sab se behtar" cell chunna parta hai.
 
-### Grid ka dhancha (11 columns)
+### Grid ka dhancha (9 columns — 29 Dec se)
 
 ```
-Article Name | Sample Received | Web & AI Shoot | Sample Returned
-             | Production Received | Live on Shopify
+Article Name | Web & AI Shoot | Production Received | Live on Shopify
              | Reel | Story | Post | Carousel | View
 ```
 
 ```js
+// Step 1 (Sample Received) and Step 4 (Sample Returned) are deprecated/hidden;
+// workflow starts from Web & AI Shoot -> Production Received -> Live on Shopify.
+const MANUAL_STEP_KEYS = [
+  // 'step1SampleReceived',        ← comment (29 Dec)
+  // 'step4SampleReturned',        ← comment (29 Dec)
+  'step5ProductionReceived',
+  'step6LiveOnShopify',
+];
+
 const ARTICLE_STEPS = [
-  { key: 'step1SampleReceived',    label: 'Sample Received',     manual: true,  requiresShootDone: false },
-  { key: 'step2ShootReceived',     label: 'Web & AI Shoot',      manual: false, requiresShootDone: false },
-  { key: 'step4SampleReturned',    label: 'Sample Returned',     manual: true,  requiresShootDone: true  },
-  { key: 'step5ProductionReceived',label: 'Production Received', manual: true,  requiresShootDone: true  },
-  { key: 'step6LiveOnShopify',     label: 'Live on Shopify',     manual: true,  requiresShootDone: true  },
+  // { key: 'step1SampleReceived', label: 'Sample Received', ... }   ← comment
+  { key: 'step2ShootReceived',     label: 'Web & AI Shoot',      width: '13%',   manual: false, requiresShootDone: false },
+  // { key: 'step4SampleReturned', label: 'Sample Returned', ... }   ← comment
+  { key: 'step5ProductionReceived',label: 'Production Received', width: '13.5%', manual: true,  requiresShootDone: true  },
+  { key: 'step6LiveOnShopify',     label: 'Live on Shopify',     width: '13%',   manual: true,  requiresShootDone: true  },
 ];
 
 const SOCIAL_DELIVERABLE_COLS = [
-  { key: 'reel',     matchers: ['reel', 'reels'] },
-  { key: 'story',    matchers: ['story', 'stories'] },
-  { key: 'post',     matchers: ['post', 'posts', 'feed'] },
-  { key: 'carousel', matchers: ['carousel', 'carousels'] },
+  { key: 'reel',     width: '9.5%', matchers: ['reel', 'reels'] },
+  { key: 'story',    width: '9.5%', matchers: ['story', 'stories'] },
+  { key: 'post',     width: '9.5%', matchers: ['post', 'posts', 'feed'] },
+  { key: 'carousel', width: '10%',  matchers: ['carousel', 'carousels'] },
 ];
 ```
 
-**5 steps, 6 nahi** — Step 2 (Web Shoot) aur Step 3 (AI Shoot) ek column mein
-merge ho gaye hain, bilkul waise jaise backend ne `ShootContentType` merge kiya
-(BACKEND-FLOW Part 3.4).
+**3 step columns, 6 nahi.** Do wajahein, dono alag:
+
+1. **Step 2 + Step 3 merge** — Web Shoot aur AI Shoot ek hi column hain, bilkul
+   waise jaise backend ne `ShootContentType` ko `web_and_ai_shoot` mein merge
+   kiya (BACKEND-FLOW Part 3.4). Yeh purani baat hai.
+2. **Step 1 aur Step 4 deprecate** — 29 Dec ko comment kar diye gaye. Backend
+   ne isi waqt Step-1 ka gate bhi hata diya. Yeh nayi baat hai.
+
+> 🔴 **Is ka ek chupa hua nateeja:** `step1SampleReceived` aur
+> `step4SampleReturned` ko ab **koi bhi screen tick nahi kar sakti**, magar
+> backend ka `deriveOverallStatus()` abhi bhi cheh ke cheh steps ginta hai.
+> Yani `article.overallStatus` ab hamesha `'pending'` rahega, `'done'` kabhi
+> nahi. Jahan jahan frontend `overallStatus === 'done'` check karta hai, woh
+> branch ab murda hai (`NeedsAction`). BACKEND-FLOW Part 14.8.
+
+> ⚠️ Widths ab **104%** jama hoti hain (20.5 + 13 + 13.5 + 13 + 9.5×3 + 10 + 5.5).
+> `tableLayout: 'fixed'` ki wajah se browser inhein khud nicha kar deta hai, to
+> layout toota nahi — bas likhi gayi nisbat asal mein nahi milti.
+
+> ✅ `const totalCols = 1 + ARTICLE_STEPS.length + SOCIAL_DELIVERABLE_COLS.length + 1;`
+> — yeh **derived** hai, is liye "no rows" wali `colSpan` khud 11 se 9 ho gayi.
+> Yeh is tabdeeli mein akela hissa hai jo bina chhue theek raha.
 
 **`manual: false` ka matlab:** woh column user click nahi kar sakta. Woh work
 order ke QA se khud bharta hai.
@@ -1324,7 +1414,21 @@ function NeedsAction({ article }) {
   if (article?.overallStatus === 'done' || !hasNextManualStep(article)) return null;
   return <Typography>Needs action</Typography>;
 }
+
+function hasNextManualStep(article) {
+  return MANUAL_STEP_KEYS.some((key) => !article?.[key]);
+}
 ```
+
+> 🔴 **Pehli shart ab murda hai (29 Dec).** `overallStatus` kabhi `'done'`
+> nahi hota, kyunke backend 6 steps ginta hai aur UI sirf 4 bhar sakta hai
+> (BACKEND-FLOW Part 14.8). Badge ab sirf doosri shart par chhupta hai —
+> yani jab `step5ProductionReceived` aur `step6LiveOnShopify` dono tick ho
+> jaayein. Amali taur par nateeja wahi hai jo chahiye tha, par **wajah galat
+> hai**: ek shart kaam kar rahi hai aur doosri khamoshi se bekaar ho gayi hai.
+>
+> `MANUAL_STEP_KEYS` ab sirf 2 keys rakhta hai (pehle 4 thin), is liye badge
+> pehle se jaldi chhupta hai.
 
 ### `isShootWorkOrderDone` — teen jagah se jawab
 
@@ -1442,15 +1546,17 @@ const CANCELLED_BG = '#F3F4F6'; CANCELLED_BORDER = '#9CA3AF'; CANCELLED_TEXT = '
 > `{row.name || 'No article category'}`. Yani domain language UI aur API mein
 > alag hai — naya developer confuse hoga.
 
-> ⚠️ **Leftover debug code** (lines 579–580):
+> ✅ **Theek ho gaya (29 Dec):** pehle yahan ek leftover debug block tha —
 > ```js
 > if (row.skuCode === 'HJHJ') {
 >   console.log('HJHJ socialTrackerRows:', JSON.stringify(row.socialTrackerRows, null, 2));
 > }
 > ```
-> Har render par, har page par. Production bundle mein shamil hai.
+> — jo har render par chalta tha aur production bundle mein shamil tha.
+> Commit `7d8a186` mein nikaal diya gaya. Ab `ArticlesPage` mein koi
+> `console.*` nahi hai.
 
-## 8.2 — `ArticleDetailDrawer` — detail modal (807 lines)
+## 8.2 — `ArticleDetailDrawer` — detail modal (808 lines)
 
 Naam "Drawer" hai par asal mein `<Dialog maxWidth="md">` hai (920px).
 
@@ -1461,10 +1567,10 @@ Naam "Drawer" hai par asal mein `<Dialog maxWidth="md">` hai (920px).
 │ SKU-CODE                                │  DialogTitle
 │ article name                            │
 ├─────────────────────────────────────────┤
-│ STEP STATUS & DATES                     │  5 cards (3-col grid)
-│  ● Sample Received   12 Dec · 02:30 PM  │  [Done] ya [Mark Done]
+│ STEP STATUS & DATES                     │  3 cards (3-col grid)
 │  ○ Web / AI Shoot    —                  │  [Work Order] / [Synced]
-│  ...                                    │
+│  ● Production Recvd  12 Dec · 02:30 PM  │  [Done] ya [Mark Done]
+│  ○ Live on Website   —                  │  [Mark Done]
 ├─────────────────────────────────────────┤
 │ SOCIAL DELIVERABLES                     │  4+ cards
 │  Reel    14 Dec · 05:00 PM   [Live] 🔗  │
@@ -1476,6 +1582,35 @@ Naam "Drawer" hai par asal mein `<Dialog maxWidth="md">` hai (920px).
 │  Assigned: ...  Completed: ...          │
 └─────────────────────────────────────────┘
 ```
+
+### `STEPS_SUMMARY` — 3 cards (29 Dec se)
+
+```js
+const STEPS_SUMMARY = [
+  // { key: 'step1SampleReceived', label: 'Sample Received', ... }   ← comment
+  { key: 'step2ShootReceived',     keys: ['step2WebShootReceived', 'step3AiShootReceived'],
+    label: 'Web / AI Shoot',      manual: false },
+  // { key: 'step4SampleReturned', label: 'Sample Returned', ... }   ← comment
+  { key: 'step5ProductionReceived',keys: ['step5ProductionReceived'],
+    label: 'Production Received', manual: true },
+  { key: 'step6LiveOnShopify',     keys: ['step6LiveOnShopify'],
+    label: 'Live on Website',     manual: true },
+];
+```
+
+Do baatein jo yahan dhyan dene wali hain:
+
+**1. `keys` array kyun, `key` ke alawa?**
+`key` sirf React ki `map()` ke liye hai. Asal padhai `keys` se hoti hai — aur
+"Web / AI Shoot" card **do** backend fields dekhta hai
+(`step2WebShootReceived` + `step3AiShootReceived`), kyunke backend un dono ko
+ek saath set karta hai (`syncArticleStepOnApproval`). Isi liye `keys` ek array
+hai: ek card = ek ya zyada backend flags.
+
+**2. Label `ArticlesPage` se match nahi karta.**
+Drawer kehta hai **"Live on Website"**, grid kehta hai **"Live on Shopify"** —
+field dono jagah `step6LiveOnShopify` hai. Ek hi cheez ke do naam, do screens
+par. Chhoti baat hai par user ko confuse karti hai.
 
 ### "Mark Done" — seedhi mutation
 
@@ -2781,7 +2916,7 @@ asal cheezein batate hain (removed features ki baqiyaat).
 | 4 | `getWorkOrderTotalQty` shoot par `1` deta hai | `WorkOrdersPage:281` | backend `0` deta hai — do alag number |
 | 5 | `articlesApi.updateStep` mojood nahi | `ArticleDetailDrawer:375` | pehla `if` hamesha false (dead branch) |
 | 6 | `authApi.me()` — backend par route nahi | `auth.api.js:6` | dead code |
-| 7 | Debug `console.log` production mein | `ArticlesPage:610–612` | har render par, `HJHJ` SKU par |
+| ~~7~~ | ~~Debug `console.log` production mein~~ | ~~`ArticlesPage:610–612`~~ | ✅ **THEEK HO GAYA** — commit `7d8a186` mein nikaal diya gaya |
 | 8 | `showHeader` prop ContentTypesPage accept nahi karta | `MasterDataPage:86` | ContentTypes tab par double heading |
 | 9 | Client-side WO code sequence race-prone | `WorkOrdersPage.getNextWorkOrderCode` | do log ek saath → 409 CONFLICT |
 | 10 | `'manager'` role jo exist hi nahi karta | `AgenciesPage.canViewPricing` | dead condition |
@@ -2789,6 +2924,9 @@ asal cheezein batate hain (removed features ki baqiyaat).
 | 12 | `Sidebar` ka `adminOnly` filter bekaar | `Sidebar:38` | koi item par flag set nahi |
 | 13 | **`subtitle` prop kahin render hi nahi hota** | `PageHeaderBanner({ title, action })` vs 7 call sites | 6 pages apna subtitle likhte hain (Articles, WorkOrders, Agencies ×2, ContentTypes, Users, Tracker) — screen par ek bhi nahi dikhta |
 | 14 | **`strictRates: true` item requests par strip ho jaata hai** | `WorkOrdersPage.handleCreateSubmit` → backend item schemas | rate-card enforcement sirf client par; server par `RATE_DISABLED` kabhi nahi (Part 8.3e) |
+| 15 | 🔴 **NAYA — `overallStatus === 'done'` wali har shart murda hai** | `ArticlesPage.NeedsAction`, aur jahan bhi yeh check ho | Step 1 + Step 4 UI se hat gaye, par backend `deriveOverallStatus` abhi bhi 6 steps ginta hai → `overallStatus` hamesha `'pending'`. `GET /articles?overallStatus=done` bhi hamesha khaali (BACKEND-FLOW 14.8) |
+| 16 | 🔴 **NAYA — grid ki widths 104% jama hoti hain** | `ArticlesPage:573–586` | `tableLayout: 'fixed'` bacha leta hai, par likhi gayi nisbat nahi milti |
+| 17 | 🔴 **NAYA — `step1`/`step4` ka comment-shuda code do files mein para hai** | `ArticlesPage:54–55, 83–91, 102–110`, `ArticleDetailDrawer:25–31, 46–52` | 5 comment blocks. Backend mein 3 aur (BACKEND-FLOW 14.7). Wapas lagana ho to **aath** jagah ek saath kholni hongi — warna adhoora gate har web_shoot WO ko 400 de dega |
 
 ## 12.3 — Structural debt
 
@@ -2877,13 +3015,21 @@ SAB SE BARI 3 CHEEZEIN JO SAMAJHNI HAIN
   3. "1 + N" create        — POST /work-orders phir N × POST items
                             ⚠️ atomic nahi; backend nested payload leta hai
 
-SAB SE BARE 4 MASLE
+ARTICLE GRID KE STEPS (29 Dec ke baad)
+  Web & AI Shoot  →  Production Received  →  Live on Shopify     (3 columns)
+  "Sample Received" (step1) aur "Sample Returned" (step4) comment ho chuke:
+  ArticlesPage ke ARTICLE_STEPS + MANUAL_STEP_KEYS, aur Drawer ke STEPS_SUMMARY.
+  Backend ne bhi isi waqt step1 ka gate hata diya (BACKEND-FLOW 14.7).
+
+SAB SE BARE 5 MASLE
   1. `user` vs `actor` (2 pages) — audit naam + pricing gate toota hua
   2. Tracker par `cancelled` → "Pending" dikhta hai
      (ArticlesPage aur Drawer par yeh 29 Dec ko theek ho gaya, Tracker reh gaya)
   3. WO status/totals ke 4 alag implementations (3 frontend + 1 backend)
   4. `strictRates` item requests par strip ho jaata hai → rate-card ka
      enforcement sirf client par hai, server par nahi
+  5. overallStatus kabhi 'done' nahi hota — UI se 2 steps hata diye, par
+     backend ka deriveOverallStatus abhi bhi 6 ginta hai (BACKEND-FLOW 14.8)
 
 JAB KUCH TOOTE
   Network tab → request gayi? → `error.code` dekho → BACKEND-FLOW Part 12.2
