@@ -169,12 +169,13 @@ export function findArticleSummaryById(articleId) {
             id: true,
             skuCode: true,
             name: true,
-            step1SampleReceived: true,
+            // step1SampleReceived: true,
             step6LiveOnShopify: true,
             articleQaDone: true,
         },
     });
 }
+
 
 export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
     const searchWhere = buildArticleSearchWhere(q);
@@ -279,20 +280,21 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
         skuCode: true,
         name: true,
         vendor: true,
-        step1SampleReceived: true,
-        step1SampleReceivedAt: true,
+        // step1SampleReceived: true,
+        // step1SampleReceivedAt: true,
         step2WebShootReceived: true,
         step3AiShootReceived: true,
     };
 
     const articles = await prisma.article.findMany({
         where: {
-            step1SampleReceived: true,
+            // step1SampleReceived: true,
             ...searchWhere,
         },
         select: baseSelect,
         orderBy: [{ skuCode: 'asc' }],
     });
+
 
     if (!articles.length) return [];
 

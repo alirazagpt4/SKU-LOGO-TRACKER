@@ -22,13 +22,13 @@ import { workOrdersApi } from '../api/workOrders.api';
 import { tokens } from '../theme/theme';
 
 const STEPS_SUMMARY = [
-    {
-        key: 'step1SampleReceived',
-        keys: ['step1SampleReceived'],
-        label: 'Sample Received',
-        dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
-        manual: true,
-    },
+    // {
+    //     key: 'step1SampleReceived',
+    //     keys: ['step1SampleReceived'],
+    //     label: 'Sample Received',
+    //     dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
+    //     manual: true,
+    // },
     {
         key: 'step2ShootReceived',
         keys: ['step2WebShootReceived', 'step3AiShootReceived'],
@@ -43,13 +43,13 @@ const STEPS_SUMMARY = [
         ],
         manual: false,
     },
-    {
-        key: 'step4SampleReturned',
-        keys: ['step4SampleReturned'],
-        label: 'Sample Returned',
-        dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
-        manual: true,
-    },
+    // {
+    //     key: 'step4SampleReturned',
+    //     keys: ['step4SampleReturned'],
+    //     label: 'Sample Returned',
+    //     dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
+    //     manual: true,
+    // },
     {
         key: 'step5ProductionReceived',
         keys: ['step5ProductionReceived'],
@@ -65,6 +65,7 @@ const STEPS_SUMMARY = [
         manual: true,
     },
 ];
+
 
 const SOCIAL_DELIVERABLE_DEFS = [
     { key: 'reel', label: 'Reel', matchers: ['reel', 'reels'] },

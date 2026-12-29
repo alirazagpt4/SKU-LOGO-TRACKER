@@ -48,9 +48,11 @@ const CANCELLED_TEXT = '#4B5563';
 
 const INITIAL_FORM = { skuCode: '', name: '' };
 
+// Step 1 (Sample Received) and Step 4 (Sample Returned) are deprecated/hidden;
+// workflow starts from Web & AI Shoot -> Production Received -> Live on Shopify.
 const MANUAL_STEP_KEYS = [
-    'step1SampleReceived',
-    'step4SampleReturned',
+    // 'step1SampleReceived',
+    // 'step4SampleReturned',
     'step5ProductionReceived',
     'step6LiveOnShopify',
 ];
@@ -78,38 +80,38 @@ function isShootWorkOrderDone(article) {
 }
 
 const ARTICLE_STEPS = [
-    {
-        key: 'step1SampleReceived',
-        label: 'Sample Received',
-        width: '10.5%',
-        manual: true,
-        requiresShootDone: false,
-        dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'],
-        isDone: (a) => Boolean(a?.step1SampleReceived),
-    },
+    // {
+    //     key: 'step1SampleReceived',
+    //     label: 'Sample Received',
+    //     width: '10.5%',
+    //     manual: true,
+    //     requiresShootDone: false,
+    //     dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'],
+    //     isDone: (a) => Boolean(a?.step1SampleReceived),
+    // },
     {
         key: 'step2ShootReceived',
         label: 'Web & AI Shoot',
-        width: '11%',
+        width: '13%',
         manual: false,
         requiresShootDone: false,
         dateKeys: ['step2WebShootReceivedAt', 'step3AiShootReceivedAt'],
         isDone: (a) => isShootWorkOrderDone(a),
         isInProgress: (a) => !isShootWorkOrderDone(a) && hasShootWorkOrderActivity(a),
     },
-    {
-        key: 'step4SampleReturned',
-        label: 'Sample Returned',
-        width: '10.5%',
-        manual: true,
-        requiresShootDone: true,
-        dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'],
-        isDone: (a) => Boolean(a?.step4SampleReturned),
-    },
+    // {
+    //     key: 'step4SampleReturned',
+    //     label: 'Sample Returned',
+    //     width: '10.5%',
+    //     manual: true,
+    //     requiresShootDone: true,
+    //     dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'],
+    //     isDone: (a) => Boolean(a?.step4SampleReturned),
+    // },
     {
         key: 'step5ProductionReceived',
         label: 'Production Received',
-        width: '11%',
+        width: '13.5%',
         manual: true,
         requiresShootDone: true,
         dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'],
@@ -118,7 +120,7 @@ const ARTICLE_STEPS = [
     {
         key: 'step6LiveOnShopify',
         label: 'Live on Shopify',
-        width: '10.5%',
+        width: '13%',
         manual: true,
         requiresShootDone: true,
         dateKeys: ['step6LiveOnShopifyAt', 'liveOnShopifyAt'],
@@ -127,10 +129,10 @@ const ARTICLE_STEPS = [
 ];
 
 const SOCIAL_DELIVERABLE_COLS = [
-    { key: 'reel', label: 'Reel', width: '8.5%', matchers: ['reel', 'reels'] },
-    { key: 'story', label: 'Story', width: '8.5%', matchers: ['story', 'stories'] },
-    { key: 'post', label: 'Post', width: '8.5%', matchers: ['post', 'posts', 'feed'] },
-    { key: 'carousel', label: 'Carousel', width: '9%', matchers: ['carousel', 'carousels'] },
+    { key: 'reel', label: 'Reel', width: '9.5%', matchers: ['reel', 'reels'] },
+    { key: 'story', label: 'Story', width: '9.5%', matchers: ['story', 'stories'] },
+    { key: 'post', label: 'Post', width: '9.5%', matchers: ['post', 'posts', 'feed'] },
+    { key: 'carousel', label: 'Carousel', width: '10%', matchers: ['carousel', 'carousels'] },
 ];
 
 function formatDateShort(rawDate) {
@@ -233,7 +235,6 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
         return tb - ta;
     });
 
-    // 1) Kisi bhi WO mein approved / live hai to Done/Live override karega
     const doneCell = sorted.find((c) => {
         const st = String(c?.status || c?.qaStatus || '').toLowerCase().trim();
         return st === 'approved' || st === 'live';
@@ -254,7 +255,6 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
         };
     }
 
-    // 2) Warna latest entry agar cancelled hai to Cancelled
     const latest = sorted[0];
     const latestStatus = String(latest?.status || latest?.qaStatus || '').toLowerCase().trim();
     const rawDate =
@@ -288,8 +288,6 @@ function findSocialCell(socialTrackerRows = [], targetCol) {
         dateText: formatDateShort(rawDate),
     };
 }
-
-
 
 function hasNextManualStep(article) {
     return MANUAL_STEP_KEYS.some((key) => !article?.[key]);
@@ -572,7 +570,7 @@ export default function ArticlesPage() {
                     >
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ ...gridHeaderCellSx, width: '11.5%', px: 1 }}>Article Name</TableCell>
+                                <TableCell sx={{ ...gridHeaderCellSx, width: '20.5%', px: 1 }}>Article Name</TableCell>
                                 {ARTICLE_STEPS.map((st) => (
                                     <TableCell key={st.key} align="center" sx={{ ...gridHeaderCellSx, width: st.width }}>
                                         {st.label}
@@ -583,7 +581,7 @@ export default function ArticlesPage() {
                                         {col.label}
                                     </TableCell>
                                 ))}
-                                <TableCell align="center" sx={{ ...gridHeaderCellSx, width: '4.5%', borderRight: 'none' }}>
+                                <TableCell align="center" sx={{ ...gridHeaderCellSx, width: '5.5%', borderRight: 'none' }}>
                                     View
                                 </TableCell>
                             </TableRow>
@@ -607,9 +605,6 @@ export default function ArticlesPage() {
                                     const socialCells = SOCIAL_DELIVERABLE_COLS.map((col) =>
                                         findSocialCell(row.socialTrackerRows, col)
                                     );
-                                    if (row.skuCode === 'HJHJ') {
-                                        console.log('HJHJ socialTrackerRows:', JSON.stringify(row.socialTrackerRows, null, 2));
-                                    }
                                     return (
                                         <TableRow key={row.id} hover sx={{ '&:hover': { bgcolor: tokens.bg } }}>
                                             <TableCell sx={{ ...gridBodyCellSx, px: 1 }}>
