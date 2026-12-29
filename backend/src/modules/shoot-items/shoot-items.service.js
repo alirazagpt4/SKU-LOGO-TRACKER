@@ -109,13 +109,13 @@ export async function addShootItemToWorkOrder(workOrderId, input, actor) {
     if (!article) {
         throw createHttpError(404, 'NOT_FOUND', 'Article not found');
     }
-    if (!article.step1SampleReceived) {
-        throw createHttpError(
-            400,
-            'STEP_1_REQUIRED',
-            `Article ${article.skuCode} needs Sample Received (Step 1) done before Web & AI Shoot can be requested`,
-        );
-    }
+    // if (!article.step1SampleReceived) {
+    //     throw createHttpError(
+    //         400,
+    //         'STEP_1_REQUIRED',
+    //         `Article ${article.skuCode} needs Sample Received (Step 1) done before Web & AI Shoot can be requested`,
+    //     );
+    // }
 
     const resolvedAgencyId = input.agencyId ?? wo.agencyId;
     if (input.agencyId) {
@@ -194,13 +194,13 @@ export async function updateShootItemById(itemId, input, actor) {
         if (!article) {
             throw createHttpError(404, 'NOT_FOUND', 'Article not found');
         }
-        if (!article.step1SampleReceived) {
-            throw createHttpError(
-                400,
-                'STEP_1_REQUIRED',
-                `Article ${article.skuCode} needs Sample Received (Step 1) done before Web & AI Shoot can be requested`,
-            );
-        }
+        // if (!article.step1SampleReceived) {
+        //     throw createHttpError(
+        //         400,
+        //         'STEP_1_REQUIRED',
+        //         `Article ${article.skuCode} needs Sample Received (Step 1) done before Web & AI Shoot can be requested`,
+        //     );
+        // }
         data.articleId = input.articleId;
     }
 
