@@ -5,7 +5,7 @@
 > load hone se le kar screen par row render hone tak, har cheez kis se kyun
 > judi hui hai.
 >
-> **Aakhri baar code se milaya gaya: 2026-12-29** (commit `da9c222`).
+> **Aakhri baar code se milaya gaya: 2026-12-29** (commit `22702ba`, HEAD).
 >
 > Padhne ka tareeqa:
 > - Part 1–2 → stack + boot sequence (foundation)
@@ -14,10 +14,45 @@
 > - Part 10–12 → contract map, reference aur imandarana gaps
 >
 > ✅ Is round ka verification (abhi chala kar):
-> - `npx vite build` → **pass**, 3233 modules, `dist/assets/index-*.js` 792 KB (gzip 235 KB)
+> - `npx vite build` → **pass**, 3233 modules, 1.88s,
+>   `dist/assets/index-B0QEZEnk.js` 793.40 kB (gzip 234.98 kB)
 > - `npx eslint .` → **8 errors, 1 warning** (poori list Part 12.1 mein)
 >
 > Backend ka isi tarah ka naqsha: `BACKEND-FLOW.md`
+
+---
+
+## Is round mein kya naya hai (29 Dec, dobara milaya gaya)
+
+Pichla version commit `da9c222` par likha gaya tha. Us ke baad commit `22702ba`
+ne teen files badli — `ArticlesPage.jsx`, `ArticleDetailDrawer.jsx`,
+`WorkOrdersPage.jsx`. Teenon ka ek hi maqsad tha: **`cancelled` status ko sahi
+dikhana.** Jo kuch badla:
+
+1. **`findSocialCell` ab "assigned" ka faisla zyada sakhti se karta hai**
+   (`isAssignedCell`) — sirf `updatedAt` hone se cell ab "active" nahi banta.
+   Aur `rejected` ke liye alag branch aa gayi hai (pehle woh "In Progress"
+   dikhta tha). Part 8.1 mein naya code hai.
+
+2. **`normalizeWorkOrderItems` (Drawer) ab 4 status deta hai, 2 nahi** —
+   Rejected / Cancelled / Completed / In Progress. `buildStatusLabel()` helper
+   hata diya gaya, uski jagah `allCancelled` + `allResolved` + `hasApproved`
+   flags aa gaye. Part 8.2 mein naya code hai.
+
+3. **`normalizeSocialDeliverables` ab `cancelled` ka label bhi deta hai.**
+
+Jo cheez **nahi** badli: `SocialMediaTrackerPage` ka `STATUS_META` — wahan abhi
+bhi `cancelled` ki entry nahi hai, to tracker grid par cancelled cell **"Pending"**
+dikhta hai (Part 8.4, bug #2). Yani `cancelled` ka kaam ArticlesPage aur Drawer
+par poora ho gaya, Tracker par baaki hai.
+
+**Ek naya finding is round mein** (code dobara padhne se mila):
+
+> ⚠️ Frontend item requests par `strictRates: true` bhejta hai, par **backend
+> usey qubool hi nahi karta** — `social-items.schema.js` / `shoot-items.schema.js`
+> mein woh field hai hi nahi, aur Zod anjaan keys strip kar deta hai. Yani
+> "1 + N" create flow mein rate-card ka sakht check **kabhi nahi** lagta
+> (BACKEND-FLOW Part 14.6). Part 8.3e aur Part 10.2 mein tafseel.
 
 ---
 
@@ -158,7 +193,7 @@ src/
 │   └── Footer.jsx                26
 │
 ├── components/
-│   ├── ArticleDetailDrawer.jsx  795   ★ article ka poora detail modal
+│   ├── ArticleDetailDrawer.jsx  807   ★ article ka poora detail modal
 │   ├── DataTable.jsx            138   generic table (sirf kahin-kahin use)
 │   ├── FilterBar.jsx            102   generic filter bar (use nahi hota)
 │   ├── PageHeaderBanner.jsx      37   har page ka heading
@@ -167,11 +202,11 @@ src/
 │   └── StatusToggle.jsx          72   active/inactive pill switch
 │
 ├── pages/
-│   ├── WorkOrdersPage.jsx      2063   ★★ sab se bara (3 screens ek file mein)
+│   ├── WorkOrdersPage.jsx      2080   ★★ sab se bara (3 screens ek file mein)
 │   ├── AgenciesPage.jsx        1374   ★ list + form + detail modal
 │   ├── SocialMediaTrackerPage.jsx 951  ★ grid + detail modal
 │   ├── UsersPage.jsx            763
-│   ├── ArticlesPage.jsx         676   ★ main grid
+│   ├── ArticlesPage.jsx         707   ★ main grid
 │   ├── ContentTypesPage.jsx     520
 │   ├── LoginPage.jsx            193
 │   └── MasterDataPage.jsx        90   tabs wrapper
@@ -1130,7 +1165,7 @@ Sirf `SocialMediaTrackerPage` use karta hai (`needs_qa` cells par).
 
 | Component | Kahan use hota hai | Haalat |
 |---|---|---|
-| `PageHeaderBanner` | Articles, WorkOrders, Agencies, ContentTypes, Users, Tracker | ✅ har jagah |
+| `PageHeaderBanner` | Articles, WorkOrders, Agencies, ContentTypes, Users, Tracker | ✅ har jagah — ⚠️ par `subtitle` prop accept nahi karta (signature: `{ title, action }`), aur 7 call sites usey bhejte hain → har page ka subtitle chup-chaap gir jaata hai |
 | `StatusToggle` | Agencies, ContentTypes, Users | ✅ teenon jagah |
 | `PageLoader` (`TableSkeletonRows`) | sirf `DataTable` ke andar | ⚠️ pages apna "Loading..." text likhte hain |
 | `DataTable` | ⚠️ **kisi page mein import nahi** | har page apni `<Table>` likhta hai |
@@ -1149,7 +1184,7 @@ commits isi ko theek karne ki koshish hain.
 
 # PART 8 — PAGE-BY-PAGE FLOWS
 
-## 8.1 — `ArticlesPage` — main grid (676 lines)
+## 8.1 — `ArticlesPage` — main grid (707 lines)
 
 **Route:** `/articles` (yeh default landing page hai)
 
@@ -1317,29 +1352,67 @@ jawab deta hai. **Yani yeh frontend code backend ke ek known bug ka workaround h
 
 ### `findSocialCell` — "sab se achha status jeetega"
 
-```js
-// 1. Saare matching cells jama karo (saare WOs se)
-const candidates = [...];
-const active = candidates.filter(c => c && (c.itemId || c.postLink || c.liveAt || ...));
-if (active.length === 0) return { variant: 'dash', statusText: '—' };
+Yeh function commit `22702ba` mein badla hai — ab "assigned" ka faisla `isAssignedCell`
+karta hai, aur `rejected` ki apni branch hai.
 
-// 2. Latest pehle sort karo
+```js
+// 1. Saare matching cells jama karo (saare WOs se) — key se ya matchers se
+const candidates = [...];
+
+// 2. ⭐ "Assigned" kya hota hai (naya, sakht tareeqa)
+const isAssignedCell = (c) => {
+  if (!c || typeof c !== 'object') return false;
+
+  const hasIdentityOrEvent = Boolean(
+    c.itemId || c.socialItemId || c.workOrderId ||
+    c.postLink || c.liveAt || c.approvedAt || c.submittedAt
+  );                                    // ← updatedAt yahan NAHI hai (ahem)
+
+  const st = String(c.status || c.qaStatus || '').toLowerCase().trim();
+  const hasExplicitState =
+    st === 'approved' || st === 'live'    || st === 'cancelled' ||
+    st === 'rejected' || st === 'needs_qa' || st === 'in_progress' ||
+    (st === 'pending' && hasIdentityOrEvent);   // ← khaali 'pending' kaafi nahi
+
+  return hasIdentityOrEvent || hasExplicitState;
+};
+
+const active = candidates.filter(isAssignedCell);
+if (active.length === 0) return { variant: 'dash', statusText: '—', dateText: null };
+
+// 3. Latest pehle sort karo
 const sorted = [...active].sort((a, b) => tb - ta);   // liveAt || approvedAt || updatedAt || submittedAt
 
-// 3. ⭐ Kisi BHI WO mein approved/live hai to woh jeet gaya
+// 4. ⭐ Kisi BHI WO mein approved/live hai to woh jeet gaya
 const doneCell = sorted.find(c => ['approved','live'].includes(status(c)));
 if (doneCell) return { variant: 'done', statusText: st === 'live' ? 'Live' : 'Done', dateText };
 
-// 4. Warna latest cancelled hai to Cancelled
+// 5. Warna latest cancelled hai to Cancelled
 if (latestStatus === 'cancelled') return { variant: 'cancelled', statusText: 'Cancelled', dateText };
 
-// 5. Warna In Progress
+// 6. Warna latest rejected hai to Rejected  ← NAYA (pehle yeh "In Progress" dikhta tha)
+if (latestStatus === 'rejected')  return { variant: 'cancelled', statusText: 'Rejected', dateText };
+
+// 7. Warna In Progress
 return { variant: 'pending', statusText: 'In Progress', dateText };
 ```
 
-**Step 3 ka asool:** "kaam kahin bhi ho chuka hai to kaam ho chuka hai."
+**Step 2 mein `updatedAt` kyun hata diya gaya?** Backend ka `toColumn()` har
+column ke liye ek object banata hai — khaali cell ke liye bhi
+(`{ status: 'pending', itemId: null, ... }`, BACKEND-FLOW Part 8.7). Purana
+filter `c.status` ko bhi "assigned" maan leta tha, to **har** content type ka
+cell "In Progress" dikhta tha chahe us par kaam assign hi na hua ho. Ab sirf
+tab "assigned" hai jab koi asal pehchaan (`itemId`, `workOrderId`) ya koi asal
+waqea (`postLink`, `liveAt`, `approvedAt`, `submittedAt`) mojood ho — ya status
+khud kuch maani-khez keh raha ho.
+
+**Step 4 ka asool:** "kaam kahin bhi ho chuka hai to kaam ho chuka hai."
 Chahe teen WO mein se do cancel ho gaye hon, agar ek mein Reel approved hai to
 grid "Done" dikhayega. Yeh business ke lehaz se theek hai — SKU ka Reel ban chuka.
+
+**Step 5 aur 6 dono `variant: 'cancelled'` (grey) use karte hain**, sirf
+`statusText` alag hai ("Cancelled" vs "Rejected"). Yani grid par reject aur
+cancel ek hi rang mein dikhte hain — dono ka matlab "yeh cheez abhi nahi bani".
 
 ### 4 status variants (rang)
 
@@ -1377,7 +1450,7 @@ const CANCELLED_BG = '#F3F4F6'; CANCELLED_BORDER = '#9CA3AF'; CANCELLED_TEXT = '
 > ```
 > Har render par, har page par. Production bundle mein shamil hai.
 
-## 8.2 — `ArticleDetailDrawer` — detail modal (795 lines)
+## 8.2 — `ArticleDetailDrawer` — detail modal (807 lines)
 
 Naam "Drawer" hai par asal mein `<Dialog maxWidth="md">` hai (920px).
 
@@ -1467,12 +1540,48 @@ sirf items deta hai, jin mein `workOrder` nested hota hai
 (BACKEND-FLOW `articleSelect`). To frontend ko items se WO reconstruct karni
 parti hai.
 
-Status jama karne ka tareeqa:
+Status jama karne ka tareeqa (`22702ba` mein phaila diya gaya — ab 5 flags, 2 nahi):
 ```js
-existing.hasRejected = existing.hasRejected || isRejected;   // koi ek reject → rejected
-existing.allApproved = existing.allApproved && isApproved;   // sab approved → completed
-existing.completedAt = maxDateIso(existing.completedAt, completedAt);  // sab se aakhri
+// har item par teen sawal: approved? rejected? cancelled?
+existing.hasRejected  = existing.hasRejected  || isRejected;    // koi ek reject → Rejected
+existing.hasApproved  = existing.hasApproved  || isApproved;    // ← NAYA
+existing.allApproved  = existing.allApproved  && isApproved;
+existing.allCancelled = existing.allCancelled && isCancelled;   // ← NAYA
+existing.allResolved  = existing.allResolved  && (isApproved || isCancelled);  // ← NAYA
+existing.completedAt  = maxDateIso(existing.completedAt, completedAt);  // sab se aakhri
 ```
+
+Aur un flags se label aur "completed" ka faisla:
+```js
+const isCompleted =
+  entry.allApproved ||                                              // (1) sab approved
+  (entry.allResolved && entry.hasApproved && !entry.hasRejected) ||  // (2) kuch approved,
+                                                                    //     baaki cancelled
+  Boolean(entry.completedAt && !entry.hasRejected && !entry.allCancelled);  // (3) timestamp hai
+
+const statusLabel = entry.hasRejected ? 'Rejected'
+                  : entry.allCancelled ? 'Cancelled'
+                  : isCompleted        ? 'Completed'
+                  :                      'In Progress';
+```
+
+**Branch (2) hi is round ki asal tabdeeli hai:** agar ek WO mein 3 items the,
+1 approve hua aur 2 cancel, to purana code `allApproved === false` dekh kar usey
+hamesha "In Progress" dikhata rehta — chahe us WO par ab kuch bacha hi na ho.
+Ab `allResolved && hasApproved && !hasRejected` usey "Completed" keh deta hai.
+
+**Aur `allCancelled` ki apni branch:** poora WO cancel ho gaya to woh "Cancelled"
+dikhta hai, "In Progress" nahi. Purana `buildStatusLabel(allApproved)` helper
+(jo sirf `Completed`/`In Progress` deta tha) hata diya gaya hai.
+
+> Chhota nukta: `entry.isCancelled` bhi return hota hai, par woh sirf UI ke
+> styling ke liye hai — `statusLabel` pehle hi "Cancelled" keh chuka hota hai.
+
+Isi commit mein `normalizeSocialDeliverables` mein bhi ek line add hui:
+```js
+else if (rawStatus === 'cancelled') statusLabel = 'Cancelled';
+```
+Warna cancelled deliverable `chosen.status` ka raw string ("cancelled") dikhata.
 
 Type label flags se banta hai:
 ```js
@@ -1503,7 +1612,7 @@ Nateeja: `useArticleDetail.js` (45 lines) **poore app mein kahin import nahi hot
 Dead file. React Query ka cache key same hai, to dono ek hi data dekhte — par
 code do jagah hai.
 
-## 8.3 — `WorkOrdersPage` — teen screens ek file mein (2063 lines)
+## 8.3 — `WorkOrdersPage` — teen screens ek file mein (2080 lines)
 
 Yeh app ka sab se bara aur sab se pechida hissa hai.
 
@@ -1514,9 +1623,9 @@ const [viewMode, setViewMode] = useState('list');   // 'list' | 'create' | 'view
 ```
 
 ```
-viewMode === 'create' → <WorkOrderCreateFullPage />    (575 lines)
-viewMode === 'view'   → <WorkOrderDetailFullPage />    (328 lines)
-warna                 → list table                     (inline)
+viewMode === 'create' → <WorkOrderCreateFullPage />    (lines 350–926,  577)
+viewMode === 'view'   → <WorkOrderDetailFullPage />    (lines 927–1256, 330)
+warna                 → list table                     (inline, 1800–2080)
 ```
 
 **Routing kyun nahi use ki?** `/work-orders/new` aur `/work-orders/:id` zyada
@@ -1778,6 +1887,41 @@ catch (err) {
 karta hai, aur woh atomic hai. Yeh sab se bara improvement hai jo is page mein
 ho sakta hai.
 
+### ⚠️ `strictRates: true` in requests par bekaar hai (naya finding)
+
+Dono jagah frontend `strictRates: true` bhejta hai:
+```js
+// REQUEST 1 — POST /work-orders
+await createMutation.mutateAsync({ ..., category: form.category, strictRates: true });
+
+// REQUEST 2..N+1 — POST /work-orders/:id/social-items (ya shoot-items)
+const payload = { articleId, size, color, price: entry.lockedPrice, strictRates: true };
+```
+
+- **Request 1 par** flag backend ke `createWorkOrderSchema` mein mojood hai, par
+  us request mein `socialItems`/`shootItems` hain hi nahi — to strict check ke
+  liye koi item hi nahi hota. Flag chalta hai, kaam kuch nahi karta.
+- **Request 2..N+1 par** backend ke `createSocialItemSchema` /
+  `createShootItemSchema` mein `strictRates` naam ka field **hai hi nahi**, aur
+  Zod anjaan keys chup-chaap strip kar deta hai → service ko `undefined` milta
+  hai → `strict: false` (BACKEND-FLOW Part 14.6).
+
+**Nateeja:** poore create flow mein rate-card ka sakht check (`RATE_DISABLED`)
+**kabhi nahi** lagta. Abhi yeh nuqsaan nahi karta kyunke page khud `entries`
+banate waqt check kar leta hai:
+```js
+const rate = lookupRateEntry(form.category, typeKey, createRateMaps);
+if (rate?.enabled === false || rate?.price == null)
+  return setCreateFormError('Rate card par yeh content type active/priced nahi hai.');
+```
+Yani **asal rate-card enforcement poori tarah client par hai**, server par nahi.
+Agar page khulne ke baad admin woh rate band kar de, to backend 400 dene ke
+bajaye frontend ki bheji hui `price` qubool kar lega.
+
+**Hal:** backend ke item schemas mein `strictRates: z.boolean().optional()` add
+karein (do line), ya behtar — nested-items wala atomic payload use karein jahan
+flag pehle se kaam karta hai.
+
 ### 8.3f — QA actions (detail view par)
 
 ```js
@@ -1877,7 +2021,7 @@ pehle sort karta hai, aur har item par 20 entries cap karta hai.
 hai — taake do tabs ek doosre ka log na mitayein.
 
 **Yeh kyun hai?** Backend par koi audit-log table nahi
-(BACKEND-FLOW Part 14.6). To yeh "kis ne kab kya kiya" ko kam az kam ek browser
+(BACKEND-FLOW Part 14.7). To yeh "kis ne kab kya kiya" ko kam az kam ek browser
 mein dikhata hai.
 
 > ⚠️ **Teen bare masle:**
@@ -2044,6 +2188,11 @@ final maqsad hai.
 > Cancelled cell **"Pending"** dikhata hai. Yeh ek asal bug hai — cancel kiya
 > hua kaam "abhi karna hai" dikhta hai.
 > **Fix:** `cancelled: { label: 'Cancelled', bg: tokens.surfaceMuted, color: tokens.inkFaint }`.
+>
+> **Aur ab yeh aur numaya ho gaya hai:** commit `22702ba` ne `ArticlesPage` aur
+> `ArticleDetailDrawer` dono mein cancelled ko theek kar diya (Part 8.1, 8.2) —
+> yani ek hi cancelled item ab ArticlesPage par "Cancelled" aur Tracker par
+> "Pending" dikhta hai. Do screens, ek hi data, do alag jawab.
 
 ### `orderedModalColumns` — detail modal mein active pehle
 
@@ -2479,6 +2628,13 @@ Dono ka matlab hai: backend ka logic client par dobara likhna.
 | `qaNote` reject par lazmi | `social/shoot-items.schema.js` | `confirmRejectItem` | ✅ |
 | Article step 6 gate | `articles.service.js` | ⚠️ frontend par **nahi** | — |
 | `agencyId` admin par null | `users.service.js` | `UsersPage.handleSubmit` | ✅ |
+| **Rate-card enforcement (strict)** | `resolveItemPrice({ strict })` — item endpoints par flag strip | `handleCreateSubmit` ka `rate?.price == null` check | ❌ **sirf frontend par chalta hai** |
+
+**Aur ek:** cancelled/rejected ka label ab teen jagah alag-alag banta hai —
+`ArticlesPage.findSocialCell` (Cancelled + Rejected, dono grey),
+`Drawer.normalizeWorkOrderItems` (Rejected / Cancelled / Completed / In Progress),
+aur `SocialMediaTrackerPage.STATUS_META` (jahan `cancelled` hai hi nahi).
+Pehli do `22702ba` mein theek hui, teesri reh gayi.
 
 **Sab se khatarnaak teen:**
 1. **WO status ke 4 implementations** (backend + 3 pages) — teen alag label sets
@@ -2546,12 +2702,12 @@ Yani `npm run build` chalaye bina backend start karne par har non-API route par
 ## 11.4 — Build ka current size
 
 ```
-dist/index.html                  0.73 kB  (gzip 0.42 kB)
-dist/assets/index-BJGbu4H8.js  792.64 kB  (gzip 234.83 kB)
+dist/index.html                  0.73 kB  (gzip   0.42 kB)
+dist/assets/index-B0QEZEnk.js  793.40 kB  (gzip 234.98 kB)
 ```
-3233 modules, 2 seconds.
+3233 modules, 1.88 seconds.
 
-> ⚠️ Ek hi 792 KB chunk. Vite khud warn karta hai. Wajah: MUI poora, aur
+> ⚠️ Ek hi 793 KB chunk. Vite khud warn karta hai. Wajah: MUI poora, aur
 > `App.jsx` mein saare pages **static imports** hain. `React.lazy()` + dynamic
 > `import()` se har page apna chunk ban jaata — pehla load bohot halka ho jaata.
 
@@ -2583,7 +2739,7 @@ ko. Isi liye dono chahiye.
 
 ```
 src/components/ArticleDetailDrawer.jsx
-  392:11  warning  'fallbackList' conditional could make useMemo deps change every render
+  404:11  warning  'fallbackList' conditional could make useMemo deps change every render
                    react-hooks/exhaustive-deps
 
 src/context/AuthContext.jsx
@@ -2605,9 +2761,11 @@ src/pages/ContentTypesPage.jsx
   134:29  error  Redundant Boolean call  (no-extra-boolean-cast)
 
 src/pages/WorkOrdersPage.jsx
-   933:11  error  'totalQty' is assigned a value but never used
-  1261:12  error  'editForm' is assigned a value but never used
-  1263:31  error  'setEditAuditByItemId' is assigned a value but never used
+   950:11  error  'totalQty' is assigned a value but never used
+                 ↳ WorkOrderDetailFullPage calculate karta hai, footer mein
+                   sirf rejected/approved/total amount dikhate hain
+  1278:12  error  'editForm' is assigned a value but never used
+  1280:31  error  'setEditAuditByItemId' is assigned a value but never used
 ```
 
 Saare chhote hain, par `AgenciesPage:252` aur `WorkOrdersPage` ke dead state
@@ -2617,23 +2775,25 @@ asal cheezein batate hain (removed features ki baqiyaat).
 
 | # | Bug | Kahan | Asar |
 |---|---|---|---|
-| 1 | `useAuth()` se `user` destructure (woh `actor` hai) | `WorkOrdersPage:1241`, `AgenciesPage:867` | audit log mein naam nahi; `canViewPricing` sirf `isAdmin` |
-| 2 | `STATUS_META` mein `cancelled` nahi | `SocialMediaTrackerPage:43` | cancelled cell **"Pending"** dikhata hai |
+| 1 | `useAuth()` se `user` destructure (woh `actor` hai) | `WorkOrdersPage:1258`, `AgenciesPage:867` | audit log mein naam nahi; `canViewPricing` sirf `isAdmin` |
+| 2 | `STATUS_META` mein `cancelled` nahi | `SocialMediaTrackerPage:43` | cancelled cell **"Pending"** dikhata hai (ArticlesPage + Drawer par yeh `22702ba` mein theek ho gaya, Tracker reh gaya) |
 | 3 | Optimistic patch array check galat | `WorkOrdersPage.handleCancelItem` | patch aur rollback dono no-op |
-| 4 | `getWorkOrderTotalQty` shoot par `1` deta hai | `WorkOrdersPage:264` | backend `0` deta hai — do alag number |
-| 5 | `articlesApi.updateStep` mojood nahi | `ArticleDetailDrawer:363` | pehla `if` hamesha false (dead branch) |
+| 4 | `getWorkOrderTotalQty` shoot par `1` deta hai | `WorkOrdersPage:281` | backend `0` deta hai — do alag number |
+| 5 | `articlesApi.updateStep` mojood nahi | `ArticleDetailDrawer:375` | pehla `if` hamesha false (dead branch) |
 | 6 | `authApi.me()` — backend par route nahi | `auth.api.js:6` | dead code |
-| 7 | Debug `console.log` production mein | `ArticlesPage:579` | har render par, `HJHJ` SKU par |
+| 7 | Debug `console.log` production mein | `ArticlesPage:610–612` | har render par, `HJHJ` SKU par |
 | 8 | `showHeader` prop ContentTypesPage accept nahi karta | `MasterDataPage:86` | ContentTypes tab par double heading |
 | 9 | Client-side WO code sequence race-prone | `WorkOrdersPage.getNextWorkOrderCode` | do log ek saath → 409 CONFLICT |
 | 10 | `'manager'` role jo exist hi nahi karta | `AgenciesPage.canViewPricing` | dead condition |
 | 11 | `pageTitle` prop Navbar ko kabhi pass nahi hota | `SpaLayout` → `Navbar` | title hamesha "SKU Media Tracker" |
 | 12 | `Sidebar` ka `adminOnly` filter bekaar | `Sidebar:38` | koi item par flag set nahi |
+| 13 | **`subtitle` prop kahin render hi nahi hota** | `PageHeaderBanner({ title, action })` vs 7 call sites | 6 pages apna subtitle likhte hain (Articles, WorkOrders, Agencies ×2, ContentTypes, Users, Tracker) — screen par ek bhi nahi dikhta |
+| 14 | **`strictRates: true` item requests par strip ho jaata hai** | `WorkOrdersPage.handleCreateSubmit` → backend item schemas | rate-card enforcement sirf client par; server par `RATE_DISABLED` kabhi nahi (Part 8.3e) |
 
 ## 12.3 — Structural debt
 
-**1. `WorkOrdersPage.jsx` 2063 lines mein 3 screens.**
-`WorkOrderCreateFullPage` (575) aur `WorkOrderDetailFullPage` (328) alag files
+**1. `WorkOrdersPage.jsx` 2080 lines mein 3 screens.**
+`WorkOrderCreateFullPage` (577) aur `WorkOrderDetailFullPage` (330) alag files
 mein hone chahiyein. Abhi 29 props ek component ko pass hote hain.
 
 **2. "1 + N" create pattern (Part 8.3e).**
@@ -2655,7 +2815,7 @@ ArticlesPage hard-coded Material green/orange, Tracker theme tokens.
 **7. Hard-coded API IP `.env` mein committed.**
 Backend hi frontend serve karta hai, to relative `/api/v1` kaafi hota.
 
-**8. Ek 792 KB chunk, code splitting nahi.**
+**8. Ek 793 KB chunk, code splitting nahi.**
 
 **9. ArticlesPage ke 4 social columns hard-coded.**
 Naya content type grid mein dikhega hi nahi (Tracker page par dikhega).
@@ -2717,10 +2877,13 @@ SAB SE BARI 3 CHEEZEIN JO SAMAJHNI HAIN
   3. "1 + N" create        — POST /work-orders phir N × POST items
                             ⚠️ atomic nahi; backend nested payload leta hai
 
-SAB SE BARE 3 MASLE
+SAB SE BARE 4 MASLE
   1. `user` vs `actor` (2 pages) — audit naam + pricing gate toota hua
   2. Tracker par `cancelled` → "Pending" dikhta hai
+     (ArticlesPage aur Drawer par yeh 29 Dec ko theek ho gaya, Tracker reh gaya)
   3. WO status/totals ke 4 alag implementations (3 frontend + 1 backend)
+  4. `strictRates` item requests par strip ho jaata hai → rate-card ka
+     enforcement sirf client par hai, server par nahi
 
 JAB KUCH TOOTE
   Network tab → request gayi? → `error.code` dekho → BACKEND-FLOW Part 12.2

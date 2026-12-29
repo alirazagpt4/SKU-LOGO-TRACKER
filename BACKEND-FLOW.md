@@ -23,9 +23,33 @@
 
 ---
 
-## Is round mein kya naya hai (22 Dec → 29 Dec)
+## Is round mein kya naya hai (29 Dec, dobara milaya gaya)
 
-Agar aapne pichla version padh liya hai, to sirf yeh teen cheezein nayi hain:
+**Backend code is round mein bilkul nahi badla.** Aakhri backend commit
+`420e268` hai (`social-media-tracker.service.js`); us ke baad ke saare commits
+sirf frontend ke hain. Yani Part 1–13 ka naqsha jyun ka tyun sahi hai — poora
+`src/` dobara padh kar milaya gaya hai (file by file, 20 modules + 5 middleware
++ 3 config).
+
+Is round mein **ek naya masla dhoonda gaya** jo pehle kisi version mein nahi tha:
+
+> ⚠️ **`strictRates` aur `preserveManualPrices` item endpoints par chup-chaap
+> gir jaate hain.** Dono flags sirf `work-orders.schema.js` mein declared hain.
+> `social-items.schema.js` / `shoot-items.schema.js` mein inka zikr hi nahi, aur
+> Zod `z.object()` by default anjaan keys **strip** kar deta hai. Yani
+> `POST /work-orders/:id/social-items` par `strictRates: true` bhejne ke
+> bawajood service ko `input.strictRates === undefined` milta hai →
+> `resolveItemPrice({ strict: false })`.
+>
+> **Asar (yeh theoretical nahi, asal app ka raasta hai):** frontend work order
+> "1 + N" tareeqe se banata hai (pehle khaali WO, phir har item alag request) —
+> aur items wali requests par strict mode kabhi lagta hi nahi. Matlab asal
+> system mein **`RATE_DISABLED` kabhi fire nahi hota**. Agar rate card par type
+> band ho, to backend 400 dene ke bajaye frontend ki bheji hui price chup-chaap
+> save kar leta hai. Isi tarah `preserveManualPrices` bhi items par bekaar hai.
+> Poori tafseel Part 8.5 aur Part 14.6 mein.
+
+Pichle round (22 Dec → 29 Dec) ki teen tabdeeliyan, jo ab bhi mojooda haalat hain:
 
 1. **Work order ab 4 paise ke khaane rakhta hai, 2 nahi.**
    `rejectedAmount` aur `approvedAmount` nayi columns hain (`totalAmount` aur
@@ -1305,6 +1329,13 @@ function resolveItemPrice({ rate, overridePrice, label, strict = false }) {
 card par enabled price hai to bheji hui price **ignore** ho jaati hai. Yeh
 "agency ka rate card hi sach hai" wale asool ka seedha nateeja hai.
 
+> ⚠️ **`strictRates` sirf DO raaston par chalta hai:** yeh wala
+> (`POST /work-orders` nested items ke saath) aur agency switch
+> (`PATCH /work-orders/:id`). Item endpoints
+> (`POST /work-orders/:id/social-items` waghaira) par woh Zod se strip ho jaata
+> hai — aur frontend asal mein wahi raasta use karta hai. Tafseel Part 8.5 aur
+> Part 14.6 mein.
+
 ## 8.3b — ITEM LOCKING: markazi asool
 
 ### Asool ek line mein
@@ -1658,6 +1689,8 @@ maloom nahi, to purani price rakho — `null` mat karo."
        input.agencyId diya? → assertAgencyAccess phir se
  9  findAgencyWithRatesById → 404
 10  resolveItemPrice({ rate: contentRateMap.get(contentTypeId), ... })
+      ⚠️ strict: Boolean(input.strictRates) — par `strictRates` schema mein
+         hai hi nahi, to Zod usey strip kar deta hai → strict HAMESHA false
 11  normalizePositiveQty(qty) → default 1
 12  liveAt ka hisaab:
        parsedLiveAt    = input.liveAt ? new Date(input.liveAt) : null
@@ -1697,6 +1730,63 @@ if (input.postLink !== undefined) {
 ```
 Teesri haalat: link laga tha aur `existing.liveAt` pehle se hai → timestamp
 dobara nahi badalta (wahi idempotent asool jo Part 8.2 mein tha).
+
+### ⚠️ `strictRates` yahan kaam nahi karta (naya finding)
+
+Service mein yeh likha hai:
+```js
+// social-items.service.js — addSocialItemToWorkOrder
+const resolvedPrice = resolveItemPrice({
+  rate: contentRateMap.get(input.contentTypeId),
+  overridePrice: input.price,
+  label: contentType.label || 'Content type',
+  strict: Boolean(input.strictRates),      // ← hamesha false
+});
+```
+
+Lekin `createSocialItemSchema` mein `strictRates` naam ka koi field **hai hi
+nahi**:
+```js
+export const createSocialItemSchema = z.object({
+  articleId, contentTypeId, agencyId, size, color, qty, price, postLink,
+  liveAt, qaNote,          // ← bas. strictRates nahi.
+});
+```
+
+Zod ka `z.object()` default mein **anjaan keys strip** karta hai (`.strict()`
+nahi lagaya gaya). Controller parsed value service ko deta hai:
+```js
+const input = createSocialItemSchema.parse(req.body);   // strictRates ghayab
+const item = await addSocialItemToWorkOrder(id, input, req.user);
+```
+
+To `input.strictRates` hamesha `undefined` → `strict: false`.
+
+**Bilkul yahi masla 4 jagah hai:**
+
+| Function | Flag jo gir jaata hai | Nateeja |
+|---|---|---|
+| `addSocialItemToWorkOrder` | `strictRates` | `RATE_DISABLED` kabhi throw nahi hota |
+| `updateSocialItemById` | `strictRates`, `preserveManualPrices` | purani price kabhi preserve nahi hoti |
+| `addShootItemToWorkOrder` | `strictRates` | wahi |
+| `updateShootItemById` | `strictRates`, `preserveManualPrices` | wahi |
+
+**Kyun yeh sirf kaghazi masla nahi:** frontend work order "1 + N" tareeqe se
+banata hai — `POST /work-orders` (bina items ke, jahan `strictRates` chalta hai
+par kuch karne ko hai nahi), phir har item ke liye alag
+`POST /work-orders/:id/social-items` (jahan flag gir jaata hai). Yani **asal app
+ke raaste mein strict mode kabhi nahi lagta.**
+
+Asar: agar page khulne ke baad admin rate card par woh type band kar de, to item
+add karte waqt backend 400 `RATE_DISABLED` dene ke bajaye frontend ki bheji hui
+`price` chup-chaap qubool kar lega (kyunke `hasEnabledCardPrice` false hai aur
+`strict` bhi false, to woh `overridePrice` wali branch par chala jaata hai).
+
+**Hal (do line ka):** dono item schemas mein add karein:
+```js
+strictRates: z.boolean().optional(),
+preserveManualPrices: z.boolean().optional(),   // sirf update schemas mein
+```
 
 ## 8.6 — Flow: QA approve/reject/cancel
 
@@ -2396,19 +2486,19 @@ PATCH  /api/v1/work-orders/:id                     a/e    { category?, agencyId?
 DELETE /api/v1/work-orders/:id                     admin  ⚠️ CASCADE (items)
 ```
 
-**Social items**
+**Social items** (⚠️ `strictRates` / `preserveManualPrices` yahan accept nahi hote — Part 14.6)
 ```
 GET    /api/v1/work-orders/:id/social-items        a/e/v
-POST   /api/v1/work-orders/:id/social-items        a/e
-PATCH  /api/v1/work-orders/social-items/:itemId    a/e
+POST   /api/v1/work-orders/:id/social-items        a/e    { articleId, contentTypeId, agencyId?, size, color?, qty?, price?, postLink?, liveAt?, qaNote? }
+PATCH  /api/v1/work-orders/social-items/:itemId    a/e    (saare fields optional + qaStatus; reject par qaNote lazmi)
 DELETE /api/v1/work-orders/social-items/:itemId    a/e
 ```
 
-**Shoot items**
+**Shoot items** (⚠️ wahi flag masla)
 ```
 GET    /api/v1/work-orders/:id/shoot-items         a/e/v
-POST   /api/v1/work-orders/:id/shoot-items         a/e
-PATCH  /api/v1/work-orders/shoot-items/:itemId     a/e
+POST   /api/v1/work-orders/:id/shoot-items         a/e    { articleId, shootType, agencyId?, size, color?, price?, qaNote? }
+PATCH  /api/v1/work-orders/shoot-items/:itemId     a/e    (saare fields optional + qaStatus; reject par qaNote lazmi)
 DELETE /api/v1/work-orders/shoot-items/:itemId     a/e
 ```
 
@@ -2433,7 +2523,7 @@ GET    /api/v1/social-media-tracker                a/e/v   → { columns, rows }
 | `VALIDATION_ERROR` | 400 | controller Zod parse + galat price + galat qty |
 | `STEP_1_REQUIRED` | 400 | web_shoot bina Sample Received ke |
 | `STEP_6_REQUIRED` | 400 | social bina Live on Shopify ke |
-| `RATE_DISABLED` | 400 | strictRates + card par type enabled nahi |
+| `RATE_DISABLED` | 400 | strictRates + card par type enabled nahi (⚠️ sirf `POST /work-orders` nested items aur agency-switch se — item endpoints par flag strip ho jaata hai, Part 14.6) |
 | `INVALID_CATEGORY` | 400 | social item web_shoot WO mein (ya ulta) |
 | `INACTIVE_CONTENT_TYPE` | 400 | band content type ka item |
 | `LIVE_LINK_REQUIRED` | 400 | liveAt bina postLink ke |
@@ -2717,7 +2807,33 @@ lena hoga), ya kam az kam fail hone par `logger.error` karein.
 | Pagination | koi endpoint pagination support nahi karta — `findMany` hamesha poori list deta hai |
 | Test coverage | sirf 7 tests: health, 404, toota JSON, aur `validate` middleware. **Kisi business rule ka test nahi** |
 
-## 14.6 — Jo bilkul mojood nahi
+## 14.6 — Zod strip ki wajah se marte hue flags (naya)
+
+Yeh masla Part 8.5 mein poora likha hai; yahan sirf khulasa:
+
+| Jagah | Flag | Declared kahan hai | Item schema mein? | Nateeja |
+|---|---|---|---|---|
+| `addSocialItemToWorkOrder` | `strictRates` | sirf `work-orders.schema.js` | ❌ | `strict: false` hamesha |
+| `addShootItemToWorkOrder` | `strictRates` | sirf `work-orders.schema.js` | ❌ | `strict: false` hamesha |
+| `updateSocialItemById` | `strictRates` + `preserveManualPrices` | sirf `work-orders.schema.js` | ❌ | strict off, preserve off |
+| `updateShootItemById` | `strictRates` + `preserveManualPrices` | sirf `work-orders.schema.js` | ❌ | strict off, preserve off |
+
+**Jar (root cause):** `z.object()` bina `.strict()` ke anjaan keys chup-chaap
+hata deta hai. Service ko `input` parsed value milti hai, `req.body` nahi.
+
+**Do asar:**
+1. `RATE_DISABLED` (400) asal app ke raaste se kabhi nahi aata — kyunke frontend
+   items hamesha item endpoints se banata hai (Part 8.5).
+2. `preserveManualPrices` items par bekaar hai. Agency switch wale raaste
+   (`PATCH /work-orders/:id`) par woh theek chalta hai, kyunke wahan schema mein
+   declared hai.
+
+**Nukta jo yahan se seekhne wala hai:** jo flag service padhti hai, woh us
+module ke apne schema mein hona chahiye — warna woh flag "code mein likha hua
+par kabhi na chalne wala" ban jaata hai, aur test na hone ki wajah se koi pakrta
+bhi nahi.
+
+## 14.7 — Jo bilkul mojood nahi
 
 - **Refresh tokens** — 12 ghante baad dobara login
 - **Password reset / change password** — koi endpoint nahi
@@ -2759,10 +2875,12 @@ AUTH
   login(username) → JWT 12h → har request par DB check (deactivate turant)
   authorize(roles) route par  +  assertAgencyAccess service mein
 
-DO SAB SE BARE MASLE
+TEEN SAB SE BARE MASLE
   1. schema.prisma ≠ migrations (2 tables, 9 columns, 4 enum farq)
      → fresh DB par yeh code chalega hi nahi
   2. username login par hai, par seed aur authenticate abhi email par khare hain
+  3. strictRates / preserveManualPrices item schemas mein nahi → Zod strip
+     kar deta hai → asal app ke raaste mein RATE_DISABLED kabhi fire nahi hota
 
 JAB KUCH TOOTE
   error.code padho → Part 12.2 → seedha us service function par jao
