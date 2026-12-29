@@ -4,7 +4,7 @@
 > (`backend/src`, `backend/prisma`). Maqsad: ek hi jagah par pura naqsha —
 > server start hone se le kar HTTP response tak, har cheez kis se kyun judi hai.
 >
-> **Aakhri baar code se milaya gaya: 2026-12-29** (commit `da9c222`).
+> **Aakhri baar code se milaya gaya: 2026-12-29** (commit `22702ba`, HEAD).
 >
 > Padhne ka tareeqa:
 > - Part 1–3 → concept + database (foundation)
@@ -13,9 +13,10 @@
 > - Part 12–14 → reference tables aur imandarana gaps
 >
 > ✅ Is round ka verification (abhi chala kar):
-> - `npx vitest run` → **2 files / 7 tests pass**
+> - `npx vitest run` → **2 files / 7 tests pass** (3.4s)
 > - `npx eslint .` → **0 errors, 14 warnings** (saare `prisma/seed.js` ke `console`)
-> - `npx vite build` (frontend) → **pass**, `dist/` bana (backend isi ko serve karta hai)
+> - `npx vite build` (frontend) → **pass**, 3233 modules, `dist/` bana
+>   (backend isi ko serve karta hai)
 >
 > Live database reachable nahi thi, to jo baat sirf DB rows mein hoti hai woh
 > yahan nahi likhi — sirf code se jo sabit ho woh likha hai.
