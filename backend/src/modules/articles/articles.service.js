@@ -16,6 +16,22 @@ const STEP_FIELDS = [
     { flag: 'step6LiveOnShopify', timestamp: 'step6LiveOnShopifyAt' },
 ];
 
+const CLASSIFICATION_FIELDS = [
+    'articleCode',
+    'articleColor',
+    'articleDepartment',
+    'articleClass',
+    'articleSubclass',
+    'articleType',
+];
+
+function normalizeNullableString(value) {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    const trimmed = String(value).trim();
+    return trimmed === '' ? null : trimmed;
+}
+
 export function deriveOverallStatus(steps) {
     const completedCount = STEP_FIELDS.filter(({ flag }) => Boolean(steps[flag])).length;
 
@@ -47,6 +63,12 @@ function buildWhereClause(filters = {}) {
     if (filters.q) {
         where.OR = [
             { skuCode: { contains: filters.q, mode: 'insensitive' } },
+            { articleCode: { contains: filters.q, mode: 'insensitive' } },
+            { articleColor: { contains: filters.q, mode: 'insensitive' } },
+            { articleDepartment: { contains: filters.q, mode: 'insensitive' } },
+            { articleClass: { contains: filters.q, mode: 'insensitive' } },
+            { articleSubclass: { contains: filters.q, mode: 'insensitive' } },
+            { articleType: { contains: filters.q, mode: 'insensitive' } },
             { name: { contains: filters.q, mode: 'insensitive' } },
             { vendor: { contains: filters.q, mode: 'insensitive' } },
         ];
@@ -88,10 +110,15 @@ export async function createNewArticle(input, actorUserId) {
         step6LiveOnShopify: false,
     };
 
+    const classificationData = Object.fromEntries(
+        CLASSIFICATION_FIELDS.map((field) => [field, normalizeNullableString(input[field]) ?? null])
+    );
+
     return createArticle({
         skuCode: input.skuCode,
-        name: input.name ?? null,
-        vendor: input.vendor ?? null,
+        ...classificationData,
+        name: normalizeNullableString(input.name) ?? null,
+        vendor: normalizeNullableString(input.vendor) ?? null,
         ...initialSteps,
         overallStatus: deriveOverallStatus(initialSteps),
         createdById: actorUserId,
@@ -114,11 +141,17 @@ export async function updateArticleById(id, input, actorUserId) {
     };
 
     if (input.name !== undefined) {
-        data.name = input.name;
+        data.name = normalizeNullableString(input.name);
     }
 
     if (input.vendor !== undefined) {
-        data.vendor = input.vendor;
+        data.vendor = normalizeNullableString(input.vendor);
+    }
+
+    for (const field of CLASSIFICATION_FIELDS) {
+        if (input[field] !== undefined) {
+            data[field] = normalizeNullableString(input[field]);
+        }
     }
 
     const mergedSteps = {};

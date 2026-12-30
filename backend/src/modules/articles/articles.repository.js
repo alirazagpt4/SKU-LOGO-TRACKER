@@ -10,6 +10,12 @@ const userSummarySelect = {
 export const articleSelect = {
     id: true,
     skuCode: true,
+    articleCode: true,
+    articleColor: true,
+    articleDepartment: true,
+    articleClass: true,
+    articleSubclass: true,
+    articleType: true,
     name: true,
     vendor: true,
     dateAdded: true,
