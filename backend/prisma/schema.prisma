@@ -95,6 +95,12 @@ model User {
 model Article {
   id        String   @id @default(uuid()) @db.Uuid
   skuCode   String   @unique @map("sku_code")
+  articleCode     String?   @map("article_code")
+  articleColor    String?   @map("article_color")
+  articleDepartment String? @map("article_department")
+  articleClass    String?   @map("article_class")
+  articleSubclass String?   @map("article_subclass")
+  articleType     String?   @map("article_type")
   name      String?
   vendor    String?
   dateAdded DateTime @default(now()) @map("date_added") @db.Date
