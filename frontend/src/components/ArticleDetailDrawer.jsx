@@ -21,6 +21,16 @@ import { articlesApi } from '../api/articles.api';
 import { workOrdersApi } from '../api/workOrders.api';
 import { tokens } from '../theme/theme';
 
+const CLASSIFICATION_DETAILS = [
+    { key: 'articleCode', label: 'Article Code' },
+    { key: 'articleColor', label: 'Color' },
+    { key: 'articleDepartment', label: 'Department' },
+    { key: 'articleClass', label: 'Class' },
+    { key: 'articleSubclass', label: 'Subclass' },
+    { key: 'articleType', label: 'Type' },
+];
+
+
 const STEPS_SUMMARY = [
     // {
     //     key: 'step1SampleReceived',
@@ -330,19 +340,27 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
 }
 
 const sectionTitleSx = {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: 600,
-    letterSpacing: '0.06em',
+    letterSpacing: '0.07em',
     textTransform: 'uppercase',
     color: tokens.inkSoft,
-    mb: 1,
+    mb: 0.85,
+    lineHeight: 1.2,
 };
 
 const gridSx = {
     display: 'grid',
     gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
-    gap: 1.25,
+    gap: 1,
 };
+
+const socialGridSx = {
+    display: 'grid',
+    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
+    gap: 1,
+};
+
 
 export default function ArticleDetailDrawer({
     articleId,
@@ -447,12 +465,12 @@ export default function ArticleDetailDrawer({
             open={Boolean(articleId)}
             onClose={onClose}
             fullWidth
-            maxWidth="md"
+            maxWidth="lg"
             PaperProps={{
                 elevation: 0,
                 sx: {
                     width: '100%',
-                    maxWidth: 920,
+                    maxWidth: 1080,
                     bgcolor: tokens.paper,
                     border: `1px solid ${tokens.line}`,
                     borderRadius: '12px',
@@ -460,6 +478,7 @@ export default function ArticleDetailDrawer({
                 },
             }}
         >
+
             <DialogTitle
                 sx={{
                     bgcolor: tokens.surfaceMuted,
@@ -487,7 +506,8 @@ export default function ArticleDetailDrawer({
                 </Typography>
             </DialogTitle>
 
-            <DialogContent sx={{ px: 2.5, pt: 2.25, pb: 2 }}>
+            <DialogContent sx={{ px: 2.5, py: 1.75, '&.MuiDialogContent-root': { pt: 1.75 } }}>
+
                 {isLoading && !currentArticle ? (
                     <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}>
                         <CircularProgress size={24} sx={{ color: tokens.accent }} />
@@ -504,8 +524,42 @@ export default function ArticleDetailDrawer({
                             </Alert>
                         )}
 
+                        {/* Yahin add karna hai — Step Status & Dates se pehle */}
+                        <Box>
+                            <Typography sx={sectionTitleSx}>Article Details</Typography>
+                            <Box sx={gridSx}>
+                                {CLASSIFICATION_DETAILS.map(({ key, label }) => (
+                                    <Paper
+                                        key={key}
+                                        elevation={0}
+                                        sx={{
+                                            px: 1.25,
+                                            py: 0.85,
+                                            borderRadius: '8px',
+                                            bgcolor: tokens.bg,
+                                            border: `1px solid ${tokens.line}`,
+                                        }}
+                                    >
+                                        <Typography sx={{ fontSize: 10.5, color: tokens.inkSoft }}>
+                                            {label}
+                                        </Typography>
+                                        <Typography
+                                            noWrap
+                                            sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}
+                                        >
+                                            {currentArticle?.[key] || '—'}
+                                        </Typography>
+                                    </Paper>
+                                ))}
+                            </Box>
+                        </Box>
+
+                        <Divider sx={{ borderColor: tokens.line }} />
+
                         <Box>
                             <Typography sx={sectionTitleSx}>Step Status & Dates</Typography>
+                            {/* ... baaki code same ... */}
+
                             <Box sx={gridSx}>
                                 {STEPS_SUMMARY.map((st) => {
                                     const keys = st.keys || [st.key];

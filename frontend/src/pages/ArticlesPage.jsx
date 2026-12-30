@@ -46,10 +46,28 @@ const CANCELLED_BG = '#F3F4F6';
 const CANCELLED_BORDER = '#9CA3AF';
 const CANCELLED_TEXT = '#4B5563';
 
-const INITIAL_FORM = { skuCode: '', name: '' };
+const INITIAL_FORM = {
+    skuCode: '',
+    name: '',
+    articleCode: '',
+    articleColor: '',
+    articleDepartment: '',
+    articleClass: '',
+    articleSubclass: '',
+    articleType: '',
+};
+
+const CLASSIFICATION_FORM_FIELDS = [
+    { key: 'articleCode', label: 'Article Code' },
+    { key: 'articleColor', label: 'Color' },
+    { key: 'articleDepartment', label: 'Department' },
+    { key: 'articleClass', label: 'Class' },
+    { key: 'articleSubclass', label: 'Subclass' },
+    { key: 'articleType', label: 'Type' },
+];
 
 // Step 1 (Sample Received) and Step 4 (Sample Returned) are deprecated/hidden;
-// workflow starts from Web & AI Shoot -> Production Received -> Live on Shopify.
+// UI prioritizes Production Received first, followed by Web & AI Shoot -> Live on Shopify.
 const MANUAL_STEP_KEYS = [
     // 'step1SampleReceived',
     // 'step4SampleReturned',
@@ -90,6 +108,15 @@ const ARTICLE_STEPS = [
     //     isDone: (a) => Boolean(a?.step1SampleReceived),
     // },
     {
+        key: 'step5ProductionReceived',
+        label: 'Production Received',
+        width: '13.5%',
+        manual: true,
+        requiresShootDone: false,
+        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'],
+        isDone: (a) => Boolean(a?.step5ProductionReceived),
+    },
+    {
         key: 'step2ShootReceived',
         label: 'Web & AI Shoot',
         width: '13%',
@@ -108,15 +135,6 @@ const ARTICLE_STEPS = [
     //     dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'],
     //     isDone: (a) => Boolean(a?.step4SampleReturned),
     // },
-    {
-        key: 'step5ProductionReceived',
-        label: 'Production Received',
-        width: '13.5%',
-        manual: true,
-        requiresShootDone: true,
-        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt'],
-        isDone: (a) => Boolean(a?.step5ProductionReceived),
-    },
     {
         key: 'step6LiveOnShopify',
         label: 'Live on Shopify',
@@ -449,10 +467,17 @@ export default function ArticlesPage() {
     const filteredArticles = useMemo(() => {
         const q = search.trim().toLowerCase();
         if (!q) return combinedArticles;
-        return combinedArticles.filter(
-            (a) =>
-                String(a.skuCode || '').toLowerCase().includes(q) ||
-                String(a.name || '').toLowerCase().includes(q)
+        return combinedArticles.filter((a) =>
+            [
+                a.skuCode,
+                a.name,
+                a.articleCode,
+                a.articleColor,
+                a.articleDepartment,
+                a.articleClass,
+                a.articleSubclass,
+                a.articleType,
+            ].some((val) => String(val || '').toLowerCase().includes(q))
         );
     }, [combinedArticles, search]);
 
@@ -468,10 +493,19 @@ export default function ArticlesPage() {
 
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
-        await createMutation.mutateAsync({
+        const payload = {
             skuCode: form.skuCode.trim(),
             ...(form.name.trim() ? { name: form.name.trim() } : {}),
-        });
+        };
+
+        for (const { key } of CLASSIFICATION_FORM_FIELDS) {
+            const trimmed = form[key].trim();
+            if (trimmed) {
+                payload[key] = trimmed;
+            }
+        }
+
+        await createMutation.mutateAsync(payload);
         setForm(INITIAL_FORM);
         setOpenCreate(false);
     };
@@ -492,7 +526,7 @@ export default function ArticlesPage() {
                                 setSearch(e.target.value);
                                 setPage(0);
                             }}
-                            placeholder="Search SKU or category..."
+                            placeholder="Search SKU, code, class..."
                             InputProps={{
                                 startAdornment: (
                                     <InputAdornment position="start">
@@ -664,25 +698,69 @@ export default function ArticlesPage() {
                 />
             </Paper>
 
-            <Dialog open={openCreate} onClose={() => setOpenCreate(false)} fullWidth maxWidth="xs">
+            <Dialog
+                open={openCreate}
+                onClose={() => setOpenCreate(false)}
+                fullWidth
+                maxWidth="md"
+                PaperProps={{
+                    elevation: 0,
+                    sx: {
+                        width: '100%',
+                        maxWidth: 780,
+                        bgcolor: tokens.paper,
+                        border: `1px solid ${tokens.line}`,
+                        borderRadius: '12px',
+                    },
+                }}
+            >
                 <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle>Create Article</DialogTitle>
-                    <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-                        <TextField
-                            label="Article Name"
-                            size="small"
-                            required
-                            value={form.skuCode}
-                            onChange={(e) => setForm((f) => ({ ...f, skuCode: e.target.value }))}
-                        />
-                        <TextField
-                            label="Category"
-                            size="small"
-                            value={form.name}
-                            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                        />
+                    <DialogTitle sx={{ borderBottom: `1px solid ${tokens.line}`, px: 3, py: 1.75 }}>
+                        Create Article
+                    </DialogTitle>
+                    <DialogContent
+                        sx={{
+                            px: 3,
+                            py: 2.5,
+                            minHeight: 340,
+                            '&.MuiDialogContent-root': { pt: 2.5, pb: 2.5 },
+                        }}
+                    >
+                        <Box
+                            sx={{
+                                display: 'grid',
+                                gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
+                                gap: 2.25,
+                            }}
+                        >
+                            <TextField
+                                label="Article Name"
+                                size="small"
+                                required
+                                fullWidth
+                                value={form.skuCode}
+                                onChange={(e) => setForm((f) => ({ ...f, skuCode: e.target.value }))}
+                            />
+                            <TextField
+                                label="Category"
+                                size="small"
+                                fullWidth
+                                value={form.name}
+                                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                            />
+                            {CLASSIFICATION_FORM_FIELDS.map(({ key, label }) => (
+                                <TextField
+                                    key={key}
+                                    label={label}
+                                    size="small"
+                                    fullWidth
+                                    value={form[key]}
+                                    onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                                />
+                            ))}
+                        </Box>
                     </DialogContent>
-                    <DialogActions>
+                    <DialogActions sx={{ px: 3, py: 1.75, borderTop: `1px solid ${tokens.line}` }}>
                         <Button onClick={() => setOpenCreate(false)}>Cancel</Button>
                         <Button type="submit" variant="contained" disabled={createMutation.isPending}>
                             {createMutation.isPending ? 'Saving...' : 'Create'}
@@ -690,6 +768,7 @@ export default function ArticlesPage() {
                     </DialogActions>
                 </Box>
             </Dialog>
+
 
             <ArticleDetailDrawer
                 articleId={selectedArticleId}

@@ -626,17 +626,105 @@ function AgencyDetailDialog({
     if (!agency) return null;
 
     const isActive = getAgencyActiveState(agency);
+    const activeRateChips = [
+        ...(agency?.shootRates || [])
+            .filter((r) => r?.enabled)
+            .map((r) => ({
+                key: r.id || r.shootType,
+                label: `${r.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : r.shootType}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`,
+            })),
+        ...(agency?.contentRates || [])
+            .filter((r) => r?.enabled)
+            .map((r) => ({
+                key: r.id || r.contentTypeId,
+                label: `${r.contentType?.label || r.contentType?.key || 'Content'}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`,
+            })),
+    ];
 
     return (
         <Dialog open={Boolean(agency)} onClose={onClose} maxWidth="lg" fullWidth>
-            <DialogTitle sx={{ fontSize: 16, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                <span>{agency.name}</span>
+            <DialogTitle
+                component="div"
+                sx={{
+                    px: 2.5,
+                    py: 1.25,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 2,
+                    minHeight: 48,
+                }}
+            >
+                <Box
+                    sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 1.25,
+                        minWidth: 0,
+                        flex: 1,
+                        overflowX: 'auto',
+                        scrollbarWidth: 'none',
+                        '&::-webkit-scrollbar': { display: 'none' },
+                    }}
+                >
+                    <Typography
+                        component="span"
+                        noWrap
+                        sx={{ fontSize: 16, fontWeight: 600, color: tokens.ink, lineHeight: 1.2, flexShrink: 0 }}
+                    >
+                        {agency.name}
+                    </Typography>
+
+                    <Typography component="span" sx={{ color: tokens.line, fontSize: 13, lineHeight: 1.2, flexShrink: 0 }}>
+                        |
+                    </Typography>
+
+                    <Typography
+                        component="span"
+                        noWrap
+                        sx={{ fontSize: 12, color: tokens.inkSoft, lineHeight: 1.2, flexShrink: 0 }}
+                    >
+                        POC:{' '}
+                        <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>
+                            {agency?.pocName || '—'}
+                        </Box>
+                    </Typography>
+
+                    <Typography
+                        component="span"
+                        noWrap
+                        sx={{ fontSize: 12, color: tokens.inkSoft, lineHeight: 1.2, flexShrink: 0 }}
+                    >
+                        Mobile:{' '}
+                        <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>
+                            {agency?.pocPhone || '—'}
+                        </Box>
+                    </Typography>
+
+                    {activeRateChips.map((chip) => (
+                        <Chip
+                            key={chip.key}
+                            size="small"
+                            label={chip.label}
+                            sx={{
+                                height: 24,
+                                fontSize: 11.5,
+                                bgcolor: tokens.surfaceMuted,
+                                flexShrink: 0,
+                                '& .MuiChip-label': { px: 1, lineHeight: 1.2 },
+                            }}
+                        />
+                    ))}
+                </Box>
+
                 <Chip
                     size="small"
                     label={isActive ? 'Active' : 'Inactive'}
                     color={isActive ? 'success' : 'default'}
+                    sx={{ height: 24, flexShrink: 0, '& .MuiChip-label': { px: 1, lineHeight: 1.2 } }}
                 />
             </DialogTitle>
+
             <DialogContent dividers sx={{ p: 0 }}>
                 <AgencyDetailBody
                     agency={agency}
@@ -665,6 +753,7 @@ function AgencyDetailDialog({
     );
 }
 
+
 function AgencyDetailBody({ agency, workOrders = [], canViewPricing }) {
     const [expandedWoId, setExpandedWoId] = useState(null);
 
@@ -682,45 +771,7 @@ function AgencyDetailBody({ agency, workOrders = [], canViewPricing }) {
 
     return (
         <Box sx={{ p: 2, bgcolor: tokens.bg, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Paper elevation={0} sx={{ p: 1.5, borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper }}>
-                <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: tokens.ink, mb: 0.75 }}>
-                    Contact person & Rates
-                </Typography>
-                <Stack direction="row" spacing={3} flexWrap="wrap" sx={{ mb: 1, fontSize: 12.5 }}>
-                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                        Contact person: <strong style={{ color: tokens.ink }}>{agency?.pocName || '—'}</strong>
-                    </Typography>
-                    <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft }}>
-                        Mobile Number: <strong style={{ color: tokens.ink }}>{agency?.pocPhone || '—'}</strong>
-                    </Typography>
-                </Stack>
-                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                    {(agency?.shootRates || [])
-                        .filter((r) => r?.enabled)
-                        .map((r) => (
-                            <Chip
-                                key={r.id || r.shootType}
-                                size="small"
-                                label={`${r.shootType === 'web_and_ai_shoot' ? 'Web & AI Shoot' : r.shootType}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
-                                sx={{ fontSize: 11.5, bgcolor: tokens.surfaceMuted }}
-                            />
-                        ))}
-                    {enabledContentRates.map((r) => (
-                        <Chip
-                            key={r.id || r.contentTypeId}
-                            size="small"
-                            label={`${r.contentType?.label || r.contentType?.key || 'Content'}${canViewPricing ? `: ${formatAmount(r.price)}` : ''}`}
-                            sx={{ fontSize: 11.5, bgcolor: tokens.surfaceMuted }}
-                        />
-                    ))}
-                    {(agency?.shootRates || []).filter((r) => r?.enabled).length === 0 &&
-                        enabledContentRates.length === 0 && (
-                            <Typography sx={{ fontSize: 12, color: tokens.inkSoft }}>
-                                No active rates configured.
-                            </Typography>
-                        )}
-                </Stack>
-            </Paper>
+
 
             <Paper elevation={0} sx={{ borderRadius: '8px', border: `1px solid ${tokens.line}`, bgcolor: tokens.paper, overflow: 'hidden' }}>
                 <Box sx={{ px: 1.75, py: 1, borderBottom: `1px solid ${tokens.line}`, bgcolor: tokens.surfaceMuted }}>
@@ -742,7 +793,7 @@ function AgencyDetailBody({ agency, workOrders = [], canViewPricing }) {
                                     <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>WO NO</TableCell>
                                     <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>WO Type</TableCell>
                                     <TableCell sx={{ fontSize: 11.5, fontWeight: 600 }}>Articles</TableCell>
-                                    
+
                                     {canViewPricing && (
                                         <>
                                             <TableCell align="right" sx={{ fontSize: 11.5, fontWeight: 600 }}>
@@ -812,9 +863,9 @@ function AgencyDetailBody({ agency, workOrders = [], canViewPricing }) {
                                                                     <TableRow>
                                                                         <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>Type</TableCell>
                                                                         <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>Size</TableCell>
-                                                                   
+
                                                                         <TableCell sx={{ fontSize: 11, fontWeight: 600 }}>QA Status</TableCell>
-                                                                        
+
                                                                         {canViewPricing && (
                                                                             <TableCell align="right" sx={{ fontSize: 11, fontWeight: 600 }}>
                                                                                 Rate
@@ -834,9 +885,9 @@ function AgencyDetailBody({ agency, workOrders = [], canViewPricing }) {
                                                                             <TableRow key={item.id}>
                                                                                 <TableCell sx={{ fontSize: 12 }}>{item.kindLabel}</TableCell>
                                                                                 <TableCell sx={{ fontSize: 12 }}>{item.size || '—'}</TableCell>
-                                                                             
+
                                                                                 <TableCell sx={{ fontSize: 12 }}>{item.qaStatus || 'pending'}</TableCell>
-                                                                              
+
                                                                                 {canViewPricing && (
                                                                                     <TableCell align="right" sx={{ fontSize: 12 }}>
                                                                                         {formatAmount(item.price)}
