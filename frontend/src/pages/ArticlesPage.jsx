@@ -59,9 +59,10 @@ const CLASSIFICATION_FORM_FIELDS = [
     { key: 'articleColor', label: 'Color' },
     { key: 'articleDepartment', label: 'Department' },
     { key: 'articleClass', label: 'Class' },
-    { key: 'articleSubclass', label: 'Subclass' },
     { key: 'articleType', label: 'Type' },
+    { key: 'articleSubclass', label: 'Subclass' },
 ];
+
 
 // Step 1 (Sample Received) and Step 4 (Sample Returned) are deprecated/hidden;
 // UI prioritizes Production Received first, followed by Web & AI Shoot -> Live on Shopify.

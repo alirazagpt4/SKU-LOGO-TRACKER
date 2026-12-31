@@ -4,35 +4,169 @@
 > (`backend/src`, `backend/prisma`). Maqsad: ek hi jagah par pura naqsha —
 > server start hone se le kar HTTP response tak, har cheez kis se kyun judi hai.
 >
-> **Aakhri baar code se milaya gaya: 2026-12-29 (raat)** — commit `72c42e8`, HEAD.
+> **Aakhri baar code se milaya gaya: 2026-12-31** — commit `188a387`, HEAD.
 >
 > Padhne ka tareeqa:
-> - Part 1–3 → concept + database (foundation)
+> - Part 1–3 → concept + database (foundation) — **Part 3.2b mein poora
+>   field-level ERD hai, har column aur har key ke saath**
 > - Part 4–7 → code ka naqsha (layers, auth, validation, repository)
 > - Part 8–11 → asal end-to-end flows
 > - Part 12–14 → reference tables aur imandarana gaps
 >
-> ✅ Is round ka verification (abhi chala kar):
-> - `npx vitest run` → **2 files / 7 tests pass** (3.7s)
-> - `npx eslint .` → ⚠️ **2 errors, 14 warnings** — pehli dafa errors aaye hain.
+> ✅ Is round ka verification (abhi chala kar, 31 Dec):
+> - `npx vitest run` → **2 files / 7 tests pass** (14.35s)
+> - `npx eslint .` → ⚠️ **2 errors, 14 warnings** — bilkul pichle round jaisa.
 >   Dono errors `work-orders.service.js:81` par hain
->   (`assertStepsReadyForShoot` ke `category` / `article` ab unused hain,
->   kyunke uska poora jism comment ho chuka hai — neeche dekhein).
->   14 warnings pehle jaise `prisma/seed.js` ke `console` hain.
-> - `npx vite build` (frontend) → **pass**, 3233 modules, 2.59s,
->   `dist/assets/index-BhLrNRRd.js` 792.57 kB (gzip 234.85 kB)
->   (backend isi `dist/` ko serve karta hai)
+>   (`assertStepsReadyForShoot` ke `category` / `article` unused hain, kyunke
+>   uska poora jism comment ho chuka hai). 14 warnings pehle jaise
+>   `prisma/seed.js` ke `console` hain.
+>   **Yani do round se yeh do errors theek nahi hue.**
+> - `npx vite build` (frontend) → **pass**, 3233 modules, 3.75s,
+>   `dist/assets/index-BeY046Sj.js` 797.43 kB (gzip 235.74 kB)
+>   (backend isi `dist/` ko serve karta hai; bundle ~5 kB barha hai — nayi
+>   classification UI ki wajah se)
 >
 > Live database reachable nahi thi, to jo baat sirf DB rows mein hoti hai woh
 > yahan nahi likhi — sirf code se jo sabit ho woh likha hai.
 
 ---
 
-## Is round mein kya naya hai (29 Dec raat — STEP 1 KA GATE HAT GAYA)
+## Is round mein kya naya hai (31 Dec — SKU ko 6 NAYE CLASSIFICATION FIELDS MILE)
 
-**Is baar backend code waqai badla hai.** Pichla version commit `22702ba` par
-likha gaya tha. Us ke baad teen commits aaye — `7d8a186`, `53311af`, `72c42e8` —
-aur teenon ne **ek hi kaam** kiya:
+Pichla version commit `72c42e8` par likha gaya tha. Us ke baad backend mein
+**do** commits aaye — `ffd5cac` (schema) aur `41dfb4f` (articles module) — aur
+dono ne **ek hi kaam** kiya:
+
+> 🟢 **`articles` table ko 6 nayi optional classification columns mil gayi hain.**
+> Ab SKU sirf ek code nahi rahi; uske saath uski poori merchandising pehchaan
+> bhi save hoti hai.
+
+```
+articleCode        → article_code         (String?, max 120)
+articleColor       → article_color        (String?, max 120)
+articleDepartment  → article_department   (String?, max 120)
+articleClass       → article_class        (String?, max 120)
+articleSubclass    → article_subclass     (String?, max 120)
+articleType        → article_type         (String?, max 120)
+```
+
+Chaar files badli, har ek ka alag kaam:
+
+| # | File | Kya hua |
+|---|---|---|
+| 1 | `prisma/schema.prisma` | 6 nullable columns `Article` model mein (koi index nahi, koi unique nahi) |
+| 2 | `articles.schema.js` | naya shared `optionalClassificationFieldSchema`; create + update dono mein 6 fields; list query mein 4 naye filters |
+| 3 | `articles.service.js` | naya `CLASSIFICATION_FIELDS` array + `normalizeNullableString()`; create/update dono mein loop; `q` search ab 9 columns par |
+| 4 | `articles.repository.js` | `articleSelect` mein 6 fields (yani har article response in ke saath aata hai) |
+
+### Naya validation pattern: `optionalClassificationFieldSchema`
+
+Yeh is round ki sab se saaf cheez hai — ek hi schema 6 jagah reuse hota hai:
+
+```js
+const optionalClassificationFieldSchema = z
+    .string()
+    .trim()                                    // 1. aage-peeche ki space hatao
+    .max(120)                                  // 2. hadd
+    .transform((val) => (val === '' ? null : val))  // 3. khaali string = null
+    .nullable()                                // 4. saaf null bhi qubool
+    .optional();                               // 5. bhejna lazmi nahi
+```
+
+**Teen alag cheezein ek hi matlab par aati hain** — `""` (khaali input box),
+`null` (saaf karne ki niyat), aur `undefined` (field bheji hi nahi).
+Zod pehle do ko `null` bana deta hai; `undefined` waisa hi rehta hai, taake
+service "is field ko haath hi mat lagao" aur "is field ko khaali kar do" mein
+farq kar sake.
+
+### Doosri safety layer: `normalizeNullableString()`
+
+```js
+function normalizeNullableString(value) {
+    if (value === undefined) return undefined;   // chhuo mat
+    if (value === null) return null;             // mita do
+    const trimmed = String(value).trim();
+    return trimmed === '' ? null : trimmed;      // khaali = mita do
+}
+```
+
+Sawal: Zod pehle hi trim kar chuka hai, to service phir se kyun kar rahi hai?
+
+**Jawab (first principle):** service ka contract HTTP par nahi, **function call
+par** khara hona chahiye. `prisma/seed.js` seedha `createNewArticle()` bulata
+hai — koi Zod beech mein nahi. Agar normalize sirf schema mein hota, to seed ya
+koi bhi andruni caller gandi value DB mein daal sakta tha. Isliye **do** layer:
+HTTP par Zod, service par normalize. Yeh duplication nahi, **defence in depth**
+hai.
+
+Aur isi round mein `name` / `vendor` par bhi yeh laga diya gaya — pehle woh
+seedha `input.name ?? null` tha, ab `normalizeNullableString(input.name) ?? null`.
+
+### Search ab 9 columns par chalta hai
+
+`buildWhereClause()` ka `q` wala `OR` 3 se barh kar 9 ho gaya:
+
+```
+pehle:  skuCode, name, vendor
+ab:     skuCode, articleCode, articleColor, articleDepartment,
+        articleClass, articleSubclass, articleType, name, vendor
+```
+
+Har ek `contains` + `mode: 'insensitive'` ke saath. **Qeemat:** 9 `ILIKE '%...%'`
+ek saath, aur in mein se kisi column par **koi index nahi**. Chhote data par
+theek hai; 10,000+ rows par yeh poora sequential scan hai (Part 14.9).
+
+### ⚠️ Teen cheezein jo is round ne adhoori chhori hain
+
+**1. Char naye query filters banaye gaye, magar woh kuch karte hi nahi.**
+
+`listArticlesQuerySchema` mein yeh 4 naye filter add hue:
+```js
+articleDepartment: z.string().trim().min(1).max(120).optional(),
+articleClass:      z.string().trim().min(1).max(120).optional(),
+articleSubclass:   z.string().trim().min(1).max(120).optional(),
+articleType:       z.string().trim().min(1).max(120).optional(),
+```
+
+Magar `buildWhereClause()` mein inka **naam tak nahi**. Woh sirf teen cheezein
+parhta hai: `overallStatus`, `vendor`, `q`.
+
+> **Asar:** `GET /api/v1/articles?articleClass=Sneakers` → **200 OK, poori
+> list**. Na error, na filter. API chup-chaap jhoot bol rahi hai — sab se
+> khatarnaak qism ka bug, kyunke client ko lagta hai filter laga hua hai.
+>
+> **Hal (3 line):** `buildWhereClause` mein
+> `for (const f of ['articleDepartment','articleClass','articleSubclass','articleType'])
+> if (filters[f]) where[f] = { contains: filters[f], mode: 'insensitive' };`
+
+**2. `articleCode` aur `articleColor` filter nahi ban sake.**
+List query mein 4 aaye, 6 mein se do reh gaye. Koi wajah code mein nahi likhi;
+lagta hai bhool hai. (`q` se dono dhoonde ja sakte hain, bas exact filter nahi.)
+
+**3. `articleCode` par koi uniqueness nahi.**
+`skuCode` `@unique` hai, magar `articleCode` sirf `String?` hai. Agar business
+mein article code bhi ek hi hona chahiye, to abhi do SKU wahi code rakh sakti
+hain aur DB rok nahi sakti.
+
+### Frontend ne theek isi waqt kya kiya
+
+Yeh ek hi product faisla hai jo dono taraf laga (tafseel `frontend-flow.md`):
+
+- `ArticlesPage` ka "Create Article" dialog ab 5 naye field maangta hai
+  (Color, Department, Class, Subclass, Type) — `articleCode` dialog mein nahi hai
+- grid ka pehla column ab SKU ke neeche **department** dikhata hai
+- `ArticleDetailDrawer` mein naya **"Article Details"** section — cheh ke cheh
+  fields
+- client-side search ab inhi 8 fields par chalta hai (server ka `q` use **nahi**
+  hota — Part 14.9)
+
+---
+
+## Pichle round (29 Dec raat — STEP 1 KA GATE HAT GAYA)
+
+**Yeh 29 December ka round hai — ab bhi mojooda haalat.** Us waqt tak ka
+version commit `22702ba` par likha gaya tha; us ke baad teen commits aaye —
+`7d8a186`, `53311af`, `72c42e8` — aur teenon ne **ek hi kaam** kiya:
 
 > 🔴 **"Sample Received" (Step 1) ka gate poore backend se nikaal diya gaya hai.**
 > Code delete nahi hua — **comment** kar diya gaya hai, taake wapas lagana aasan
@@ -133,16 +267,19 @@ Pichle rounds (22 Dec → 29 Dec) ki teen tabdeeliyan, jo ab bhi mojooda haalat 
    yeh bhi check hota hai ke us agency ke **enabled** types mein se **koi ek**
    bhi khula hai ya nahi (Part 8.8).
 
-Do purane masle **jyun ke tyun** hain (aur ab aur bare ho gaye hain):
+Do purane masle **jyun ke tyun** hain:
 
-- **`schema.prisma` aur `prisma/migrations/` bilkul alag ho chuke hain.**
-  Aakhri migration 8 December ki hai. Ab us ke baad **2 poori tables aur 9
-  columns + 3 enum values** sirf schema mein hain. Fresh DB par yeh code
-  **chalega hi nahi** — project ka sab se bara masla yahi hai (Part 14.1 mein
-  poori verified list hai).
+- **`schema.prisma` aur version-control wali `prisma/migrations/` abhi bhi alag
+  hain.** 31 Dec ko is machine par ek naya `0_init/` baseline mila hai jo poore
+  current schema se match karta hai — **magar woh git mein hai hi nahi**
+  (`backend/.gitignore` mein `prisma/` likha hai). Yani yeh masla **sirf is
+  machine par hal hua hai**, repo mein nahi. Aur ab ek **naya** masla bhi ban
+  gaya hai: `0_init` + purani chain dono ek saath mojood hain, aur fresh DB par
+  `migrate deploy` dono chalayega → takraav. Poori verified tafseel Part 14.1
+  mein (is round mein poori dobara likhi gayi hai).
 - **Login `username` se hota hai, par `seed.js` abhi bhi email par khara hai.**
   `username` schema mein required + unique hai, aur seed use set hi nahi karta
-  (Part 14.3).
+  (Part 14.3, aur naya Part 14.10 — seed ab teen alag wajah se tuta hua hai).
 
 ---
 
@@ -354,6 +491,212 @@ article ke ho sakte hain. Isi liye "is article ke work orders" hamesha
 **items se** nikaale jaate hain, `Article.workOrders` relation se nahi
 (`articles.repository.js` ka comment bhi yahi kehta hai).
 
+## 3.2b — Poora field-level ERD (schema.prisma se, 31 Dec)
+
+Upar wala naqsha sirf "kaun kis se juda hai" batata hai. Yeh neeche wala har
+column, har key aur har `onDelete` dikhata hai. Padhne ka tareeqa:
+**PK** = primary key, **FK** = foreign key, **U** = unique, **UQ(...)** =
+composite unique, **IX** = index.
+
+```mermaid
+erDiagram
+    agencies ||--o{ users                   : "employs (SetNull default)"
+    agencies ||--o{ work_orders             : "assigned (Restrict)"
+    agencies ||--o{ agency_shoot_rates      : "rate card (Cascade)"
+    agencies ||--o{ agency_content_rates    : "rate card (Cascade)"
+    agencies ||--o{ social_work_order_items : "bills (Restrict)"
+    agencies ||--o{ shoot_work_order_items  : "bills (Restrict)"
+
+    users    ||--o{ articles                : "createdBy / updatedBy"
+    users    ||--o{ work_orders             : "createdBy / qaApprovedBy"
+    users    ||--o{ content_types           : "createdBy (SetNull)"
+    users    ||--o{ social_work_order_items : "qaApproved / qaRejected (SetNull)"
+    users    ||--o{ shoot_work_order_items  : "qaApproved / qaRejected (SetNull)"
+
+    articles ||--o{ work_orders             : "primary article (Cascade)"
+    articles ||--o{ social_work_order_items : "real work (Cascade)"
+    articles ||--o{ shoot_work_order_items  : "real work (Cascade)"
+
+    work_orders ||--o{ social_work_order_items : "contains (Cascade)"
+    work_orders ||--o{ shoot_work_order_items  : "contains (Cascade)"
+
+    content_types ||--o{ agency_content_rates    : "priced per agency (Cascade)"
+    content_types ||--o{ social_work_order_items : "typed (Restrict)"
+
+    agencies {
+        uuid     id          PK
+        string   name        U
+        string   pocName     "nullable"
+        string   pocPhone    "nullable"
+        boolean  active      "default true"
+        datetime dateLimit   "nullable, LIKHA KAHIN NAHI JAATA"
+        datetime createdAt
+    }
+
+    users {
+        uuid     id           PK
+        string   username     U "login isi se hota hai"
+        string   email        U "nullable"
+        string   passwordHash
+        string   name
+        enum     role         "admin | editor | viewer"
+        uuid     agencyId     FK "nullable, IX"
+        boolean  active       "default true"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    articles {
+        uuid     id                      PK
+        string   skuCode                 U "hamesha UPPERCASE"
+        string   articleCode             "nullable, 31 Dec, NO unique"
+        string   articleColor            "nullable, 31 Dec"
+        string   articleDepartment       "nullable, 31 Dec"
+        string   articleClass            "nullable, 31 Dec"
+        string   articleSubclass         "nullable, 31 Dec"
+        string   articleType             "nullable, 31 Dec"
+        string   name                    "nullable"
+        string   vendor                  "nullable"
+        date     dateAdded
+        boolean  step1SampleReceived     "DEPRECATED, gate hata"
+        datetime step1SampleReceivedAt
+        boolean  step2WebShootReceived   "shoot approve se auto-set"
+        datetime step2WebShootReceivedAt
+        boolean  step3AiShootReceived    "shoot approve se auto-set"
+        datetime step3AiShootReceivedAt
+        boolean  step4SampleReturned     "DEPRECATED, UI se hata"
+        datetime step4SampleReturnedAt
+        boolean  step5ProductionReceived
+        datetime step5ProductionReceivedAt
+        boolean  step6LiveOnShopify      "social WO ka gate"
+        datetime step6LiveOnShopifyAt
+        boolean  articleQaDone           "LIKHA KAHIN NAHI JAATA"
+        datetime articleQaDoneAt         "LIKHA KAHIN NAHI JAATA"
+        enum     overallStatus           "derived, 6 steps se"
+        uuid     createdById             FK
+        uuid     updatedById             FK
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    work_orders {
+        uuid     id             PK
+        string   workOrderCode  U
+        enum     category       "social_media | web_shoot"
+        uuid     articleId      FK "IX, sirf PRIMARY article"
+        uuid     agencyId       FK "IX"
+        enum     qaStatus       "pending|approved|rejected|cancelled, STALE"
+        datetime qaApprovedAt
+        uuid     qaApprovedById FK
+        enum     status         "syncWorkOrderSummary bharta hai"
+        int      totalQuantity  "sync, shoot par hamesha 0"
+        float    totalAmount    "sync, GROSS"
+        float    rejectedAmount "sync, rejected + cancelled"
+        float    approvedAmount "sync, gross - rejected"
+        uuid     createdById    FK
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    content_types {
+        uuid     id            PK
+        string   key           U "snake_case, auto-slug"
+        string   label         "case-insensitive unique SERVICE mein"
+        string   description   "nullable"
+        boolean  allowLiveLink "default true"
+        boolean  active        "default true"
+        int      sortOrder     "default 0, IX(active,sortOrder)"
+        uuid     createdById   FK
+        datetime createdAt
+    }
+
+    agency_shoot_rates {
+        uuid     id        PK
+        uuid     agencyId  FK "IX"
+        enum     shootType "web_and_ai_shoot (sirf 1 value)"
+        boolean  enabled   "default false"
+        float    price     "nullable"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    agency_content_rates {
+        uuid     id            PK
+        uuid     agencyId      FK "IX"
+        uuid     contentTypeId FK "IX"
+        boolean  enabled       "default false"
+        float    price         "nullable"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    social_work_order_items {
+        uuid     id             PK
+        uuid     workOrderId    FK "IX"
+        uuid     articleId      FK "IX"
+        uuid     contentTypeId  FK "IX"
+        uuid     agencyId       FK "IX, denormalized"
+        string   size           "nullable in DB, REQUIRED in zod"
+        string   color          "nullable"
+        int      qty            "default 1"
+        float    price          "nullable"
+        enum     qaStatus       "pending|approved|rejected|cancelled"
+        datetime qaApprovedAt
+        uuid     qaApprovedById FK
+        datetime qaRejectedAt
+        uuid     qaRejectedById FK
+        string   qaNote         "rejected par lazmi (zod refine)"
+        string   postLink       "nullable"
+        datetime liveAt         "postLink ke bagair nahi lag sakta"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    shoot_work_order_items {
+        uuid     id             PK
+        uuid     workOrderId    FK "IX"
+        uuid     articleId      FK "IX"
+        uuid     agencyId       FK "IX, denormalized"
+        enum     shootType      "web_and_ai_shoot"
+        string   size           "nullable in DB, REQUIRED in zod"
+        string   color          "nullable"
+        float    price          "nullable"
+        enum     qaStatus       "SocialQaStatus reuse!"
+        datetime qaApprovedAt
+        uuid     qaApprovedById FK
+        datetime qaRejectedAt
+        uuid     qaRejectedById FK
+        string   qaNote
+        datetime createdAt
+        datetime updatedAt
+    }
+```
+
+### Composite unique constraints (teen, aur teenon ahem hain)
+
+| Table | Constraint | Yeh kya rokta hai |
+|---|---|---|
+| `agency_shoot_rates` | `UQ(agencyId, shootType)` | ek agency ke ek shoot type ke do rate |
+| `agency_content_rates` | `UQ(agencyId, contentTypeId)` | ek agency ke ek content type ke do rate |
+| `social_work_order_items` | `UQ(workOrderId, articleId, contentTypeId)` | **ek hi WO** mein ek SKU ka wahi content type do baar |
+| `shoot_work_order_items` | `UQ(workOrderId, articleId, shootType)` | **ek hi WO** mein ek SKU ka wahi shoot type do baar |
+
+> 🔴 **Yahan dhyan dein:** item wale do constraints mein `workOrderId` shaamil
+> hai. Yani DB **sirf ek work order ke andar** duplicate rokta hai. "Ek SKU ka
+> ek content type sirf ek hi active work order mein ho" wala asal business rule
+> DB **enforce nahi karta** — woh application code mein
+> `findActiveSocialItemLock` / `findActiveShootItemLock` se lagta hai
+> (Part 8.3b), aur isi liye us par race condition mumkin hai (Part 14.2).
+
+### Ek baat jo ERD se foran nazar aati hai
+
+`shoot_work_order_items.qaStatus` ki type `SocialQaStatus` hai, `QaStatus`
+nahi — halaanke dono enums ki values **bilkul ek jaisi** hain
+(`pending | approved | rejected | cancelled`). Teen enums ek hi kaam kar rahe
+hain. Yeh purane merge (`20261208101518_merge_shoot_categories`) ki nishani hai.
+Nuqsan abhi koi nahi, magar jis din QA ke statuses badlein, teenon jagah
+badalna yaad rakhna hoga.
+
 ## 3.3 — Har table ka maqsad
 
 ### `agencies`
@@ -383,9 +726,20 @@ name, role, agencyId, active, createdAt, updatedAt
 
 ### `articles` — system ka dil
 ```
+IDENTITY
 skuCode (unique, hamesha UPPERCASE)
+
+CLASSIFICATION (sab optional, sab String? max 120) ← 31 Dec se naya
+articleCode        article_code
+articleColor       article_color
+articleDepartment  article_department
+articleClass       article_class
+articleSubclass    article_subclass
+articleType        article_type
+
 name, vendor, dateAdded
 
+LIFECYCLE (6 boolean + 6 timestamp)
 step1SampleReceived      + step1SampleReceivedAt      ← ab deprecated (29 Dec)
 step2WebShootReceived    + step2WebShootReceivedAt
 step3AiShootReceived     + step3AiShootReceivedAt
@@ -414,6 +768,23 @@ createdById / updatedById
 > hai — aur UI mein inhein tick karne ka **koi raasta hi nahi bacha**. Nateeja:
 > **ab koi article normal UI se kabhi `done` nahi ho sakta**; woh hamesha
 > `pending` par atka rahega (tafseel Part 8.2 aur Part 14.8).
+
+> 🟢 **Cheh classification columns (31 Dec).** Yeh **pure data** hain — koi
+> business logic inhein nahi parhti. Na koi gate, na koi derived status, na
+> koi index, na koi unique constraint. Teen hi jagah inka zikr hai:
+> `articles.schema.js` (validation), `articles.service.js` (normalize +
+> `q` search), `articles.repository.js` (`articleSelect`).
+>
+> **Design ka faisla:** yeh `Article` par **flat columns** hain, alag
+> `departments` / `classes` lookup tables nahi. Matlab:
+> - ✅ sasta: koi join nahi, koi migration nahi jab nayi class aaye
+> - ❌ koi referential integrity nahi: `"Sneakers"`, `"sneakers"` aur
+>   `"Snekers"` teen alag values hain, aur DB khush rahegi
+> - ❌ "saari classes ki list do" wala endpoint mumkin nahi — uske liye
+>   `SELECT DISTINCT` chahiye, jo abhi kahin nahi hai
+>
+> Jab tak yeh sirf display + search ke liye hain, flat theek hai. Jis din in par
+> reporting ya dropdown chahiye hoga, lookup table lazmi ho jaayegi.
 
 **Boolean + timestamp ka jora kyun?**
 Boolean = "hua ke nahi" (query karne ke liye tez).
@@ -964,7 +1335,7 @@ catch (err) { return handleError(err, res, next); }    // ZodError pakra jaata h
 Frontend ka `client.js` sirf `payload.error.message` padhta hai, isi liye yeh
 farq abhi dikhta nahi — lekin field-wise error dikhane ke liye yeh ek rukawat hai.
 
-## 6.1 — Zod ki 5 power moves jo aapke code mein hain
+## 6.1 — Zod ki 6 power moves jo aapke code mein hain
 
 **1. `transform` — saaf karo, sirf check mat karo**
 ```js
@@ -1026,6 +1397,42 @@ sortOrder: z.coerce.number().int().min(0).optional().default(0)
 qty: z.coerce.number().int().min(1).optional()
 ```
 Query string hamesha text hoti hai, `coerce` usko number bana deta hai.
+
+**6. Shared field schema — ek schema, cheh jagah (31 Dec se naya)**
+```js
+const optionalClassificationFieldSchema = z
+    .string()
+    .trim()
+    .max(120)
+    .transform((val) => (val === '' ? null : val))
+    .nullable()
+    .optional();
+```
+Phir create aur update dono mein:
+```js
+articleCode:       optionalClassificationFieldSchema,
+articleColor:      optionalClassificationFieldSchema,
+articleDepartment: optionalClassificationFieldSchema,
+articleClass:      optionalClassificationFieldSchema,
+articleSubclass:   optionalClassificationFieldSchema,
+articleType:       optionalClassificationFieldSchema,
+```
+
+Yeh poore codebase mein **pehli dafa** hai ke ek field-level schema ko naam
+de kar reuse kiya gaya hai (baaki jagah har field inline likha hai). Faida saaf
+hai: "max 120" ya "khaali = null" ka faisla **ek jagah** hai, 12 jagah nahi
+(cheh fields × do schemas).
+
+**`.nullable().optional()` ka order yaad rakhein.** Teen alag inputs, teen alag
+nateeje:
+```
+""         → transform → null        (user ne box khaali kiya)
+null       → nullable  → null        (user ne saaf karne ko kaha)
+(missing)  → optional  → undefined   (field bheji hi nahi)
+```
+Service isi `undefined` banaam `null` ke farq par chalti hai: `undefined` = "is
+column ko haath mat lagao", `null` = "is column ko mita do". Agar
+`.nullable()` na hota, to saaf `null` bhejna 400 deta.
 
 ## 6.2 — Environment validation (sab se pehla validation)
 
@@ -1231,27 +1638,59 @@ where.OR = [
 
 # PART 8 — ASAL FLOWS: step by step
 
-## 8.1 — Flow: Article banana
+## 8.1 — Flow: Article banana (31 Dec par update hua)
 
-`POST /api/v1/articles` → `{ skuCode: "shoe-001", name: "Brown Loafer" }`
+`POST /api/v1/articles`
+```json
+{
+  "skuCode": "shoe-001",
+  "articleColor": "  Brown  ",
+  "articleDepartment": "Footwear",
+  "articleClass": "Formal",
+  "articleSubclass": "",
+  "articleType": null
+}
+```
 
 ```
-1  authorize('admin','editor')
-2  createArticleSchema.safeParse
-      skuCode: trim → min(2) → max(64) → UPPERCASE   → "SHOE-001"
+1  authenticate → authorize('admin','editor')
+2  createArticleSchema.safeParse          (controller ke andar, middleware nahi)
+      skuCode:      trim → min(2) → max(64) → UPPERCASE   → "SHOE-001"
+      articleColor: trim → max(120) → ''?null             → "Brown"
+      articleSubclass: trim → '' → null                   → null
+      articleType:  null qubool (nullable)                → null
+      articleCode:  bheja hi nahi (optional)              → undefined
 3  createNewArticle(input, req.user.id)
       ├─ findArticleBySkuCode("SHOE-001")
       │     mila → 409 CONFLICT 'An article with this SKU code already exists'
       ├─ initialSteps = { step1..step6: false }
+      ├─ classificationData = 6 fields par normalizeNullableString(...) ?? null
+      │     → undefined wale bhi yahan **null** ban jaate hain
       ├─ overallStatus = deriveOverallStatus(initialSteps) = 'not_started'
-      └─ createArticle({ ...input, ...initialSteps, overallStatus,
+      └─ createArticle({ skuCode, ...classificationData,
+                         name, vendor, ...initialSteps, overallStatus,
                          createdById: actor, updatedById: actor })
-4  201 { article }   ← poora articleSelect (items + _count ke saath)
+4  201 { article }   ← poora articleSelect (6 classification fields +
+                       shoot/social items + _count ke saath)
 ```
 
-**Nukta:** `overallStatus` service hamesha khud calculate karti hai — API se
-kabhi accept nahi karti. Yeh **derived field** hai, input nahi. Isi liye
+**Teen nukte:**
+
+**1. `overallStatus` service hamesha khud calculate karti hai** — API se kabhi
+accept nahi karti. Yeh **derived field** hai, input nahi. Isi liye
 `createArticleSchema` mein `overallStatus` hai hi nahi.
+
+**2. Create par `undefined` bhi `null` ban jaata hai** (`?? null`), update par
+nahi. Yeh farq jaan-boojh kar hai:
+```
+CREATE: field nahi bheji  → null likho    (row poori banani hai)
+UPDATE: field nahi bheji  → chhuo mat     (partial update)
+```
+
+**3. Validation do dafa hoti hai** — Zod par (HTTP se aane wale ke liye) aur
+`normalizeNullableString` par (service ko seedha call karne walon ke liye, jaise
+`prisma/seed.js`). Yeh duplication nahi, **defence in depth** hai: service ka
+contract HTTP par nahi, function call par khara hai.
 
 ## 8.2 — Flow: Step tick karna (sab se ahem logic)
 
@@ -2601,14 +3040,32 @@ POST   /api/v1/users                               { name, username?, email, pas
 PATCH  /api/v1/users/:id/status                    { active: boolean }
 ```
 
-**Articles**
+**Articles** (31 Dec par 6 classification fields add hue)
 ```
-GET    /api/v1/articles?overallStatus=&vendor=&q=  a/e/v
+GET    /api/v1/articles                            a/e/v
+       ?overallStatus=   ✅ chalta hai  (not_started|pending|delayed|done)
+       ?vendor=          ✅ chalta hai  (contains, case-insensitive)
+       ?q=               ✅ chalta hai  (9 columns par OR)
+       ?articleDepartment=  ❌ accept hota hai, LAGTA NAHI  (Part 14.9a)
+       ?articleClass=       ❌ accept hota hai, LAGTA NAHI
+       ?articleSubclass=    ❌ accept hota hai, LAGTA NAHI
+       ?articleType=        ❌ accept hota hai, LAGTA NAHI
+
 GET    /api/v1/articles/:id                        a/e/v
-POST   /api/v1/articles                            a/e    { skuCode, name?, vendor? }
-PATCH  /api/v1/articles/:id                        a/e    { name?, vendor?, step1..step6? }
-       ↑ schema abhi bhi step1 + step4 qubool karta hai, magar UI inhein
-         bhejta nahi — API se seedha bhejna hi akela raasta hai (Part 8.2)
+POST   /api/v1/articles                            a/e
+       { skuCode,                                   ← lazmi, 2–64, UPPERCASE
+         articleCode?, articleColor?,               ← sab optional, max 120
+         articleDepartment?, articleClass?,            '' aur null dono → null
+         articleSubclass?, articleType?,
+         name?, vendor? }
+PATCH  /api/v1/articles/:id                        a/e
+       { articleCode?, articleColor?, articleDepartment?, articleClass?,
+         articleSubclass?, articleType?, name?, vendor?,
+         step1..step6? }
+       ↑ (a) kam az kam ek field lazmi (`.refine`)
+         (b) schema abhi bhi step1 + step4 qubool karta hai, magar UI inhein
+             bhejta nahi — API se seedha bhejna hi akela raasta hai (Part 8.2)
+         (c) step6 par gate: step2 + step3 dono lazmi, warna 400 VALIDATION_ERROR
 DELETE /api/v1/articles/:id                        admin  ⚠️ CASCADE
 ```
 
@@ -2715,19 +3172,38 @@ duplicate item), aur yeh code `meta.target` dekh kar faisla karta hai.
 
 Plus: 2 agencies, content types, articles, work orders, items.
 
-> ⚠️ **Yeh seed ab chalega nahi** — login `username` se hota hai, `username`
-> schema mein required + unique hai, aur seed sirf `email` set karta hai.
-> Pehla user `username: ''` se banega, doosra P2002 dega. (Part 14.3)
+> 🔴 **Yeh seed fresh DB par chalta nahi — teen alag wajah se** (31 Dec par
+> dobara jaancha gaya, poori tafseel Part 14.10):
+> 1. `ensureAdmin()` ka `upsert` `username` bhejta hi nahi, jab ke woh schema
+>    mein required hai → pehle hi qadam par Prisma validation error.
+> 2. `createNewUser` bina username ke `''` bana deta hai; doosre user par
+>    `username` ka unique constraint `P2002` dega. Seed mein 4 users hain.
+> 3. Shoot item defs abhi bhi `'web_shoot'` / `'ai_shoot'` bhejte hain, jab ke
+>    `ShootContentType` mein ab sirf `'web_and_ai_shoot'` hai → invalid enum.
+>
+> Aur upar wali table bhi gumraah kar sakti hai: woh **emails** dikhati hai,
+> magar `POST /auth/login` ka body `{ username, password }` hai. Seed ko theek
+> karte waqt har user ke liye ek `username` bhi decide karna padega.
 
-**Seed ka ek achha pattern:** woh `prisma.*.create` seedha nahi karta, balke
-apni hi services bulata hai:
+**Seed ka ek achha pattern (aur isi ki wajah se woh tuta bhi hai):** woh
+`prisma.*.create` seedha nahi karta, balke apni hi services bulata hai:
 ```js
 import { createNewArticle, updateArticleById } from '../src/modules/articles/articles.service.js';
 import { createNewWorkOrder } from '../src/modules/work-orders/work-orders.service.js';
 import { addSocialItemToWorkOrder, updateSocialItemById } from '../src/modules/social-items/social-items.service.js';
 ```
-Faida: seed data wahi rules follow karta hai jo asal app follow karta hai —
-yani seed khud ek integration test ka kaam deta hai.
+**Faida:** seed data wahi rules follow karta hai jo asal app follow karta hai —
+yani seed khud ek integration test ka kaam deta hai. Item-lock, rate resolution,
+`syncWorkOrderSummary`, `syncArticleStepOnApproval` — sab seed chalate waqt sach
+mein chalte hain.
+
+**Nuqsan (jo abhi saamne aaya):** services ke neeche **Zod nahi hota**. Seed
+service ko seedha call karta hai, isliye `shootTypeEnum` ya
+`createShootItemSchema` ka koi gate us par nahi lagta — galat value Prisma tak
+pahunch jaati hai. Isi liye `'web_shoot'` wali ghalti seed mein zinda reh gayi
+jab ke API par woh kabhi na chalti. **Sabak:** jo normalization/validation
+service ke andar hai (jaise `normalizeNullableString`, `normalizePositiveQty`)
+woh seed ko bhi bachaati hai; jo sirf schema mein hai, woh nahi.
 
 ---
 
@@ -2795,70 +3271,139 @@ Phir: routes/index.js mein router.use('/<naam>', <naam>Routes)
 Yeh hissa sab se ahem hai. Yahan woh cheezein hain jo code padhne se sabit
 hoti hain — andaza nahi.
 
-## 14.1 — Sab se bara masla: SCHEMA aur MIGRATIONS alag ho chuke hain
+## 14.1 — Sab se bara masla: MIGRATIONS (31 Dec par poori tarah dobara jaanchi gayi)
 
-Aakhri migration: **`20261208112859`** (8 December). Us ke baad schema mein
-bohot kuch add hua, migration ek bhi nahi bani.
+Pichle version mein likha tha: "schema aur migrations bilkul alag ho chuke
+hain." **Us tasveer ka aadha hissa ab badal chuka hai, aur ek naya masla bhi
+paida ho gaya hai.** Yeh poora section is round mein dobara likha gaya hai.
 
-**Verified farq (migrations se diff kar ke):**
+### Jo is machine par mila (verified)
 
-**Poori tables jo migrations mein hain hi nahi (2):**
 ```
-agency_shoot_rates        ← poora rate card system
-agency_content_rates      ← poora rate card system
-```
-
-**Columns jo sirf schema mein hain (9):**
-```
-users.username                    (String, @unique, REQUIRED) ← login isi se hota hai!
-agencies.date_limit               (DateTime?)
-social_work_order_items.qty       (Int, default 1)
-work_orders.status                (OverallStatus, default pending)
-work_orders.total_quantity        (Int, default 0)
-work_orders.total_amount          (Float, default 0)
-work_orders.rejected_amount       (Float, default 0)
-work_orders.approved_amount       (Float, default 0)
-```
-(Plus `users.email` schema mein ab `nullable` hai, migration mein `NOT NULL`.)
-
-**Enum values jo migrations mein nahi (3 + 1 poora mismatch):**
-```
-QaStatus.cancelled
-SocialQaStatus.cancelled
-OverallStatus.cancelled
-
-ShootContentType:  migration = ('web_shoot', 'ai_shoot')
-                   schema    = ('web_and_ai_shoot')        ← bilkul alag
+backend/prisma/migrations/
+├── 0_init/                                        ← 333 lines, NAYA
+├── 20261202090429_init_sku_tracker_sdd/           ← 162 lines
+├── 20261208073818_add_content_types_and_social_items/   ← 75
+├── 20261208083546_add_social_item_size_color_price/     ← 4
+├── 20261208095758_add_social_item_agency/               ← 14
+├── 20261208101518_merge_shoot_categories/               ← 62
+├── 20261208112859_add_content_type_description_and_live_link/ ← 3
+└── migration_lock.toml
 ```
 
-### Iska asal matlab
+`0_init/migration.sql` ek **poora baseline** hai jo mojooda `schema.prisma` se
+match karta hai. Line-by-line check kar ke dekha gaya:
+
+| Cheez jo pehle missing thi | `0_init` mein? |
+|---|---|
+| `agency_shoot_rates` + `agency_content_rates` tables | ✅ hain |
+| `users.username` (required, unique) | ✅ hai |
+| `agencies.date_limit` | ✅ hai (line 29) |
+| `work_orders.total_quantity / total_amount / rejected_amount / approved_amount` | ✅ chaaron hain |
+| `social_work_order_items.qty` | ✅ hai |
+| `articles.article_qa_done` + `_at` | ✅ hain (line 76–77) |
+| `cancelled` in `QaStatus` / `SocialQaStatus` / `OverallStatus` | ✅ teenon mein |
+| `ShootContentType = ('web_and_ai_shoot')` | ✅ sahi value |
+| 31 Dec wale 6 classification columns | ✅ hain (line 55–60) |
+
+**Yani schema ↔ baseline ka farq ab zero hai.** Pichla sab se bara masla —
+"fresh DB par code chalega hi nahi" — is machine par hal ho chuka hai.
+
+### 🔴 Magar do nayi, bari baatein
+
+**(a) `0_init/` git mein hai hi nahi.**
+
+```
+$ git ls-files backend/prisma/
+backend/prisma/migrations/20261202090429_init_sku_tracker_sdd/migration.sql
+backend/prisma/migrations/20261208073818_.../migration.sql
+... (5 aur purani migrations)
+backend/prisma/migrations/migration_lock.toml
+backend/prisma/schema.prisma
+backend/prisma/seed.js
+
+$ git status --porcelain --ignored backend/prisma/
+!! backend/prisma/migrations/0_init/          ← IGNORED
+```
+
+Wajah `backend/.gitignore` mein hai:
+```
+prisma/
+```
+
+Yeh ek line poori `prisma/` folder ko ignore karti hai. `schema.prisma` aur
+`seed.js` sirf isliye tracked hain kyunke woh **is line se pehle** add ho chuki
+thin (git already-tracked files par gitignore nahi lagata). Har **nayi** file
+us folder mein — jaise `0_init/` — chup-chaap ignore ho jaati hai.
+
+> **Asar:** jo kaam is machine par ho chuka hai, woh kisi doosre developer,
+> CI, ya production tak **kabhi nahi pahunchega**. Repo clone karne wale ko
+> ab bhi wahi purana, tuta hua chain milega. Yani masla "hal" nahi hua — woh
+> **chhup gaya hai**, aur sirf isi laptop par.
+
+**(b) Ab `0_init` aur purani chain ek saath mojood hain → takraav.**
+
+Prisma migrations ko **folder ke naam ke lexicographic order** mein chalata hai.
+`'0' (0x30) < '2' (0x32)`, isliye:
+
+```
+1. 0_init                                 → CREATE TYPE "Role" ...   ✅ ban gaya
+2. 20261202090429_init_sku_tracker_sdd    → CREATE TYPE "Role" ...   ❌ ERROR
+                                             type "Role" already exists
+```
+
+Purani migrations mein `IF NOT EXISTS` nahi hai (dekha: `CREATE TYPE "Role" AS
+ENUM (...)` seedha). Yani:
 
 | Situation | Kya hoga |
 |---|---|
-| Aapki mojooda dev DB | ✅ Chal rahi hai (`db push` se columns ban chuke hain) |
-| `prisma migrate reset` | ❌ Backend start hote hi crash |
-| Naya developer / CI | ❌ `migrate deploy` ke baad kuch bhi kaam nahi karega |
-| Production deploy | ❌ `rate card`, `qty`, `username`, `cancelled` — kuch nahi chalega |
+| Mojooda dev DB (jahan `_prisma_migrations` pehle se bhari hai) | ✅ chalti rahegi |
+| **Fresh DB + `prisma migrate deploy`** | ❌ doosri migration par crash |
+| `prisma migrate reset` | ❌ wahi crash |
+| Naya developer (repo clone) | ❌ `0_init` milega hi nahi → purana tuta chain |
 
-Sab se bura: `ShootContentType` ka mismatch. Migration `'web_shoot'` bana kar
-deti hai, aur code `'web_and_ai_shoot'` insert karne ki koshish karta hai →
-har shoot item invalid enum error dega.
+### Hal (teen qadam, isi tarteeb mein)
 
-### Hal
+**1. `.gitignore` theek karein — yeh sab se pehle.**
+```diff
+- prisma/
++ prisma/migrations/dev.db
++ /generated/prisma
+```
+`prisma/` ko poora ignore karna ghalat hai: `schema.prisma`, `migrations/` aur
+`seed.js` — teenon ko version control mein hona **chahiye**. Woh aapke DB ka
+source of truth hain.
 
+**2. Purani chain hatayein, sirf baseline rakhein.**
+Kyunke `0_init` mein poora current schema hai, purani 6 migrations ki ab koi
+zaroorat nahi — aur woh sirf takraav paida kar rahi hain:
+```bash
+cd backend/prisma/migrations
+rm -rf 20261202090429_init_sku_tracker_sdd \
+       20261208073818_add_content_types_and_social_items \
+       20261208083546_add_social_item_size_color_price \
+       20261208095758_add_social_item_agency \
+       20261208101518_merge_shoot_categories \
+       20261208112859_add_content_type_description_and_live_link
+```
+
+**3. Mojooda DB par baseline ko "pehle se applied" mark karein.**
+(Warna Prisma `0_init` ko dobara chalane ki koshish karegi.)
 ```bash
 cd backend
-npx prisma migrate dev --name sync_rate_cards_totals_username_cancelled
+npx prisma migrate resolve --applied 0_init
+git add -f prisma/migrations prisma/schema.prisma prisma/seed.js
 ```
-Prisma schema aur DB ka farq dekh kar ek migration file likh dega. **Us file ko
-khud padhein** — khaas kar enum badalne wale hisse ko, kyunke PostgreSQL mein
-enum se value hatana data loss kar sakta hai.
 
-Agar purana data hai jis mein `web_shoot` / `ai_shoot` abhi bhi mojood hai, to
-pehle data migrate karna hoga (`UPDATE ... SET shoot_type = 'web_and_ai_shoot'`),
-phir enum badalni hogi. `20261208101518_merge_shoot_categories/migration.sql`
-mein isi ka pattern pehle se mojood hai (`WorkOrderCategory` ke liye) — usey
-copy kar lein.
+**4. Verify karein ke fresh DB par ab sach mein chalta hai.**
+```bash
+# throwaway DB par
+npx prisma migrate deploy   # sirf 0_init chalni chahiye, bina error
+npx prisma migrate status   # "Database schema is up to date"
+```
+
+> Yeh teen qadam jab tak nahi hote, is project ka deploy story **mojood nahi
+> hai** — chaahe code kitna hi theek ho.
 
 ## 14.2 — Locking / totals ke khule sire
 
@@ -3045,7 +3590,123 @@ bhi koi farq nahi parega, kyunke `deriveOverallStatus` sirf baqi chaar dekhegi.
 > bhi koi step on/off karein, **do** jagah dekhni hain: UI ki step list, aur
 > `STEP_FIELDS`.
 
-## 14.9 — Jo bilkul mojood nahi
+## 14.9 — Classification fields ke khule sire (naya, 31 Dec)
+
+**(a) Chaar query filters "declared but not wired" hain.**
+
+| Filter | Schema mein | `buildWhereClause` mein |
+|---|---|---|
+| `overallStatus` | ✅ | ✅ |
+| `vendor` | ✅ | ✅ |
+| `q` | ✅ | ✅ (9 columns) |
+| `articleDepartment` | ✅ | ❌ **ignore** |
+| `articleClass` | ✅ | ❌ **ignore** |
+| `articleSubclass` | ✅ | ❌ **ignore** |
+| `articleType` | ✅ | ❌ **ignore** |
+| `articleCode` | ❌ | ❌ |
+| `articleColor` | ❌ | ❌ |
+
+`GET /articles?articleClass=Sneakers` **200 ke saath poori list** deta hai.
+Yeh "silent wrong answer" hai — error se bura, kyunke client ko pata hi nahi
+chalta.
+
+**Hal (`articles.service.js` mein 4 line):**
+```js
+const CLASSIFICATION_FILTERS = [
+    'articleDepartment', 'articleClass', 'articleSubclass', 'articleType',
+];
+for (const f of CLASSIFICATION_FILTERS) {
+    if (filters[f]) where[f] = { contains: filters[f], mode: 'insensitive' };
+}
+```
+
+**(b) `q` ab 9 `ILIKE '%...%'` chalata hai, bina kisi index ke.**
+```sql
+WHERE sku_code ILIKE '%x%' OR article_code ILIKE '%x%' OR article_color ILIKE '%x%'
+   OR article_department ILIKE '%x%' OR article_class ILIKE '%x%'
+   OR article_subclass ILIKE '%x%' OR article_type ILIKE '%x%'
+   OR name ILIKE '%x%' OR vendor ILIKE '%x%'
+```
+Leading `%` ki wajah se B-tree index kaam nahi aata — chahe bana bhi lein.
+Asal hal `pg_trgm` GIN index ya ek `tsvector` column hai. Abhi na index hai,
+na pagination (`listArticles` sab rows uthata hai) — yeh dono milkar is endpoint
+ko sab se pehla scale problem bana dete hain.
+
+**(c) Frontend server ka `q` use hi nahi karta.**
+`ArticlesPage` `useArticles()` ko **bina params** bulata hai aur search apne
+`filteredArticles` memo mein client par karta hai. Yani yeh 9-column `OR` query
+asal app mein **kabhi chalti hi nahi** — sirf API se seedha call karne par.
+Dono taraf ka search alag hai:
+
+| | Backend `q` | Frontend search box |
+|---|---|---|
+| Columns | 9 (incl. `vendor`) | 8 (`vendor` nahi) |
+| Kahan chalta | SQL | browser memory |
+| Asal app mein | ❌ nahi | ✅ haan |
+
+**(d) `articleCode` par uniqueness nahi.**
+Business mein agar article code bhi unique hona chahiye, to abhi do SKU wahi
+code rakh sakti hain. `skuCode` `@unique` hai, `articleCode` nahi.
+
+## 14.10 — `prisma/seed.js` ab teen alag wajah se tuta hua hai (naya, 31 Dec)
+
+Pichle version mein sirf `username` wala masla likha tha. Code padhne par ab
+**teen** nikle, aur teenon fresh DB par seed ko rok dete hain:
+
+**(1) `ensureAdmin()` `username` bhejta hi nahi.**
+```js
+return prisma.user.upsert({
+    where: { email },
+    create: { email, passwordHash, name: 'System Admin', role: 'admin', active: true },
+    //        ^^^ username missing — magar schema mein woh REQUIRED hai
+});
+```
+→ Prisma validation error, pehle hi qadam par.
+
+**(2) `createNewUser` khaali username banata hai → doosre user par P2002.**
+```js
+const username = normalizeUsername(input?.username);  // undefined → ''
+```
+Seed kisi user ke liye `username` nahi bhejta. Pehla user `username = ''` ke
+saath ban jaayega; **doosra** user bhi `''` chahega → `username` unique hai →
+`P2002`. Seed mein 4 users hain, to yeh yaqeeni hai.
+
+**(3) Shoot items purane enum values bhejte hain.**
+```js
+items: [{ shootType: 'web_shoot', ... }]   // WO-DEMO01, 02, 05, 08, 10
+items: [{ shootType: 'ai_shoot',  ... }]   // WO-DEMO03, 04, 08, 10
+```
+Magar `ShootContentType` enum mein ab **sirf** `web_and_ai_shoot` hai. Seed
+service layer ko seedha bulata hai (`addShootItemToWorkOrder`), yani
+`shootTypeEnum` wala Zod gate **bypass** ho jaata hai — aur error Prisma se
+aata hai: invalid enum value.
+
+> Dilchasp baat: `agencies.schema.js` mein in dono purane names ke liye alias
+> preprocess mojood hai (`web_shoot | ai_shoot → web_and_ai_shoot`), aur
+> `agencies.service.js` mein `SHOOT_TYPE_ALIAS_MAP` bhi. Yani rate card wali
+> taraf backward-compatible hai, **item wali taraf nahi**. Seed ko theek karne
+> ka sab se chhota tareeqa: seed ke defs mein `'web_and_ai_shoot'` likh dena,
+> aur duplicate items (jahan ek hi SKU par web + ai dono the) merge kar dena —
+> kyunke ab woh ek hi type hai aur item-lock unhein rok dega.
+
+**Natija:** `node prisma/seed.js` fresh DB par **chalta nahi**. Doc mein jo demo
+logins likhe hain (Part 12.4) woh bhi email par hain, jab ke `/auth/login`
+`username` maangta hai.
+
+## 14.11 — Chhoti cheezein jo is round mein nazar aayin
+
+| # | Cheez | Tafseel |
+|---|---|---|
+| 1 | `express-rate-limit` install hai, use nahi | `package.json` dependency, magar `grep -rn "rateLimit" src/` khaali. Login par brute-force ka koi bachaav nahi. |
+| 2 | `.env` aur `docker-compose.yml` ka port alag | `.env`/`.env.example` → `127.0.0.1:5433`; compose → `"5434:5432"`. Compose se DB uthane par connection fail hoga jab tak `.env` badla na jaaye. |
+| 3 | `overallStatusSchema` mein `cancelled` nahi | Prisma enum mein 5 values hain, list filter wale zod enum mein 4. `?overallStatus=cancelled` → 400. (Waise WO status `cancelled` ho sakta hai, article ka nahi — to amli nuqsan nahi.) |
+| 4 | `work-orders-pricing.js` duplicate hai | `buildAgencyRateMaps` aur `resolveItemPrice` dono `work-orders.service.js` ke andar **dobara** likhe hue hain. Items wale modules shared file se import karte hain, `work-orders.service.js` apni local copy use karta hai. Logic abhi same hai — badalne par **do jagah** badalna padega. |
+| 5 | `findAgencySummaryById` teen jagah, teenon unused | `work-orders.repository.js`, `social-items.repository.js`, `shoot-items.repository.js` — teenon mein export hai, kisi ko import koi nahi karta. |
+| 6 | `auth.repository.findUserById` unused | `authenticate` middleware apni `prisma.user.findUnique` khud karta hai. |
+| 7 | `/auth/me` frontend maangta hai, backend deta nahi | `frontend/src/api/auth.api.js` mein `me: () => apiClient.get('/auth/me')` hai; `auth.routes.js` mein sirf `POST /login`. Woh function abhi kahin se bulaya nahi jaata (Part 12.1). |
+| 8 | `shoot-items.repository` ka gate select ab bekaar hai | `findArticleGateInfo` sirf `step1SampleReceived` select karta hai — aur us par chalne wala check 29 Dec se comment hai. |
+
+## 14.12 — Jo bilkul mojood nahi
 
 - **Refresh tokens** — 12 ghante baad dobara login
 - **Password reset / change password** — koi endpoint nahi
@@ -3087,17 +3748,29 @@ AUTH
   login(username) → JWT 12h → har request par DB check (deactivate turant)
   authorize(roles) route par  +  assertAgencyAccess service mein
 
-STEP GATES (29 Dec ke baad)
+ARTICLE KA DATA (31 Dec ke baad)
+  IDENTITY        skuCode (unique, UPPERCASE)
+  CLASSIFICATION  articleCode, articleColor, articleDepartment,
+                  articleClass, articleSubclass, articleType
+                  → sab optional, sab max 120, koi index/unique nahi
+                  → koi business logic in par nahi, sirf display + q search
+  LIFECYCLE       6 boolean + 6 timestamp  (step1 aur step4 deprecated)
+  DERIVED         overallStatus  (deriveOverallStatus, 6 steps ginta hai)
+
+STEP GATES (31 Dec par bhi waise hi)
   social_media WO  →  step6LiveOnShopify lazmi    ✅ chal raha hai
   web_shoot WO     →  KOI SHART NAHI              🔴 step1 ka gate comment ho gaya
   step6 tick       →  step2 + step3 lazmi          ✅ chal raha hai
+  shoot approve    →  step2 + step3 dono auto-true (syncArticleStepOnApproval)
   UI par steps     →  sirf 4 (shoot, production, live + social)
                       step1 "Sample Received" aur step4 "Sample Returned" hata diye
 
-PAANCH SAB SE BARE MASLE
-  1. schema.prisma ≠ migrations (2 tables, 9 columns, 4 enum farq)
-     → fresh DB par yeh code chalega hi nahi
-  2. username login par hai, par seed aur authenticate abhi email par khare hain
+CHHE SAB SE BARE MASLE (31 Dec par verify kiye gaye)
+  1. MIGRATIONS: 0_init baseline is machine par sahi hai, magar git mein
+     NAHI (.gitignore mein 'prisma/') — aur 0_init + purani chain ek saath
+     hone se fresh 'migrate deploy' doosri migration par crash karega  (14.1)
+  2. seed.js teen wajah se tuta hai: username missing, khaali username par
+     P2002, aur purane shootType enum values ('web_shoot'/'ai_shoot')  (14.10)
   3. strictRates / preserveManualPrices item schemas mein nahi → Zod strip
      kar deta hai → asal app ke raaste mein RATE_DISABLED kabhi fire nahi hota
   4. overallStatus kabhi 'done' nahi hota — deriveOverallStatus 6 steps ginta
@@ -3105,6 +3778,8 @@ PAANCH SAB SE BARE MASLE
   5. Step-1 gate aadha-comment hai: assertStepsReadyForShoot khaali par bulaya
      jaa raha (ESLint 2 errors), aur uska select bhi hat chuka — comment wapas
      kholna ab seedha 400 dega  (14.7)
+  6. Articles ke 4 naye query filters accept to hote hain, lagte nahi —
+     ?articleClass=X poori list deta hai, 200 ke saath  (14.9a)
 
 JAB KUCH TOOTE
   error.code padho → Part 12.2 → seedha us service function par jao

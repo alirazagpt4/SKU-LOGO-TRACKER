@@ -5,7 +5,7 @@
 > load hone se le kar screen par row render hone tak, har cheez kis se kyun
 > judi hui hai.
 >
-> **Aakhri baar code se milaya gaya: 2026-12-29 (raat)** — commit `72c42e8`, HEAD.
+> **Aakhri baar code se milaya gaya: 2026-12-31** — commit `188a387`, HEAD.
 >
 > Padhne ka tareeqa:
 > - Part 1–2 → stack + boot sequence (foundation)
@@ -13,18 +13,183 @@
 > - Part 7–9 → design system aur page-by-page flows (asal kaam)
 > - Part 10–12 → contract map, reference aur imandarana gaps
 >
-> ✅ Is round ka verification (abhi chala kar):
-> - `npx vite build` → **pass**, 3233 modules, 2.59s,
->   `dist/assets/index-BhLrNRRd.js` 792.57 kB (gzip 234.85 kB)
-> - `npx eslint .` → **8 errors, 1 warning** — pichle round jaisa hi
->   (poori list Part 12.1 mein). Jo `console.log` wala masla pichle version
->   mein likha tha woh ab **theek ho chuka hai** (Part 12.2, bug #7).
+> ✅ Is round ka verification (abhi chala kar, 31 Dec):
+> - `npx vite build` → **pass**, 3233 modules, 3.75s,
+>   `dist/assets/index-BeY046Sj.js` 797.43 kB (gzip 235.74 kB)
+>   (pichle round se ~5 kB barha — nayi classification UI)
+> - `npx eslint .` → **9 errors, 1 warning** — pichle round se **ek error barh
+>   gaya** hai (`AgenciesPage.jsx:760` ka naya `enabledContentRates`).
+>   Poori list Part 12.1 mein.
+>
+> ⚠️ **Ek imandarana baat:** yeh file commit `188a387` (HEAD) ke code se likhi
+> gayi hai. Likhte waqt do files mein **uncommitted** tabdeeliyan bhi aa gayi
+> thin, jo yahan shaamil **nahi** hain:
+> - `ArticlesPage.jsx` — `CLASSIFICATION_FORM_FIELDS` ki tarteeb
+>   (Type ab Subclass se pehle)
+> - `ArticleDetailDrawer.jsx` — `CLASSIFICATION_DETAILS` ka naam
+>   `ARTICLE_META_ITEMS` ho gaya, "Department" ka label "Dept", step1/step4 ke
+>   comment blocks delete ho gaye, aur ek naya `hasMeaningfulSocialData()`
+>   helper aaya
+>
+> Yani Part 8.1 aur 8.2 ke naam/tarteeb ke details un do files par thore purane
+> hain. Baaqi sab (logic, flows, bugs) waisa hi hai.
 >
 > Backend ka isi tarah ka naqsha: `BACKEND-FLOW.md`
 
 ---
 
-## Is round mein kya naya hai (29 Dec raat — DO STEP COLUMNS HAT GAYE)
+## Is round mein kya naya hai (31 Dec — TEEN ALAG KAAM, EK HI COMMIT MEIN NAHI)
+
+Pichla version commit `72c42e8` par likha gaya tha. Us ke baad **do** frontend
+commits aaye — `2f243c1` aur `188a387` — aur un mein **teen alag** cheezein hain.
+Inhein alag-alag samajhna zaroori hai, kyunke teenon ka asar alag hai.
+
+---
+
+### 🟢 Tabdeeli 1 — Article ke 6 naye classification fields (sab se bari)
+
+Backend ne isi waqt `articles` table mein 6 nayi columns daali hain
+(BACKEND-FLOW "Is round mein kya naya hai"). Frontend ne unhein teen jagah
+dikhaya:
+
+| # | File | Kya hua |
+|---|---|---|
+| 1 | `ArticlesPage.jsx:48` | `INITIAL_FORM` ab `{ skuCode, articleColor, articleDepartment, articleClass, articleSubclass, articleType }` — pehle `{ skuCode, name }` tha |
+| 2 | `ArticlesPage.jsx:57` | naya `CLASSIFICATION_FORM_FIELDS` array (5 entries) — create dialog isi se banta hai |
+| 3 | `ArticlesPage.jsx:~660` | create dialog `xs` se `md` ho gaya (760px), ab 2-column grid hai, 6 fields ke saath |
+| 4 | `ArticlesPage.jsx:473` | client-side search ab **8 fields** par (pehle 2: `skuCode`, `name`) |
+| 5 | `ArticlesPage.jsx:~658` | grid ke pehle column mein SKU ke neeche ab `articleDepartment` hai, `name` nahi |
+| 6 | `ArticleDetailDrawer.jsx:24` | naya `CLASSIFICATION_DETAILS` array (6 entries) |
+| 7 | `ArticleDetailDrawer.jsx:~527` | naya **"Article Details"** section — 3-column grid, cheh ke cheh fields |
+| 8 | `ArticleDetailDrawer.jsx:468` | dialog `md`/920px se `lg`/1080px — naye section ke liye jagah |
+
+**Create form ka payload banane ka tareeqa — "khaali bhejo hi mat":**
+```js
+const payload = { skuCode: form.skuCode.trim() };
+
+for (const { key } of CLASSIFICATION_FORM_FIELDS) {
+    const trimmed = form[key].trim();
+    if (trimmed) {
+        payload[key] = trimmed;     // khaali field payload mein aati HI nahi
+    }
+}
+```
+
+Yeh backend ke `optionalClassificationFieldSchema` se **theek match** karta hai:
+khaali box bhejna hi nahi padta, kyunke backend create par `undefined` ko bhi
+`null` bana deta hai (`?? null`). Dono taraf ka contract ek doosre se mila hua
+hai — is round ki sab se saaf cheez yahi hai.
+
+**⚠️ Do choti na-barabariyan:**
+
+| Cheez | ArticlesPage (create form) | ArticleDetailDrawer (display) | Backend |
+|---|---|---|---|
+| `articleCode` | ❌ form mein nahi | ✅ dikhata hai | ✅ accept karta hai |
+| `name` | ❌ form se **nikaal diya gaya** | header mein dikhta hai | ✅ accept karta hai |
+| `vendor` | ❌ kahin nahi | ❌ kahin nahi | ✅ accept karta hai + filter bhi |
+
+Matlab: `articleCode`, `name` aur `vendor` — teenon **sirf API se** set kiye
+ja sakte hain. UI mein inko bharne ka koi raasta nahi, magar Drawer
+`articleCode` ko dikhata hai (hamesha `—`, jab tak API se na bhara jaaye).
+
+Aur `name` ka hatna ek chhota regression hai: grid ka pehla column pehle
+`row.name || 'No article category'` dikhata tha, ab `row.articleDepartment || '—'`.
+Jo purane articles mein `name` bhara hua hai, woh ab grid par **nazar nahi aata**
+(sirf Drawer ke header mein).
+
+---
+
+### 🟡 Tabdeeli 2 — Work order par agency ka "rate card gate" sakht ho gaya
+
+`WorkOrdersPage.jsx` mein ek naya function aaya:
+
+```js
+function isAgencyEligibleForCategory(agency, category) {
+    if (!agency || agency.active === false || agency.isActive === false) return false;
+    if (category === 'web_shoot') {
+        return (agency.shootRates || []).some(
+            (r) => normalizeShootTypeKey(r?.shootType) === SHOOT_TYPE_KEY &&
+                   r?.enabled !== false &&
+                   r?.price != null &&
+                   Number.isFinite(Number(r.price)),
+        );
+    }
+    return (agency.contentRates || []).some(
+        (r) => r?.enabled !== false && r?.price != null &&
+               Number.isFinite(Number(r.price)) &&
+               r?.contentType?.active !== false && Boolean(r?.contentTypeId),
+    );
+}
+```
+
+**Pehle:** agency ka active hona kaafi tha. Rate card khaali bhi ho to work
+order ban jaata tha, aur price `null` ya manual chali jaati thi.
+
+**Ab:** agency tab tak is category ke liye nahi chun'i ja sakti jab tak uske
+rate card par kam az kam **ek enabled + priced** entry na ho.
+
+Yeh gate **chaar** jagah laga hai:
+
+| Jagah | Kya hota hai |
+|---|---|
+| `eligibleAgenciesForCategory` memo | dropdown se na-eligible agencies hat jaati hain |
+| `handleCreateSubmit` (pehli shart) | `"Is agency ke liye yeh work order category active/priced nahi hai."` |
+| `hasAgencyRatesForCategory` | "Add Articles" button aur Submit dono `disabled` |
+| nayi inline `<Alert>` | agency chunne par saaf message, agar rate card khaali hai |
+
+Aur isi ke saath teen chhoti sakhtiyan:
+
+```diff
+  // flatRows mein
+- const isRateEnabled = enabledTypeKeySet.size === 0 || enabledTypeKeySet.has(kStr);
++ const isRateEnabled = Boolean(selectedAgency) && enabledTypeKeySet.has(kStr);
+
+  // draftSummary mein — ab rate ke bagair line ginti hi nahi
+- const unitPrice = rateEntry?.price != null ? Number(rateEntry.price) : Number(tRow.price);
++ if (rateEntry?.enabled === false || rateEntry?.price == null) continue;
++ const unitPrice = Number(rateEntry.price);
+
+  // table cell mein — manual price ka aakhri raasta bhi band
+- const unitPrice = r.unitPrice ?? (Number(tRow.price) || 0);
++ const unitPrice = r.unitPrice ?? 0;
+```
+
+> **Yeh kyun ahem hai:** BACKEND-FLOW Part 14.6 ka masla yaad hai? Backend ke
+> item endpoints `strictRates` qubool hi nahi karte, is liye server par
+> `RATE_DISABLED` kabhi fire nahi hota. Is round ne woh gate **client par** laga
+> diya hai. Yani ab rate-card ka asool enforce **ho raha hai** — magar sirf UI
+> mein. Seedha API call (Postman, script, koi doosra client) ab bhi bina rate ke
+> item bana sakta hai. **Rule client par hai, server par nahi — yeh theek nahi,
+> bas kaam kar raha hai.**
+
+Ek aur chhoti cheez: naya `normalizeShootTypeKey()` purane `'web_shoot'` ko
+`'web_and_ai_shoot'` mein badal deta hai, taake purane rate card rows (jin mein
+merge se pehle wali value hai) ab bhi chal jaayein. Backend ke
+`SHOOT_TYPE_ALIAS_MAP` ka yeh client-side joda hai.
+
+---
+
+### ⚪ Tabdeeli 3 — Cosmetic: summary tables aur agency dialog header
+
+1. **`WorkOrdersPage` ke do summary blocks `<Stack>` se `<Table>` ban gaye**
+   (create page ka draft summary, aur detail page ka
+   Rejected / Approval / WO Total). `tableLayout: 'fixed'` +
+   `fontVariantNumeric: 'tabular-nums'` — ab numbers column mein seedhe line
+   mein aate hain. Sirf shakal badli, hisaab wahi hai.
+
+2. **`AgenciesPage` ke detail dialog ka header** ab ek scrollable strip hai:
+   naam + POC + mobile + saare enabled rate chips, sab ek line mein. Pehle yeh
+   dialog ke **body** mein "Contact person & Rates" section tha.
+
+> ⚠️ **Isi ne ek naya ESLint error paida kiya.** Rate chips `activeRateChips`
+> (naya local array) se bante hain, magar purana `enabledContentRates` variable
+> ab bhi line 760 par mojood hai aur kahin use nahi hota →
+> `'enabledContentRates' is assigned a value but never used`. Is round se
+> frontend 8 errors se **9 errors** par aa gaya hai (Part 12.1).
+
+---
+
+## Pichla round (29 Dec raat — DO STEP COLUMNS HAT GAYE)
 
 Pichla version commit `22702ba` par likha gaya tha. Us ke baad commit `7d8a186`
 ne do frontend files badli — `ArticlesPage.jsx` aur `ArticleDetailDrawer.jsx` —
@@ -246,7 +411,7 @@ src/
 │   ├── useAgencies.js            49
 │   ├── useArticles.js            43
 │   ├── useUsers.js               43
-│   ├── useArticleDetail.js       45   ⚠️ kahin import nahi hota
+│   ├── useArticleDetail.js       45   ⚠️ DEAD — kahin import nahi hota
 │   └── useSocialMediaTracker.js  15
 │
 ├── layout/
@@ -256,20 +421,20 @@ src/
 │   └── Footer.jsx                26
 │
 ├── components/
-│   ├── ArticleDetailDrawer.jsx  808   ★ article ka poora detail modal
-│   ├── DataTable.jsx            138   generic table (sirf kahin-kahin use)
-│   ├── FilterBar.jsx            102   generic filter bar (use nahi hota)
+│   ├── ArticleDetailDrawer.jsx  862   ★ article ka poora detail modal
+│   ├── DataTable.jsx            138   ⚠️ DEAD — kisi page mein import nahi
+│   ├── FilterBar.jsx            102   ⚠️ DEAD — kisi page mein import nahi
 │   ├── PageHeaderBanner.jsx      37   har page ka heading
-│   ├── PageLoader.jsx            32   CenterLoader + TableSkeletonRows
+│   ├── PageLoader.jsx            32   ⚠️ sirf DataTable use karta hai (jo khud dead hai)
 │   ├── ProtectedRoute.jsx         6
-│   └── StatusToggle.jsx          72   active/inactive pill switch
+│   └── StatusToggle.jsx          72   active/inactive pill switch (3 pages)
 │
 ├── pages/
-│   ├── WorkOrdersPage.jsx      2080   ★★ sab se bara (3 screens ek file mein)
-│   ├── AgenciesPage.jsx        1374   ★ list + form + detail modal
+│   ├── WorkOrdersPage.jsx      2261   ★★ sab se bara (3 screens ek file mein)
+│   ├── AgenciesPage.jsx        1425   ★ list + form + detail modal
 │   ├── SocialMediaTrackerPage.jsx 951  ★ grid + detail modal
 │   ├── UsersPage.jsx            763
-│   ├── ArticlesPage.jsx         702   ★ main grid
+│   ├── ArticlesPage.jsx         837   ★ main grid
 │   ├── ContentTypesPage.jsx     520
 │   ├── LoginPage.jsx            193
 │   └── MasterDataPage.jsx        90   tabs wrapper
@@ -281,8 +446,29 @@ src/
     └── mergeArticleSocial.js     53   articles + tracker rows jorna
 ```
 
-**Total: 9,329 lines.** Teen files (WorkOrders, Agencies, SocialMediaTracker)
-mein **44%** code hai.
+**Total: 10,130 lines** (31 Dec; pichle round 9,329 thin — +801).
+Teen files (WorkOrders, Agencies, SocialMediaTracker) mein **45%** code hai.
+
+### ⚠️ Dead code ka poora hisaab (31 Dec par verify kiya gaya)
+
+Har file ke naam par poore `src/` mein `grep` chala kar:
+
+| File / export | Status | Kyun |
+|---|---|---|
+| `components/DataTable.jsx` (138) | 🔴 dead | kisi page mein import nahi. Har page apni `<Table>` khud likhta hai. |
+| `components/FilterBar.jsx` (102) | 🔴 dead | kisi page mein import nahi |
+| `components/PageLoader.jsx` (32) | 🟡 transitively dead | sirf `DataTable` use karta hai, jo khud dead hai |
+| `hooks/useArticleDetail.js` (45) | 🔴 dead | `ArticleDetailDrawer` ne isi ka logic **apne andar copy** kar liya (`useQuery` + `workOrdersQuery`) |
+| `hooks/useArticles.js` → `useUpdateArticleStep` | 🔴 dead | Drawer apni `useMutation` khud banata hai |
+| `api/auth.api.js` → `me()` | 🔴 dead | backend par `GET /auth/me` hai hi nahi |
+| `api/articles.api.js` → `getById`, `update` | ✅ zinda | magar sirf `ArticleDetailDrawer` ke andar se |
+| `App.css` (184) | 🔴 dead | purana Vite template, kahin import nahi |
+| `assets/react.svg`, `assets/vite.svg` | 🔴 dead | template ke bache hue |
+
+**Kul ~500+ lines dead code** (App.css milaa kar ~690). Yeh bundle mein nahi
+jaata (Vite tree-shake kar deta hai), magar padhne wale ko **gumraah** karta hai:
+naya banda `DataTable.jsx` dekh kar samjhega ke tables isi se bante hain,
+jab ke sach iska ulta hai.
 
 ---
 
@@ -487,7 +673,16 @@ const NAV_ITEMS = [
 > ⚠️ Pehle item ka label **"Social Media Tracker"** hai par path `/articles` hai.
 > Aur asal `/social-media-tracker` route **kisi bhi nav item mein nahi hai** —
 > woh sirf URL type kar ke ya code se hi khulta hai. Yeh ya to naming ki ghalti
-> hai ya woh page jaan-boojh kar chhupa diya gaya hai.
+> hai ya woh page jaan-boojh kar chhupa diya gaya hai. (31 Dec par bhi waisa hi;
+> Part 12.2 bug #22.)
+>
+> 🟡 **Ek aur baat jo isi se judi hai:** `ArticlesPage` ka `PageHeaderBanner`
+> title **"Articles Media Tracker"** hai, jab ke sidebar us par
+> **"Social Media Tracker"** likhta hai, aur asli
+> `SocialMediaTrackerPage` ka title bhi **"Social Media Tracker"** hai.
+> Teen naam, do page, ek confusion. Aur chunke `ArticlesPage` hi landing page
+> hai (`/` → `/articles`), zyada tar log asli tracker page kabhi dekhte hi
+> nahi.
 
 **Sidebar ka rail/drawer behaviour:**
 ```js
@@ -1230,9 +1425,11 @@ Sirf `SocialMediaTrackerPage` use karta hai (`needs_qa` cells par).
 |---|---|---|
 | `PageHeaderBanner` | Articles, WorkOrders, Agencies, ContentTypes, Users, Tracker | ✅ har jagah — ⚠️ par `subtitle` prop accept nahi karta (signature: `{ title, action }`), aur 7 call sites usey bhejte hain → har page ka subtitle chup-chaap gir jaata hai |
 | `StatusToggle` | Agencies, ContentTypes, Users | ✅ teenon jagah |
-| `PageLoader` (`TableSkeletonRows`) | sirf `DataTable` ke andar | ⚠️ pages apna "Loading..." text likhte hain |
-| `DataTable` | ⚠️ **kisi page mein import nahi** | har page apni `<Table>` likhta hai |
-| `FilterBar` | ⚠️ **kisi page mein import nahi** | har page apna search+filter likhta hai |
+| `PageLoader` (`TableSkeletonRows`) | sirf `DataTable` ke andar | 🔴 transitively dead — pages apna "Loading..." text likhte hain |
+| `DataTable` | 🔴 **kisi page mein import nahi** | har page apni `<Table>` likhta hai |
+| `FilterBar` | 🔴 **kisi page mein import nahi** | har page apna search+filter likhta hai |
+| `ArticleDetailDrawer` | sirf `ArticlesPage` | ✅ |
+| `ProtectedRoute` | `App.jsx` | ✅ |
 
 **Yeh sab se bara UI debt hai.** `DataTable` (138 lines) aur `FilterBar`
 (102 lines) banaye gaye the taake tables consistent rahein — par har bare page
@@ -1247,7 +1444,7 @@ commits isi ko theek karne ki koshish hain.
 
 # PART 8 — PAGE-BY-PAGE FLOWS
 
-## 8.1 — `ArticlesPage` — main grid (702 lines)
+## 8.1 — `ArticlesPage` — main grid (837 lines)
 
 **Route:** `/articles` (yeh default landing page hai)
 
@@ -1308,7 +1505,7 @@ Article Name | Web & AI Shoot | Production Received | Live on Shopify
 
 ```js
 // Step 1 (Sample Received) and Step 4 (Sample Returned) are deprecated/hidden;
-// workflow starts from Web & AI Shoot -> Production Received -> Live on Shopify.
+// UI prioritizes Production Received first, followed by Web & AI Shoot -> Live on Shopify.
 const MANUAL_STEP_KEYS = [
   // 'step1SampleReceived',        ← comment (29 Dec)
   // 'step4SampleReturned',        ← comment (29 Dec)
@@ -1318,9 +1515,9 @@ const MANUAL_STEP_KEYS = [
 
 const ARTICLE_STEPS = [
   // { key: 'step1SampleReceived', label: 'Sample Received', ... }   ← comment
+  { key: 'step5ProductionReceived',label: 'Production Received', width: '13.5%', manual: true,  requiresShootDone: false },  // ← 31 Dec: PEHLA
   { key: 'step2ShootReceived',     label: 'Web & AI Shoot',      width: '13%',   manual: false, requiresShootDone: false },
   // { key: 'step4SampleReturned', label: 'Sample Returned', ... }   ← comment
-  { key: 'step5ProductionReceived',label: 'Production Received', width: '13.5%', manual: true,  requiresShootDone: true  },
   { key: 'step6LiveOnShopify',     label: 'Live on Shopify',     width: '13%',   manual: true,  requiresShootDone: true  },
 ];
 
@@ -1354,6 +1551,28 @@ const SOCIAL_DELIVERABLE_COLS = [
 > ✅ `const totalCols = 1 + ARTICLE_STEPS.length + SOCIAL_DELIVERABLE_COLS.length + 1;`
 > — yeh **derived** hai, is liye "no rows" wali `colSpan` khud 11 se 9 ho gayi.
 > Yeh is tabdeeli mein akela hissa hai jo bina chhue theek raha.
+
+> 🟡 **31 Dec ki ek khamosh magar bari tabdeeli: tarteeb badal gayi.**
+> `Production Received` ab **pehla** column hai (pehle woh Web & AI Shoot ke
+> baad tha), aur uska `requiresShootDone` `true` se **`false`** ho gaya hai.
+>
+> ```diff
+>   ARTICLE_STEPS:
+> - Web & AI Shoot  →  Production Received (requiresShootDone: true)  →  Live on Shopify
+> + Production Received (requiresShootDone: false)  →  Web & AI Shoot  →  Live on Shopify
+> ```
+>
+> **Asar `getStepDetails` par (yeh sirf display nahi, logic hai):** woh function
+> `foundManualCurrent` flag se **pehla na-mukammal manual step** dhoondta hai aur
+> usi par "In Progress" lagata hai. Array ki tarteeb badalne ka matlab hai ke
+> "In Progress" ab **Production Received** par lagta hai, Live on Shopify par
+> nahi — aur shoot ke mukammal hone ka intezaar kiye bagair.
+>
+> **Business matlab:** pehle "pehle shoot karao, phir production files lo" tha.
+> Ab "production files kabhi bhi lo, shoot se pehle bhi" hai. Sirf
+> `Live on Shopify` par `requiresShootDone: true` bacha hai — aur yeh backend ke
+> `step6` gate se bilkul match karta hai (`step2 && step3` lazmi). **Yani ab UI
+> aur backend ki shartein exactly ek jaisi hain** — pehle UI zyada sakht tha.
 
 **`manual: false` ka matlab:** woh column user click nahi kar sakta. Woh work
 order ke QA se khud bharta hai.
@@ -1532,19 +1751,60 @@ const CANCELLED_BG = '#F3F4F6'; CANCELLED_BORDER = '#9CA3AF'; CANCELLED_TEXT = '
 > hain, par yahan Material green/orange use hue hain. Yani ArticlesPage ke
 > status rang baaki app se match nahi karte.
 
-### Create article dialog
+### Create article dialog (31 Dec par poora badla)
 
+**Pehle (2 fields, `maxWidth="xs"`):**
 ```jsx
-<TextField label="Article Name" required value={form.skuCode} ... />
-<TextField label="Category"              value={form.name}    ... />
+<TextField label="Article Name" required value={form.skuCode} />
+<TextField label="Category"              value={form.name}    />
 ```
 
-> ⚠️ Label aur field ka naam match nahi karta:
-> - UI "Article Name" → `skuCode` bhejta hai
-> - UI "Category" → `name` bhejta hai
-> Backend ke liye yeh SKU code aur article name hai. Grid mein bhi yahi:
-> `{row.name || 'No article category'}`. Yani domain language UI aur API mein
-> alag hai — naya developer confuse hoga.
+**Ab (6 fields, `maxWidth="md"` / 760px, 2-column grid):**
+```jsx
+<TextField label="Article Code" required value={form.skuCode} />   // → skuCode
+{CLASSIFICATION_FORM_FIELDS.map(({ key, label }) => (              // → 5 fields
+  <TextField key={key} label={label} value={form[key]}
+             onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} />
+))}
+```
+```js
+const CLASSIFICATION_FORM_FIELDS = [
+  { key: 'articleColor',      label: 'Color' },
+  { key: 'articleDepartment', label: 'Department' },
+  { key: 'articleClass',      label: 'Class' },
+  { key: 'articleSubclass',   label: 'Subclass' },
+  { key: 'articleType',       label: 'Type' },
+];
+```
+
+**Payload banane ka asool: "khaali field bhejo hi mat".**
+```js
+const payload = { skuCode: form.skuCode.trim() };
+for (const { key } of CLASSIFICATION_FORM_FIELDS) {
+    const trimmed = form[key].trim();
+    if (trimmed) payload[key] = trimmed;    // khaali → payload mein aati hi nahi
+}
+await createMutation.mutateAsync(payload);
+```
+Yeh backend ke `optionalClassificationFieldSchema` se theek match karta hai:
+field na bhejna, `""` bhejna, aur `null` bhejna — teenon ka nateeja DB mein
+`null` hi hai. Client sab se saaf raasta chunta hai (bhejta hi nahi).
+
+> ✅ **Ek purana masla theek ho gaya:** pehle label aur field ka naam match
+> nahi karta tha — UI "Article Name" kehta tha par `skuCode` bhejta tha, aur
+> "Category" kehta tha par `name` bhejta tha. Ab label **"Article Code"** hai
+> (jo `skuCode` ke qareeb hai), aur baaki 5 labels apne field ke naam se seedha
+> match karte hain.
+
+> ⚠️ **Magar teen fields ab UI se bhari hi nahi ja saktin:**
+> - `name` — form se nikaal diya gaya (backend ab bhi accept karta hai)
+> - `vendor` — kabhi form mein tha hi nahi
+> - `articleCode` — form mein nahi, **magar Drawer use dikhata hai**
+>
+> Grid ka pehla column bhi `row.name` se `row.articleDepartment` ho gaya hai.
+> Nateeja: jo purane articles mein `name` bhara hua hai, woh ab grid par nazar
+> nahi aata — sirf Drawer ke header mein. Aur naye articles mein `name` kabhi
+> set hi nahi hoga.
 
 > ✅ **Theek ho gaya (29 Dec):** pehle yahan ek leftover debug block tha —
 > ```js
@@ -1556,16 +1816,24 @@ const CANCELLED_BG = '#F3F4F6'; CANCELLED_BORDER = '#9CA3AF'; CANCELLED_TEXT = '
 > Commit `7d8a186` mein nikaal diya gaya. Ab `ArticlesPage` mein koi
 > `console.*` nahi hai.
 
-## 8.2 — `ArticleDetailDrawer` — detail modal (808 lines)
+## 8.2 — `ArticleDetailDrawer` — detail modal (862 lines)
 
 Naam "Drawer" hai par asal mein `<Dialog maxWidth="md">` hai (920px).
 
-### Teen sections
+### Chaar sections (31 Dec se — pehle teen the)
 
 ```
 ┌─────────────────────────────────────────┐
 │ SKU-CODE                                │  DialogTitle
 │ article name                            │
+├─────────────────────────────────────────┤
+│ ARTICLE DETAILS              ← NAYA     │  6 cards (3-col grid)
+│  Article Code  ABC-123                  │  sirf PADHNE ke liye
+│  Color         Brown                    │  (koi edit nahi)
+│  Department    Footwear                 │
+│  Class         Formal                   │
+│  Subclass      —                        │
+│  Type          —                        │
 ├─────────────────────────────────────────┤
 │ STEP STATUS & DATES                     │  3 cards (3-col grid)
 │  ○ Web / AI Shoot    —                  │  [Work Order] / [Synced]
@@ -1582,6 +1850,38 @@ Naam "Drawer" hai par asal mein `<Dialog maxWidth="md">` hai (920px).
 │  Assigned: ...  Completed: ...          │
 └─────────────────────────────────────────┘
 ```
+
+Naya section 10 line ka hai — koi logic nahi, sirf map:
+```js
+const CLASSIFICATION_DETAILS = [
+  { key: 'articleCode',       label: 'Article Code' },
+  { key: 'articleColor',      label: 'Color' },
+  { key: 'articleDepartment', label: 'Department' },
+  { key: 'articleClass',      label: 'Class' },
+  { key: 'articleSubclass',   label: 'Subclass' },
+  { key: 'articleType',       label: 'Type' },
+];
+// ...
+{CLASSIFICATION_DETAILS.map(({ key, label }) => (
+  <Paper key={key}>
+    <Typography>{label}</Typography>
+    <Typography noWrap>{currentArticle?.[key] || '—'}</Typography>
+  </Paper>
+))}
+```
+
+Isi ke liye dialog `maxWidth="md"` (920px) se **`"lg"` (1080px)** ho gaya, aur
+saare `sectionTitleSx` / `gridSx` ke spacing thore kam kiye gaye taake chaar
+sections ek screen mein aa jaayein.
+
+> ⚠️ **Yeh section read-only hai.** `PATCH /articles/:id` classification fields
+> qubool karta hai, magar Drawer ki `updateStepMutation` sirf step flags bhejti
+> hai (`handleMarkDone`). Yani ek dafa SKU ban jaane ke baad uska Color ya
+> Department **UI se badla nahi ja sakta** — sirf API se.
+>
+> ⚠️ **Aur `socialGridSx` is round mein bana, use kabhi nahi hua** —
+> Social Deliverables section ab bhi 3-column `gridSx` use karta hai, 4-column
+> wala naya object bekaar para hai (ESLint error, Part 12.1).
 
 ### `STEPS_SUMMARY` — 3 cards (29 Dec se)
 
@@ -1747,7 +2047,7 @@ Nateeja: `useArticleDetail.js` (45 lines) **poore app mein kahin import nahi hot
 Dead file. React Query ka cache key same hai, to dono ek hi data dekhte — par
 code do jagah hai.
 
-## 8.3 — `WorkOrdersPage` — teen screens ek file mein (2080 lines)
+## 8.3 — `WorkOrdersPage` — teen screens ek file mein (2261 lines)
 
 Yeh app ka sab se bara aur sab se pechida hissa hai.
 
@@ -1758,10 +2058,12 @@ const [viewMode, setViewMode] = useState('list');   // 'list' | 'create' | 'view
 ```
 
 ```
-viewMode === 'create' → <WorkOrderCreateFullPage />    (lines 350–926,  577)
-viewMode === 'view'   → <WorkOrderDetailFullPage />    (lines 927–1256, 330)
-warna                 → list table                     (inline, 1800–2080)
+viewMode === 'create' → <WorkOrderCreateFullPage />    (lines 378–1016, 639)
+viewMode === 'view'   → <WorkOrderDetailFullPage />    (lines 1017–1409, 393)
+warna                 → list table                     (inline, ~1990–2261)
 ```
+(31 Dec par line numbers badle hain: agency gate + summary tables se dono
+components barhe hain.)
 
 **Routing kyun nahi use ki?** `/work-orders/new` aur `/work-orders/:id` zyada
 saaf hota. Lekin `viewMode` state hone se:
@@ -1864,9 +2166,62 @@ const updateItemTypeField = (articleId, typeKey, field, value) => { /* wahi + fi
 
 ### 8.3c — Rate card gate (price edit karne ka raasta band hai)
 
+> 🟡 **31 Dec par yeh gate ek level upar chala gaya hai.** Pehle gate sirf
+> *type* par tha ("is content type ka rate hai ya nahi"). Ab ek naya,
+> **agency-level** gate bhi hai, jo type-level gate se pehle chalta hai:
+>
+> ```js
+> function isAgencyEligibleForCategory(agency, category) {
+>     if (!agency || agency.active === false || agency.isActive === false) return false;
+>     if (category === 'web_shoot') {
+>         return (agency.shootRates || []).some(
+>             (r) => normalizeShootTypeKey(r?.shootType) === SHOOT_TYPE_KEY &&
+>                    r?.enabled !== false && r?.price != null &&
+>                    Number.isFinite(Number(r.price)),
+>         );
+>     }
+>     return (agency.contentRates || []).some(
+>         (r) => r?.enabled !== false && r?.price != null &&
+>                Number.isFinite(Number(r.price)) &&
+>                r?.contentType?.active !== false && Boolean(r?.contentTypeId),
+>     );
+> }
+> ```
+>
+> **Do naye check jo pehle nahi the:** `Number.isFinite(Number(r.price))` —
+> yani `"abc"` ya `NaN` ab rate nahi mana jaata; aur agency ka `active` hona.
+>
+> **Chaar jagah lagta hai:**
+> 1. `eligibleAgenciesForCategory` memo → dropdown se na-eligible agencies gayab
+> 2. `handleCreateSubmit` ki **pehli** shart → "Is agency ke liye yeh work order
+>    category active/priced nahi hai."
+> 3. `hasAgencyRatesForCategory` → "Add Articles" + Submit dono `disabled`
+> 4. nayi inline `<Alert>` → agency chunte hi saaf message
+>
+> **Aur teen jagah fallback band hue** (jahan pehle manual price chal sakti thi):
+> ```diff
+> - const isRateEnabled = enabledTypeKeySet.size === 0 || enabledTypeKeySet.has(kStr);
+> + const isRateEnabled = Boolean(selectedAgency) && enabledTypeKeySet.has(kStr);
+>
+> - const unitPrice = rateEntry?.price != null ? Number(rateEntry.price) : Number(tRow.price);
+> + if (rateEntry?.enabled === false || rateEntry?.price == null) continue;
+>
+> - const unitPrice = r.unitPrice ?? (Number(tRow.price) || 0);
+> + const unitPrice = r.unitPrice ?? 0;
+> ```
+> Pehla diff khaas ahem hai: `enabledTypeKeySet.size === 0` ka matlab tha
+> "agar rate card khaali hai to **sab kuch** khula samjho" — yani khaali rate
+> card sab se zyada permissive tha. Ab ulta hai: khaali rate card = kuch nahi
+> khulega.
+>
+> **Magar yaad rahe: yeh sab client par hai.** Backend ke item endpoints
+> `strictRates` qubool hi nahi karte (BACKEND-FLOW 14.6), is liye seedha API
+> call ab bhi bina rate ke item bana sakta hai. Rule UI mein hai, server mein
+> nahi.
+
 ```js
 const enabledTypeKeysForAgency = useMemo(() => {
-  if (!selectedAgency) return [];
+  if (!selectedAgency || !isAgencyEligibleForCategory(selectedAgency, form.category)) return [];
   if (form.category === 'web_shoot') {
     return (selectedAgency.shootRates || [])
       .filter(r => r?.enabled !== false && r?.price != null && r?.shootType)
@@ -2380,7 +2735,7 @@ function formatAgencyPoc(agency) {
 Agar kisi ne galti se `pocName` aur `pocPhone` dono mein phone number daal diya
 ho, to woh do dafa na dikhe. Chhoti si defensive cheez.
 
-## 8.5 — `AgenciesPage` — list + form + modal (1374 lines)
+## 8.5 — `AgenciesPage` — list + form + modal (1425 lines)
 
 ### Teen views
 
@@ -2548,6 +2903,12 @@ Defensive coding ki ek aur misaal.
 > background mein refresh ho jaye, to adha bhara form khali ho sakta hai.
 > **Fix:** `key={editingAgency?.id ?? 'new'}` form component par, aur effect hata dein.
 
+> ⚠️ **3b. NAYA (31 Dec) — `enabledContentRates` dead par zinda:**
+> Detail dialog ke rate chips ab `activeRateChips` (naya array, dialog ke
+> header mein) se bante hain. Purana `enabledContentRates` variable line 760
+> par ab bhi hai aur **kahin use nahi hota** → ESLint error. Delete kar dena
+> chahiye.
+
 > ⚠️ **4. `normalizeWorkOrder` — teesra WO calculation:**
 > Is page ka apna 70-line `normalizeWorkOrder()` hai, jo
 > `WorkOrdersPage` ke `getWorkOrder*Amount()` aur `ArticleDetailDrawer` ke
@@ -2689,11 +3050,14 @@ Har endpoint → kaun bulata hai → kahan dikhta hai.
 |---|---|---|---|
 | `POST /auth/login` | `authApi.login` | — (direct) | LoginPage |
 | `GET /auth/me` | `authApi.me` | — | ⚠️ **backend par nahi, kahin use nahi** |
-| `GET /articles` | `articlesApi.list` | `useArticles` | ArticlesPage, WorkOrdersPage |
+| `GET /articles` | `articlesApi.list` | `useArticles` | ArticlesPage, WorkOrdersPage — ⚠️ **hamesha bina params**, yani server ke `q`/`vendor`/`overallStatus` filters kabhi use nahi hote |
 | `GET /articles/:id` | `articlesApi.getById` | `useArticleDetail`*, Drawer | ArticleDetailDrawer |
 | `POST /articles` | `articlesApi.create` | `useCreateArticle` | ArticlesPage (dialog) |
 | `PATCH /articles/:id` | `articlesApi.update` | `useUpdateArticleStep`, Drawer | ArticleDetailDrawer (Mark Done) |
 | `DELETE /articles/:id` | — | — | ⚠️ frontend se kabhi nahi |
+| `GET /users` | `usersApi.list` | `useUsers` | UsersPage |
+| `POST /users` | `usersApi.create` | `useCreateUser` | UsersPage dialog |
+| `PATCH /users/:id/status` | `usersApi.updateStatus` | `useUpdateUserStatus` | UsersPage toggle |
 | `GET /agencies` | `agenciesApi.list` | `useAgencies`, `useAgenciesList` | Agencies, WorkOrders, Users |
 | `GET /agencies/:id` | `agenciesApi.getById` | — | ⚠️ use nahi hota (list se nikalta hai) |
 | `POST /agencies` | `agenciesApi.create` | `useCreateAgency` | AgenciesPage form |
@@ -2730,6 +3094,43 @@ Har endpoint → kaun bulata hai → kahan dikhta hai.
 - `GET /work-orders/:id/social-items` kabhi use nahi hota kyunke items
   `GET /work-orders` ke response mein pehle se nested aate hain.
 
+### ⚠️ Server-side filtering ka bara khalaa (31 Dec par confirm kiya gaya)
+
+Backend ne `GET /articles` par filters banaye hain (`overallStatus`, `vendor`,
+`q`, aur 4 classification filters). Frontend **ek bhi use nahi karta**:
+
+```js
+// ArticlesPage.jsx
+const { articles = [] } = useArticles();          // koi params nahi
+
+const filteredArticles = useMemo(() => {          // sab kuch browser mein
+    const q = search.trim().toLowerCase();
+    if (!q) return combinedArticles;
+    return combinedArticles.filter((a) => [
+        a.skuCode, a.name, a.articleCode, a.articleColor,
+        a.articleDepartment, a.articleClass, a.articleSubclass, a.articleType,
+    ].some((val) => String(val || '').toLowerCase().includes(q)));
+}, [combinedArticles, search]);
+```
+
+| | Backend `?q=` | Frontend search box |
+|---|---|---|
+| Kahan chalta | SQL (9 `ILIKE`) | browser memory |
+| Columns | 9 (`vendor` samet) | 8 (`vendor` **nahi**) |
+| Pagination | ❌ koi nahi | client-side `slice()` |
+| Asal app mein | ❌ kabhi nahi | ✅ hamesha |
+
+**Asar:** har page load par **saare** articles (poore `articleSelect` ke saath —
+jis mein har article ke shoot + social items bhi nested hain) ek saath aate
+hain. 200–300 SKU tak theek hai; us ke baad yeh pehla scale problem hai. Isi
+tarah `useWorkOrders({})` bhi ek **doosri, poori** work-order list laata hai
+sirf item-locks calculate karne ke liye (Part 8.3b).
+
+> **Faisla jo lena hoga:** ya to server-side filtering + pagination par jaana
+> hoga (phir `combineArticlesWithSocial` aur client-side locking dono ko badalna
+> parega), ya saaf likh dena hoga ke yeh app chhote dataset ke liye hai.
+> Abhi dono taraf code likha hua hai aur sirf ek chal raha hai.
+
 ---
 
 # PART 10 — DUPLICATED LOGIC (sab se bara structural risk)
@@ -2764,6 +3165,10 @@ Dono ka matlab hai: backend ka logic client par dobara likhna.
 | Article step 6 gate | `articles.service.js` | ⚠️ frontend par **nahi** | — |
 | `agencyId` admin par null | `users.service.js` | `UsersPage.handleSubmit` | ✅ |
 | **Rate-card enforcement (strict)** | `resolveItemPrice({ strict })` — item endpoints par flag strip | `handleCreateSubmit` ka `rate?.price == null` check | ❌ **sirf frontend par chalta hai** |
+| **Agency category eligibility** (31 Dec) | ❌ backend par hai hi nahi | `isAgencyEligibleForCategory` (4 jagah) | ❌ **sirf frontend** — poora naya rule, server bekhabar |
+| Shoot type alias (`web_shoot` → `web_and_ai_shoot`) | `SHOOT_TYPE_ALIAS_MAP` + zod `preprocess` (sirf **agencies** module) | `normalizeShootTypeKey` (WorkOrdersPage) | ⚠️ backend par yeh alias **items** par nahi lagta — isi liye seed tuta hua hai (BACKEND-FLOW 14.10) |
+| Classification field normalize (trim, `''`→`null`) | `optionalClassificationFieldSchema` + `normalizeNullableString` | `handleCreateSubmit` ka `if (trimmed)` | ✅ nateeja ek hi (frontend khaali bhejta hi nahi) |
+| Article search | `buildWhereClause` ka `q` — 9 columns, SQL | `filteredArticles` memo — 8 fields, memory | ❌ **alag columns, alag jagah; backend wala kabhi chalta hi nahi** |
 
 **Aur ek:** cancelled/rejected ka label ab teen jagah alag-alag banta hai —
 `ArticlesPage.findSocialCell` (Cancelled + Rejected, dono grey),
@@ -2771,10 +3176,14 @@ Dono ka matlab hai: backend ka logic client par dobara likhna.
 aur `SocialMediaTrackerPage.STATUS_META` (jahan `cancelled` hai hi nahi).
 Pehli do `22702ba` mein theek hui, teesri reh gayi.
 
-**Sab se khatarnaak teen:**
+**Sab se khatarnaak chaar:**
 1. **WO status ke 4 implementations** (backend + 3 pages) — teen alag label sets
 2. **`totalQuantity` shoot ke liye 0 vs 1** — seedha ghalat number
 3. **`cancelled` status tracker par handle nahi** — Pending dikhata hai
+4. **Do business rules sirf client par hain** — `strictRates` ka asar (purana)
+   aur `isAgencyEligibleForCategory` (31 Dec ka naya). Dono soch-samajh kar
+   banaye gaye asool hain, magar dono ko server ignore karta hai. Jo asool
+   sirf UI mein ho, woh asool nahi — woh suggestion hai.
 
 ## 10.3 — Behtar raasta
 
@@ -2809,8 +3218,39 @@ sirf usi prefix wale vars expose karta hai).
 |---|---|---|
 | `sku_tracker_token` | `AuthContext` | JWT string |
 | `sku_tracker_actor` | `AuthContext` | `{ id, username, email, name, role, agencyId }` JSON |
-| `wo_item_action_audit_v1` | `WorkOrdersPage` | `{ [itemId]: [{ id, editedAt, editedBy, remark }] }` |
-| `wo_item_edit_audit_v1` | `WorkOrdersPage` | ⚠️ load/save hota hai, kabhi likha nahi jaata |
+| `wo_item_action_audit_v1` | `WorkOrdersPage` | `{ [itemId]: [{ id, editedAt, editedBy, remark }] }` — ⚠️ **likha jaata hai, dikhaya kabhi nahi** |
+| `wo_item_edit_audit_v1` | `WorkOrdersPage` | ⚠️ load + save hota hai, par `setEditAuditByItemId` kabhi call hi nahi hota (ESLint error) — yani hamesha khaali `{}` |
+
+### ⚠️ Audit log ka poora sach (31 Dec par trace kiya gaya)
+
+```
+appendActionAudit(itemId, remark)      ← 3 jagah se bulaya jaata hai:
+   • handleApproveItem   → "Approved"
+   • confirmRejectItem   → `Rejected — "<reason>"`
+   • handleCancelItem    → "Cancelled"
+        ↓
+setActionAuditByItemId(...)            ← state badalta hai
+        ↓
+useEffect → saveStorageMapMerged(...)  ← localStorage mein likh jaata hai
+        ↓
+            ???                        ← render karne wali KOI line nahi
+```
+
+Poore 2261 lines mein `actionAuditByItemId` sirf **do** jagah hai: declare, aur
+`useEffect` ki dependency. JSX mein kahin nahi. `editAuditByItemId` ka haal aur
+bura hai — `setEditAuditByItemId` kabhi call hi nahi hota.
+
+**Teen asar:**
+1. Har user ke browser mein data jama ho raha hai jo koi dekh nahi sakta
+   (`MAX_LOGS_PER_ITEM = 20` per item, bina kisi global limit ke)
+2. `editedBy` hamesha `'User'` hai — kyunke `useAuth()` se `user` destructure
+   hua hai, jab ke context `actor` deta hai (bug #1)
+3. Yeh audit **per-browser** hai, per-user nahi — doosre device par kuch nahi
+   dikhega, aur ek hi computer par do log ka audit mix ho jaayega
+
+**Faisla lena hoga:** ya to ek `<AuditTrail>` panel banao (data pehle se
+mojood hai), ya yeh poora system hata do aur backend par asal audit table
+banao (BACKEND-FLOW 14.12 — "audit log table" wahan bhi missing list mein hai).
 
 ## 11.3 — Commands
 
@@ -2838,13 +3278,27 @@ Yani `npm run build` chalaye bina backend start karne par har non-API route par
 
 ```
 dist/index.html                  0.73 kB  (gzip   0.42 kB)
-dist/assets/index-B0QEZEnk.js  793.40 kB  (gzip 234.98 kB)
+dist/assets/index-BeY046Sj.js  797.43 kB  (gzip 235.74 kB)
 ```
-3233 modules, 1.88 seconds.
+3233 modules, 3.75 seconds (31 Dec par chalaya; Vite 8.4.1).
 
-> ⚠️ Ek hi 793 KB chunk. Vite khud warn karta hai. Wajah: MUI poora, aur
-> `App.jsx` mein saare pages **static imports** hain. `React.lazy()` + dynamic
-> `import()` se har page apna chunk ban jaata — pehla load bohot halka ho jaata.
+**Teen round ka size:**
+
+| Round | Bundle | gzip | Modules |
+|---|---|---|---|
+| 22 Dec | 793.40 kB | 234.98 kB | 3233 |
+| 29 Dec | 792.57 kB | 234.85 kB | 3233 |
+| **31 Dec** | **797.43 kB** | **235.74 kB** | 3233 |
+
+Module count teen round se bilkul same hai — yani koi nayi dependency nahi aayi,
+sirf mojooda files mein code barha (+801 lines source, +4.9 kB bundle).
+
+> ⚠️ Ek hi ~797 KB chunk. Vite khud warn karta hai (`chunks are larger than
+> 500 kB`). Wajah: MUI poora, aur `App.jsx` mein saare pages **static imports**
+> hain. `React.lazy()` + dynamic `import()` se har page apna chunk ban jaata —
+> pehla load bohot halka ho jaata. Khaas kar `WorkOrdersPage` (2261 lines) aur
+> `AgenciesPage` (1425) ko lazy karna sab se zyada faida dega, kyunke landing
+> page `/articles` hai aur un dono ki zaroorat foran nahi hoti.
 
 ## 11.5 — Mutation state ka pattern (har page mein)
 
@@ -2870,11 +3324,13 @@ ko. Isi liye dono chahiye.
 
 # PART 12 — JO ABHI THEEK NAHI (imandari se)
 
-## 12.1 — ESLint ka current output (8 errors, 1 warning)
+## 12.1 — ESLint ka current output (9 errors, 1 warning — 31 Dec par chalaya)
 
 ```
 src/components/ArticleDetailDrawer.jsx
-  404:11  warning  'fallbackList' conditional could make useMemo deps change every render
+  358:7   error    'socialGridSx' is assigned a value but never used
+                   ↳ NAYA (31 Dec) — 4-column grid banaya, use kabhi nahi hua
+  423:11  warning  'fallbackList' conditional could make useMemo deps change every render
                    react-hooks/exhaustive-deps
 
 src/context/AuthContext.jsx
@@ -2888,33 +3344,44 @@ src/layout/Sidebar.jsx
                 ↳ nav items badalne ke baad purane icons reh gaye
 
 src/pages/AgenciesPage.jsx
-  252:9  error  Calling setState synchronously within an effect
-                react-hooks/set-state-in-effect
-                ↳ Part 8.5 masla #3 — form reset ho sakta hai
+  252:9   error  Calling setState synchronously within an effect
+                 react-hooks/set-state-in-effect
+                 ↳ Part 8.5 masla #3 — form reset ho sakta hai
+  760:11  error  'enabledContentRates' is assigned a value but never used
+                 ↳ NAYA (31 Dec) — rate chips `activeRateChips` mein move hue,
+                   purana variable reh gaya
 
 src/pages/ContentTypesPage.jsx
   134:29  error  Redundant Boolean call  (no-extra-boolean-cast)
 
 src/pages/WorkOrdersPage.jsx
-   950:11  error  'totalQty' is assigned a value but never used
-                 ↳ WorkOrderDetailFullPage calculate karta hai, footer mein
-                   sirf rejected/approved/total amount dikhate hain
-  1278:12  error  'editForm' is assigned a value but never used
-  1280:31  error  'setEditAuditByItemId' is assigned a value but never used
+  1431:12  error  'editForm' is assigned a value but never used
+  1433:31  error  'setEditAuditByItemId' is assigned a value but never used
 ```
 
-Saare chhote hain, par `AgenciesPage:252` aur `WorkOrdersPage` ke dead state
-asal cheezein batate hain (removed features ki baqiyaat).
+### Pichle round se farq
+
+| | 29 Dec | 31 Dec |
+|---|---|---|
+| Errors | 8 | **9** |
+| Warnings | 1 | 1 |
+| Theek hua | — | `WorkOrdersPage` ka `totalQty` (summary `<Table>` mein move hone se) |
+| Naya aaya | — | `socialGridSx`, `enabledContentRates` |
+
+Teenon naye/purane "unused" errors ka ek hi pattern hai: **UI refactor hua,
+purana variable delete karna bhool gaye.** Yeh chhoti baat lagti hai, magar in
+teenon jagah woh variable kisi **adhoore feature** ki nishani hai (Part 12.2
+bug #18 — inline item edit).
 
 ## 12.2 — Asal bugs (code se sabit)
 
 | # | Bug | Kahan | Asar |
 |---|---|---|---|
-| 1 | `useAuth()` se `user` destructure (woh `actor` hai) | `WorkOrdersPage:1258`, `AgenciesPage:867` | audit log mein naam nahi; `canViewPricing` sirf `isAdmin` |
+| 1 | `useAuth()` se `user` destructure (woh `actor` hai) | `WorkOrdersPage:1411`, `AgenciesPage:918` | audit log mein naam nahi; `canViewPricing` sirf `isAdmin`. (`UsersPage` sahi `actor` use karta hai — yani pattern maloom hai, bas do jagah ghalat hai) |
 | 2 | `STATUS_META` mein `cancelled` nahi | `SocialMediaTrackerPage:43` | cancelled cell **"Pending"** dikhata hai (ArticlesPage + Drawer par yeh `22702ba` mein theek ho gaya, Tracker reh gaya) |
 | 3 | Optimistic patch array check galat | `WorkOrdersPage.handleCancelItem` | patch aur rollback dono no-op |
 | 4 | `getWorkOrderTotalQty` shoot par `1` deta hai | `WorkOrdersPage:281` | backend `0` deta hai — do alag number |
-| 5 | `articlesApi.updateStep` mojood nahi | `ArticleDetailDrawer:375` | pehla `if` hamesha false (dead branch) |
+| 5 | `articlesApi.updateStep` mojood nahi | `ArticleDetailDrawer:~400` | pehla `if` hamesha false (dead branch) |
 | 6 | `authApi.me()` — backend par route nahi | `auth.api.js:6` | dead code |
 | ~~7~~ | ~~Debug `console.log` production mein~~ | ~~`ArticlesPage:610–612`~~ | ✅ **THEEK HO GAYA** — commit `7d8a186` mein nikaal diya gaya |
 | 8 | `showHeader` prop ContentTypesPage accept nahi karta | `MasterDataPage:86` | ContentTypes tab par double heading |
@@ -2926,7 +3393,12 @@ asal cheezein batate hain (removed features ki baqiyaat).
 | 14 | **`strictRates: true` item requests par strip ho jaata hai** | `WorkOrdersPage.handleCreateSubmit` → backend item schemas | rate-card enforcement sirf client par; server par `RATE_DISABLED` kabhi nahi (Part 8.3e) |
 | 15 | 🔴 **NAYA — `overallStatus === 'done'` wali har shart murda hai** | `ArticlesPage.NeedsAction`, aur jahan bhi yeh check ho | Step 1 + Step 4 UI se hat gaye, par backend `deriveOverallStatus` abhi bhi 6 steps ginta hai → `overallStatus` hamesha `'pending'`. `GET /articles?overallStatus=done` bhi hamesha khaali (BACKEND-FLOW 14.8) |
 | 16 | 🔴 **NAYA — grid ki widths 104% jama hoti hain** | `ArticlesPage:573–586` | `tableLayout: 'fixed'` bacha leta hai, par likhi gayi nisbat nahi milti |
-| 17 | 🔴 **NAYA — `step1`/`step4` ka comment-shuda code do files mein para hai** | `ArticlesPage:54–55, 83–91, 102–110`, `ArticleDetailDrawer:25–31, 46–52` | 5 comment blocks. Backend mein 3 aur (BACKEND-FLOW 14.7). Wapas lagana ho to **aath** jagah ek saath kholni hongi — warna adhoora gate har web_shoot WO ko 400 de dega |
+| 17 | **`step1`/`step4` ka comment-shuda code do files mein para hai** | `ArticlesPage:69–70, 97–105, 123–131`, `ArticleDetailDrawer:35–41, 56–62` | 5 comment blocks. Backend mein 3 aur (BACKEND-FLOW 14.7). Wapas lagana ho to **aath** jagah ek saath kholni hongi — warna adhoora gate har web_shoot WO ko 400 de dega |
+| 18 | 🔴 **NAYA — item ka inline edit feature aadha bana hua hai** | `WorkOrdersPage:1430–1431` | `editingItemId` sirf `null` set hota hai (teen jagah), `editForm` **kabhi parha nahi jaata**, aur koi "save edit" handler file mein hai hi nahi. Yani detail page par item ki size/color/qty badalne ka raasta **mojood nahi** — halaanke backend `PATCH /work-orders/social-items/:itemId` poora support karta hai |
+| 19 | 🔴 **NAYA — audit log sirf likha jaata hai, dikhaya kabhi nahi** | `WorkOrdersPage:1433–1457` | `actionAuditByItemId` har Approve/Reject/Cancel par barhta hai aur `localStorage` (`wo_item_action_audit_v1`) mein save hota hai — magar poore JSX mein use **render karne wali ek line bhi nahi**. `editAuditByItemId` to likha bhi nahi jaata (`setEditAuditByItemId` unused), bas disk par save hota rehta hai. Har user ke browser mein data jama ho raha hai jo koi dekh hi nahi sakta (har item par max 20 entries) |
+| 20 | 🔴 **NAYA — classification fields sirf create par set ho sakte hain** | `ArticleDetailDrawer.updateStepMutation` | Drawer in cheh fields ko **dikhata** hai, magar `handleMarkDone` sirf step flags bhejta hai. Backend `PATCH` inhein qubool karta hai. Yani SKU banne ke baad Color/Department/Class badalna UI se **mumkin nahi** |
+| 21 | 🔴 **NAYA — `name` ab kisi form mein nahi, aur grid se bhi hat gaya** | `ArticlesPage.INITIAL_FORM`, grid ka pehla column | naye SKU ka `name` hamesha `null`; purane SKU ka `name` ab grid par nazar nahi aata (sirf Drawer header mein). `vendor` ka bhi yahi haal — woh kabhi UI mein tha hi nahi, magar backend uspar filter deta hai |
+| 22 | **`SocialMediaTrackerPage` ka koi sidebar link nahi** | `Sidebar.NAV_ITEMS` | route `/social-media-tracker` mojood hai aur chalta hai, magar sidebar ka "Social Media Tracker" link `/articles` par jaata hai. Us page tak pahunchne ka akela raasta URL type karna hai |
 
 ## 12.3 — Structural debt
 
@@ -3015,21 +3487,46 @@ SAB SE BARI 3 CHEEZEIN JO SAMAJHNI HAIN
   3. "1 + N" create        — POST /work-orders phir N × POST items
                             ⚠️ atomic nahi; backend nested payload leta hai
 
-ARTICLE GRID KE STEPS (29 Dec ke baad)
-  Web & AI Shoot  →  Production Received  →  Live on Shopify     (3 columns)
+ARTICLE GRID (31 Dec ke baad — 9 columns)
+  Article Name | Production Received | Web & AI Shoot | Live on Shopify
+               | Reel | Story | Post | Carousel | View
+
+  Pehla column:  SKU code  +  articleDepartment   (pehle 'name' tha)
+  Step tarteeb:  Production PEHLE (31 Dec se), requiresShootDone: false
   "Sample Received" (step1) aur "Sample Returned" (step4) comment ho chuke:
   ArticlesPage ke ARTICLE_STEPS + MANUAL_STEP_KEYS, aur Drawer ke STEPS_SUMMARY.
   Backend ne bhi isi waqt step1 ka gate hata diya (BACKEND-FLOW 14.7).
 
-SAB SE BARE 5 MASLE
-  1. `user` vs `actor` (2 pages) — audit naam + pricing gate toota hua
+ARTICLE KE 6 NAYE FIELDS (31 Dec)
+  articleCode, articleColor, articleDepartment,
+  articleClass, articleSubclass, articleType
+    Create dialog:  5 (articleCode nahi)       → bhara ja sakta hai
+    Drawer:         6                          → sirf DIKHTA hai, edit nahi
+    Grid:           sirf articleDepartment
+    Client search:  8 fields (6 + skuCode + name)
+    name / vendor:  ab kisi form mein nahi
+
+SAB SE BARE 6 MASLE
+  1. `user` vs `actor` (WorkOrdersPage + AgenciesPage) — audit naam + pricing
+     gate toota hua. UsersPage sahi hai, yani pattern maloom hai.
   2. Tracker par `cancelled` → "Pending" dikhta hai
      (ArticlesPage aur Drawer par yeh 29 Dec ko theek ho gaya, Tracker reh gaya)
   3. WO status/totals ke 4 alag implementations (3 frontend + 1 backend)
   4. `strictRates` item requests par strip ho jaata hai → rate-card ka
-     enforcement sirf client par hai, server par nahi
+     enforcement sirf client par hai, server par nahi.
+     (31 Dec ne client ka gate aur sakht kiya — `isAgencyEligibleForCategory` —
+      magar server ab bhi khula hai)
   5. overallStatus kabhi 'done' nahi hota — UI se 2 steps hata diye, par
      backend ka deriveOverallStatus abhi bhi 6 ginta hai (BACKEND-FLOW 14.8)
+  6. Server-side filtering/pagination kabhi use nahi hoti — har load par
+     saare articles + do dafa saare work orders aate hain (Part 9)
+
+ADHOORE FEATURES JO CODE MEIN PARE HAIN
+  • Item ka inline edit      — editForm likha gaya, parha kabhi nahi
+  • Audit log                — localStorage mein save, screen par kabhi nahi
+  • DataTable + FilterBar    — bane, kisi page ne use nahi kiye (240 lines)
+  • useArticleDetail hook    — Drawer ne logic copy kar liya (45 lines)
+  • /social-media-tracker    — route chalta hai, sidebar link nahi
 
 JAB KUCH TOOTE
   Network tab → request gayi? → `error.code` dekho → BACKEND-FLOW Part 12.2

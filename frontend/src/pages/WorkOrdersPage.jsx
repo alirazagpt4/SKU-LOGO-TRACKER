@@ -688,22 +688,7 @@ function WorkOrderCreateFullPage({
                             WO Article List
                         </Box>
 
-                        {activeCreateAgencyId && (
-                            <TextField
-                                size="small"
-                                value={articleFilter}
-                                onChange={(e) => setArticleFilter(e.target.value)}
-                                placeholder="Search SKU or article..."
-                                InputProps={{
-                                    startAdornment: (
-                                        <InputAdornment position="start">
-                                            <SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} />
-                                        </InputAdornment>
-                                    ),
-                                }}
-                                sx={{ my: 0.75, width: 230, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '7px', fontSize: 12.5 } }}
-                            />
-                        )}
+
                     </Box>
 
                     {!activeCreateAgencyId ? (
@@ -2137,7 +2122,7 @@ export default function WorkOrdersPage() {
                             <MenuItem value="social_media">Social Media</MenuItem>
                         </Select>
                     </FormControl>
-                    <FormControl size="small" sx={{ minWidth: 145 }}>
+                    {/* <FormControl size="small" sx={{ minWidth: 145 }}>
                         <InputLabel>QA Status</InputLabel>
                         <Select label="QA Status" value={filters.qaStatus} onChange={(e) => { setFilters((p) => ({ ...p, qaStatus: e.target.value })); setPage(0); }} sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}>
                             <MenuItem value="all">All QA Statuses</MenuItem>
@@ -2146,7 +2131,7 @@ export default function WorkOrdersPage() {
                             <MenuItem value="rejected">Rejected</MenuItem>
                             <MenuItem value="cancelled">Cancelled</MenuItem>
                         </Select>
-                    </FormControl>
+                    </FormControl> */}
                     <TextField
                         size="small"
                         value={search}

@@ -21,24 +21,22 @@ import { articlesApi } from '../api/articles.api';
 import { workOrdersApi } from '../api/workOrders.api';
 import { tokens } from '../theme/theme';
 
-const CLASSIFICATION_DETAILS = [
-    { key: 'articleCode', label: 'Article Code' },
+const ARTICLE_META_ITEMS = [
     { key: 'articleColor', label: 'Color' },
-    { key: 'articleDepartment', label: 'Department' },
+    { key: 'articleDepartment', label: 'Dept' },
     { key: 'articleClass', label: 'Class' },
     { key: 'articleSubclass', label: 'Subclass' },
     { key: 'articleType', label: 'Type' },
 ];
 
-
 const STEPS_SUMMARY = [
-    // {
-    //     key: 'step1SampleReceived',
-    //     keys: ['step1SampleReceived'],
-    //     label: 'Sample Received',
-    //     dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt', 'step1Date'],
-    //     manual: true,
-    // },
+    {
+        key: 'step5ProductionReceived',
+        keys: ['step5ProductionReceived'],
+        label: 'Production Received',
+        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'],
+        manual: true,
+    },
     {
         key: 'step2ShootReceived',
         keys: ['step2WebShootReceived', 'step3AiShootReceived'],
@@ -53,20 +51,6 @@ const STEPS_SUMMARY = [
         ],
         manual: false,
     },
-    // {
-    //     key: 'step4SampleReturned',
-    //     keys: ['step4SampleReturned'],
-    //     label: 'Sample Returned',
-    //     dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt', 'step4Date'],
-    //     manual: true,
-    // },
-    {
-        key: 'step5ProductionReceived',
-        keys: ['step5ProductionReceived'],
-        label: 'Production Received',
-        dateKeys: ['step5ProductionReceivedAt', 'productionReceivedAt', 'step5Date'],
-        manual: true,
-    },
     {
         key: 'step6LiveOnShopify',
         keys: ['step6LiveOnShopify'],
@@ -75,7 +59,6 @@ const STEPS_SUMMARY = [
         manual: true,
     },
 ];
-
 
 const SOCIAL_DELIVERABLE_DEFS = [
     { key: 'reel', label: 'Reel', matchers: ['reel', 'reels'] },
@@ -139,6 +122,31 @@ function getTypeFlag(item, fallbackCategory) {
     if (raw.includes('web')) return 'web';
     if (raw.includes('social')) return 'social';
     return 'other';
+}
+
+function hasMeaningfulSocialData(cell) {
+    if (!cell || typeof cell !== 'object') return false;
+    const hasIdentityOrEvent = Boolean(
+        cell.itemId ||
+        cell.socialItemId ||
+        cell.workOrderId ||
+        cell.postLink ||
+        cell.url ||
+        cell.liveAt ||
+        cell.approvedAt ||
+        cell.submittedAt
+    );
+    const status = String(cell.status || cell.qaStatus || '').toLowerCase().trim();
+    const hasExplicitState =
+        status === 'approved' ||
+        status === 'live' ||
+        status === 'cancelled' ||
+        status === 'rejected' ||
+        status === 'needs_qa' ||
+        status === 'in_progress' ||
+        (status === 'pending' && hasIdentityOrEvent);
+
+    return hasIdentityOrEvent || hasExplicitState;
 }
 
 function normalizeWorkOrderItems(article, fallbackList) {
@@ -298,14 +306,14 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
             }
         }
 
-        const active = candidates.filter(Boolean);
+        const active = candidates.filter(hasMeaningfulSocialData);
         const chosen =
             active.find((c) => {
-                const st = String(c?.status || '').toLowerCase();
+                const st = String(c?.status || c?.qaStatus || '').toLowerCase();
                 return st === 'live' || st === 'approved';
             }) || active[0] || null;
 
-        const rawStatus = String(chosen?.status || '').toLowerCase();
+        const rawStatus = String(chosen?.status || chosen?.qaStatus || '').toLowerCase().trim();
         const isDone = rawStatus === 'live' || rawStatus === 'approved';
         const isRejected = rawStatus === 'rejected';
         const rawDate =
@@ -321,9 +329,11 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
             else if (rawStatus === 'approved') statusLabel = 'Approved';
             else if (rawStatus === 'rejected') statusLabel = 'Rejected';
             else if (rawStatus === 'cancelled') statusLabel = 'Cancelled';
-            else if (rawStatus === 'needs_qa' || rawStatus === 'pending') statusLabel = 'In Progress';
-            else if (rawStatus) statusLabel = chosen.status;
-            else statusLabel = 'In Progress';
+            else if (rawStatus === 'needs_qa' || rawStatus === 'pending' || rawStatus === 'in_progress') {
+                statusLabel = 'In Progress';
+            } else if (rawStatus) {
+                statusLabel = chosen.status || chosen.qaStatus;
+            }
         }
 
         return {
@@ -333,7 +343,7 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
             isDone,
             isRejected,
             hasData: Boolean(chosen),
-            dateText: rawDate ? formatDateTime(rawDate) : '—',
+            dateText: chosen && rawDate ? formatDateTime(rawDate) : '—',
             postLink: chosen?.postLink || chosen?.url || null,
         };
     });
@@ -354,13 +364,6 @@ const gridSx = {
     gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
     gap: 1,
 };
-
-const socialGridSx = {
-    display: 'grid',
-    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
-    gap: 1,
-};
-
 
 export default function ArticleDetailDrawer({
     articleId,
@@ -460,6 +463,10 @@ export default function ArticleDetailDrawer({
         updateStepMutation.mutate(payload);
     };
 
+    const metaLine = ARTICLE_META_ITEMS
+        .map(({ key, label }) => `${label}: ${currentArticle?.[key] || '—'}`)
+        .join('  ·  ');
+
     return (
         <Dialog
             open={Boolean(articleId)}
@@ -478,36 +485,42 @@ export default function ArticleDetailDrawer({
                 },
             }}
         >
-
             <DialogTitle
                 sx={{
                     bgcolor: tokens.surfaceMuted,
                     borderBottom: `1px solid ${tokens.line}`,
                     px: 2.5,
-                    py: 1.75,
-                    fontFamily: 'inherit',
-                    fontSize: 20,
-                    fontWeight: 600,
-                    letterSpacing: '-0.01em',
-                    color: tokens.ink,
+                    py: 1.6,
                 }}
             >
-                {currentArticle?.skuCode || 'Article Details'}
                 <Typography
                     sx={{
                         fontFamily: 'inherit',
-                        fontSize: 12.5,
-                        fontWeight: 400,
-                        color: tokens.inkSoft,
-                        mt: 0.25,
+                        fontSize: 22,
+                        fontWeight: 600,
+                        letterSpacing: '-0.015em',
+                        color: tokens.ink,
+                        lineHeight: 1.2,
                     }}
                 >
-                    {currentArticle?.name || '—'}
+                    {currentArticle?.skuCode || currentArticle?.articleCode || 'Article Details'}
+                </Typography>
+                <Typography
+                    noWrap
+                    sx={{
+                        fontFamily: 'inherit',
+                        fontSize: 11.5,
+                        fontWeight: 500,
+                        color: tokens.inkSoft,
+                        mt: 0.45,
+                        lineHeight: 1.3,
+                    }}
+                >
+                    {metaLine}
                 </Typography>
             </DialogTitle>
 
-            <DialogContent sx={{ px: 2.5, py: 1.75, '&.MuiDialogContent-root': { pt: 1.75 } }}>
-
+            <DialogContent sx={{ px: 2.5, pt: 2.25, pb: 2.75, '&.MuiDialogContent-root': { pt: 2.25, pb: 2.75 } }}>
                 {isLoading && !currentArticle ? (
                     <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}>
                         <CircularProgress size={24} sx={{ color: tokens.accent }} />
@@ -524,42 +537,8 @@ export default function ArticleDetailDrawer({
                             </Alert>
                         )}
 
-                        {/* Yahin add karna hai — Step Status & Dates se pehle */}
-                        <Box>
-                            <Typography sx={sectionTitleSx}>Article Details</Typography>
-                            <Box sx={gridSx}>
-                                {CLASSIFICATION_DETAILS.map(({ key, label }) => (
-                                    <Paper
-                                        key={key}
-                                        elevation={0}
-                                        sx={{
-                                            px: 1.25,
-                                            py: 0.85,
-                                            borderRadius: '8px',
-                                            bgcolor: tokens.bg,
-                                            border: `1px solid ${tokens.line}`,
-                                        }}
-                                    >
-                                        <Typography sx={{ fontSize: 10.5, color: tokens.inkSoft }}>
-                                            {label}
-                                        </Typography>
-                                        <Typography
-                                            noWrap
-                                            sx={{ fontSize: 12.5, fontWeight: 600, color: tokens.ink }}
-                                        >
-                                            {currentArticle?.[key] || '—'}
-                                        </Typography>
-                                    </Paper>
-                                ))}
-                            </Box>
-                        </Box>
-
-                        <Divider sx={{ borderColor: tokens.line }} />
-
                         <Box>
                             <Typography sx={sectionTitleSx}>Step Status & Dates</Typography>
-                            {/* ... baaki code same ... */}
-
                             <Box sx={gridSx}>
                                 {STEPS_SUMMARY.map((st) => {
                                     const keys = st.keys || [st.key];
