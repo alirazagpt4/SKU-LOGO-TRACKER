@@ -48,8 +48,6 @@ const CANCELLED_TEXT = '#4B5563';
 
 const INITIAL_FORM = {
     skuCode: '',
-    name: '',
-    articleCode: '',
     articleColor: '',
     articleDepartment: '',
     articleClass: '',
@@ -58,7 +56,6 @@ const INITIAL_FORM = {
 };
 
 const CLASSIFICATION_FORM_FIELDS = [
-    { key: 'articleCode', label: 'Article Code' },
     { key: 'articleColor', label: 'Color' },
     { key: 'articleDepartment', label: 'Department' },
     { key: 'articleClass', label: 'Class' },
@@ -442,6 +439,17 @@ const gridBodyCellSx = {
     overflow: 'hidden',
 };
 
+const formInputSx = {
+    '& .MuiOutlinedInput-root': {
+        bgcolor: tokens.bg,
+        borderRadius: '8px',
+        fontSize: 13,
+        '& fieldset': { borderColor: tokens.line },
+        '&:hover fieldset': { borderColor: tokens.inkSoft },
+        '&.Mui-focused fieldset': { borderColor: tokens.accent },
+    },
+};
+
 export default function ArticlesPage() {
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(0);
@@ -495,7 +503,6 @@ export default function ArticlesPage() {
         e.preventDefault();
         const payload = {
             skuCode: form.skuCode.trim(),
-            ...(form.name.trim() ? { name: form.name.trim() } : {}),
         };
 
         for (const { key } of CLASSIFICATION_FORM_FIELDS) {
@@ -647,7 +654,7 @@ export default function ArticlesPage() {
                                                     {row.skuCode}
                                                 </Typography>
                                                 <Typography noWrap sx={{ fontSize: 11, color: tokens.inkSoft }}>
-                                                    {row.name || 'No article category'}
+                                                    {row.articleDepartment || '—'}
                                                 </Typography>
                                             </TableCell>
 
@@ -707,46 +714,68 @@ export default function ArticlesPage() {
                     elevation: 0,
                     sx: {
                         width: '100%',
-                        maxWidth: 780,
+                        maxWidth: 760,
                         bgcolor: tokens.paper,
                         border: `1px solid ${tokens.line}`,
                         borderRadius: '12px',
+                        overflow: 'hidden',
                     },
                 }}
             >
-                <Box component="form" onSubmit={handleCreateSubmit}>
-                    <DialogTitle sx={{ borderBottom: `1px solid ${tokens.line}`, px: 3, py: 1.75 }}>
-                        Create Article
-                    </DialogTitle>
-                    <DialogContent
+                <Box
+                    component="form"
+                    onSubmit={handleCreateSubmit}
+                    sx={{ display: 'flex', flexDirection: 'column', maxHeight: '88vh' }}
+                >
+                    <DialogTitle
                         sx={{
+                            borderBottom: `1px solid ${tokens.line}`,
+                            bgcolor: tokens.surfaceMuted,
                             px: 3,
-                            py: 2.5,
-                            minHeight: 340,
-                            '&.MuiDialogContent-root': { pt: 2.5, pb: 2.5 },
+                            py: 1.75,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 0.25,
+                        }}
+                    >
+                        <Typography sx={{ fontSize: 17, fontWeight: 600, color: tokens.ink, lineHeight: 1.25 }}>
+                            Create Article
+                        </Typography>
+                        <Typography sx={{ fontSize: 12, color: tokens.inkSoft, lineHeight: 1.3 }}>
+                            Enter the article code and its details.
+                        </Typography>
+                    </DialogTitle>
+
+                    <DialogContent
+                        dividers
+                        sx={{
+                            flex: 1,
+                            px: 3,
+                            py: 3,
+                            bgcolor: tokens.paper,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
                         }}
                     >
                         <Box
                             sx={{
+                                width: '100%',
                                 display: 'grid',
                                 gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
-                                gap: 2.25,
+                                columnGap: 2.25,
+                                rowGap: 2,
+                                alignContent: 'center',
                             }}
                         >
                             <TextField
-                                label="Article Name"
+                                label="Article Code"
                                 size="small"
                                 required
                                 fullWidth
                                 value={form.skuCode}
                                 onChange={(e) => setForm((f) => ({ ...f, skuCode: e.target.value }))}
-                            />
-                            <TextField
-                                label="Category"
-                                size="small"
-                                fullWidth
-                                value={form.name}
-                                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                                sx={formInputSx}
                             />
                             {CLASSIFICATION_FORM_FIELDS.map(({ key, label }) => (
                                 <TextField
@@ -756,19 +785,46 @@ export default function ArticlesPage() {
                                     fullWidth
                                     value={form[key]}
                                     onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                                    sx={formInputSx}
                                 />
                             ))}
                         </Box>
                     </DialogContent>
-                    <DialogActions sx={{ px: 3, py: 1.75, borderTop: `1px solid ${tokens.line}` }}>
-                        <Button onClick={() => setOpenCreate(false)}>Cancel</Button>
-                        <Button type="submit" variant="contained" disabled={createMutation.isPending}>
+
+                    <DialogActions
+                        sx={{
+                            px: 3,
+                            py: 1.75,
+                            bgcolor: tokens.surfaceMuted,
+                            borderTop: `1px solid ${tokens.line}`,
+                            gap: 1,
+                        }}
+                    >
+                        <Button
+                            onClick={() => setOpenCreate(false)}
+                            sx={{ color: tokens.inkSoft, textTransform: 'none', borderRadius: '8px' }}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            variant="contained"
+                            disabled={createMutation.isPending}
+                            sx={{
+                                bgcolor: tokens.accent,
+                                color: '#FAFAFA',
+                                textTransform: 'none',
+                                borderRadius: '8px',
+                                boxShadow: 'none',
+                                px: 2.25,
+                                '&:hover': { bgcolor: tokens.accentHover, boxShadow: 'none' },
+                            }}
+                        >
                             {createMutation.isPending ? 'Saving...' : 'Create'}
                         </Button>
                     </DialogActions>
                 </Box>
             </Dialog>
-
 
             <ArticleDetailDrawer
                 articleId={selectedArticleId}
