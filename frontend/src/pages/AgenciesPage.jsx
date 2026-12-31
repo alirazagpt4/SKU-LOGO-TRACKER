@@ -684,8 +684,10 @@ function AgencyDetailDialog({
                         noWrap
                         sx={{ fontSize: 12, color: tokens.inkSoft, lineHeight: 1.2, flexShrink: 0 }}
                     >
-                        POC:{' '}
-                        <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>
+                        <Box component="span" sx={{ color: tokens.ink, fontWeight: 700 }}>
+                            POC:
+                        </Box>{' '}
+                        <Box component="span" sx={{ color: tokens.inkSoft, fontWeight: 400 }}>
                             {agency?.pocName || '—'}
                         </Box>
                     </Typography>
@@ -695,8 +697,10 @@ function AgencyDetailDialog({
                         noWrap
                         sx={{ fontSize: 12, color: tokens.inkSoft, lineHeight: 1.2, flexShrink: 0 }}
                     >
-                        Mobile:{' '}
-                        <Box component="span" sx={{ color: tokens.ink, fontWeight: 500 }}>
+                        <Box component="span" sx={{ color: tokens.ink, fontWeight: 700 }}>
+                            Mobile:
+                        </Box>{' '}
+                        <Box component="span" sx={{ color: tokens.inkSoft, fontWeight: 400 }}>
                             {agency?.pocPhone || '—'}
                         </Box>
                     </Typography>
@@ -724,6 +728,7 @@ function AgencyDetailDialog({
                     sx={{ height: 24, flexShrink: 0, '& .MuiChip-label': { px: 1, lineHeight: 1.2 } }}
                 />
             </DialogTitle>
+
 
             <DialogContent dividers sx={{ p: 0 }}>
                 <AgencyDetailBody

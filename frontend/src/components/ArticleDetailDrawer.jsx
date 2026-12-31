@@ -506,18 +506,42 @@ export default function ArticleDetailDrawer({
                     {currentArticle?.skuCode || currentArticle?.articleCode || 'Article Details'}
                 </Typography>
                 <Typography
+                    component="div"
                     noWrap
                     sx={{
                         fontFamily: 'inherit',
                         fontSize: 11.5,
-                        fontWeight: 500,
                         color: tokens.inkSoft,
                         mt: 0.45,
                         lineHeight: 1.3,
+                        display: 'flex',
+                        alignItems: 'center',
+                        flexWrap: 'nowrap',
+                        gap: 0.75,
+                        overflow: 'hidden',
                     }}
                 >
-                    {metaLine}
+                    {ARTICLE_META_ITEMS.map(({ key, label }, idx) => (
+                        <Box
+                            key={key}
+                            component="span"
+                            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.35, flexShrink: 0 }}
+                        >
+                            {idx > 0 && (
+                                <Box component="span" sx={{ color: tokens.lineStrong || tokens.inkSoft, mr: 0.4 }}>
+                                    ·
+                                </Box>
+                            )}
+                            <Box component="span" sx={{ fontWeight: 700, color: tokens.ink }}>
+                                {label}:
+                            </Box>
+                            <Box component="span" sx={{ fontWeight: 400, color: tokens.inkSoft }}>
+                                {currentArticle?.[key] || '—'}
+                            </Box>
+                        </Box>
+                    ))}
                 </Typography>
+
             </DialogTitle>
 
             <DialogContent sx={{ px: 2.5, pt: 2.25, pb: 2.75, '&.MuiDialogContent-root': { pt: 2.25, pb: 2.75 } }}>
