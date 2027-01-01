@@ -7,9 +7,8 @@ const APP_FONT_FAMILY =
 // 60-30-10 palette:
 // 60% Off-white surfaces (#F6F6F4 / #FAFAFA)
 // 30% Grey shades for secondary UI, borders, tints, and muted text
-// 10% Soft charcoal (#232629) for primary actions and high-contrast focus
+// 10% Soft charcoal (#4E5358 / #232629) for primary actions and high-contrast focus
 export const tokens = {
-    // 10% primary accent (soft charcoal) & controlled semantic shades
     accent: '#4E5358',
     accentHover: '#3A3E42',
     charcoal: '#2B2E32',
@@ -19,29 +18,24 @@ export const tokens = {
     mint: '#2E6F5E',
     mintText: '#1F5648',
 
-    // Text hierarchy
     ink: '#232629',
     inkSoft: '#5C6166',
     inkFaint: '#8A8F94',
 
-    // 60% & 30% surfaces and borders
     bg: '#F6F6F4',
     paper: '#FAFAFA',
     surfaceMuted: '#EFEFEA',
     line: '#E2E2DE',
     lineStrong: '#CFCFC9',
 
-    // Soft tints (grey-first + subtle status tints)
     accentTint: '#EAEAE6',
     neutralTint: '#F1F1EE',
     coralTint: '#F9EAE8',
     mintTint: '#E9F2EF',
 
-    // Kept for backward compatibility where a gradient string is referenced
     gradient: 'linear-gradient(135deg, #5C6166, #4E5358)',
 };
 
-// Button placed over dark/photo/banner headers
 export const frostedButtonSx = {
     bgcolor: '#FAFAFA',
     color: tokens.ink,
@@ -52,7 +46,6 @@ export const frostedButtonSx = {
     },
 };
 
-// Calm, non-distracting attention indicator for items awaiting review/QA
 export const qaPulse = keyframes`
   0%, 100% { box-shadow: 0 0 0 0 rgba(35, 38, 41, 0.2); }
   50% { box-shadow: 0 0 0 5px rgba(35, 38, 41, 0); }
@@ -107,14 +100,16 @@ export const theme = createTheme({
     typography: {
         fontFamily: APP_FONT_FAMILY,
         headingFontFamily: APP_FONT_FAMILY,
-        fontSize: 13,
-        h1: { fontFamily: 'inherit', fontWeight: 700, letterSpacing: '-0.015em' },
-        h2: { fontFamily: 'inherit', fontWeight: 700, letterSpacing: '-0.01em' },
-        h3: { fontFamily: 'inherit', fontWeight: 600, letterSpacing: '-0.01em' },
-        h4: { fontFamily: 'inherit', fontWeight: 600 },
-        body1: { fontFamily: 'inherit', fontSize: '0.875rem', lineHeight: 1.45 },
-        body2: { fontFamily: 'inherit', fontSize: '0.8125rem', lineHeight: 1.4 },
-        button: { fontFamily: 'inherit', textTransform: 'none', fontWeight: 500 },
+        fontSize: 14,
+        h1: { fontFamily: 'inherit', fontSize: '1.75rem', fontWeight: 700, letterSpacing: '-0.015em', lineHeight: 1.2 }, // 28px
+        h2: { fontFamily: 'inherit', fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.01em', lineHeight: 1.25 },   // 24px
+        h3: { fontFamily: 'inherit', fontSize: '1.25rem', fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.3 },  // 20px
+        h4: { fontFamily: 'inherit', fontSize: '1rem', fontWeight: 600, lineHeight: 1.35 },                               // 16px
+        h5: { fontFamily: 'inherit', fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.35 },                         // 15px
+        body1: { fontFamily: 'inherit', fontSize: '0.875rem', lineHeight: 1.45 },                                         // 14px
+        body2: { fontFamily: 'inherit', fontSize: '0.875rem', lineHeight: 1.4 },                                          // 14px
+        caption: { fontFamily: 'inherit', fontSize: '0.75rem', lineHeight: 1.35 },                                        // 12px
+        button: { fontFamily: 'inherit', fontSize: '0.875rem', textTransform: 'none', fontWeight: 500 },                 // 14px
     },
     shape: {
         borderRadius: 10,
@@ -122,11 +117,13 @@ export const theme = createTheme({
     components: {
         MuiCssBaseline: {
             styleOverrides: {
-                'html, body': {
-                    fontFamily: APP_FONT_FAMILY,
-                    fontSize: 13,
+                html: {
+                    fontSize: 16,
                 },
                 body: {
+                    fontFamily: APP_FONT_FAMILY,
+                    fontSize: '0.875rem', // 14px
+                    lineHeight: 1.45,
                     backgroundColor: tokens.bg,
                     color: tokens.ink,
                 },
@@ -170,6 +167,8 @@ export const theme = createTheme({
             styleOverrides: {
                 root: {
                     fontFamily: 'inherit',
+                    fontSize: '1.125rem', // 18px
+                    fontWeight: 600,
                 },
             },
         },
@@ -177,7 +176,12 @@ export const theme = createTheme({
             styleOverrides: {
                 root: {
                     fontFamily: 'inherit',
+                    fontSize: '0.875rem', // 14px
                     backgroundColor: tokens.paper,
+                    '& .MuiOutlinedInput-input': {
+                        paddingTop: 9,
+                        paddingBottom: 9,
+                    },
                     '& .MuiOutlinedInput-notchedOutline': {
                         borderColor: tokens.lineStrong,
                     },
@@ -191,10 +195,27 @@ export const theme = createTheme({
                 },
             },
         },
+        MuiInputLabel: {
+            styleOverrides: {
+                root: {
+                    fontFamily: 'inherit',
+                    fontSize: '0.875rem', // 14px
+                },
+            },
+        },
+        MuiFormHelperText: {
+            styleOverrides: {
+                root: {
+                    fontFamily: 'inherit',
+                    fontSize: '0.75rem', // 12px
+                },
+            },
+        },
         MuiInputBase: {
             styleOverrides: {
                 root: {
                     fontFamily: 'inherit',
+                    fontSize: '0.875rem', // 14px
                 },
             },
         },
@@ -202,6 +223,14 @@ export const theme = createTheme({
             styleOverrides: {
                 root: {
                     fontFamily: 'inherit',
+                    fontSize: '0.875rem', // 14px
+                    paddingTop: 10,
+                    paddingBottom: 10,
+                },
+                head: {
+                    fontSize: '0.75rem', // 12px
+                    fontWeight: 600,
+                    letterSpacing: '0.01em',
                 },
             },
         },
@@ -209,6 +238,8 @@ export const theme = createTheme({
             styleOverrides: {
                 root: {
                     fontFamily: 'inherit',
+                    fontSize: '0.75rem', // 12px
+                    height: 24,
                 },
             },
         },
@@ -216,7 +247,9 @@ export const theme = createTheme({
             styleOverrides: {
                 root: {
                     fontFamily: 'inherit',
-                    borderRadius: 10,
+                    fontSize: '0.875rem', // 14px
+                    borderRadius: 8,
+                    padding: '6px 14px',
                     boxShadow: 'none',
                     transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease',
                     '&:active': {
