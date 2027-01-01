@@ -5,6 +5,7 @@ const workOrderInclude = {
         select: {
             id: true,
             skuCode: true,
+            articleColor: true,
             name: true,
             vendor: true,
             overallStatus: true,
@@ -39,6 +40,14 @@ const workOrderInclude = {
     },
     socialItems: {
         include: {
+            article: {
+                select: {
+                    id: true,
+                    skuCode: true,
+                    articleColor: true,
+                    name: true,
+                },
+            },
             contentType: {
                 select: {
                     id: true,
@@ -55,6 +64,14 @@ const workOrderInclude = {
     },
     shootItems: {
         include: {
+            article: {
+                select: {
+                    id: true,
+                    skuCode: true,
+                    articleColor: true,
+                    name: true,
+                },
+            },
             agency: { select: { id: true, name: true, dateLimit: true } },
         },
         orderBy: { createdAt: 'asc' },
@@ -66,6 +83,7 @@ function buildArticleSearchWhere(q) {
     return {
         OR: [
             { skuCode: { contains: q, mode: 'insensitive' } },
+            { articleColor: { contains: q, mode: 'insensitive' } },
             { name: { contains: q, mode: 'insensitive' } },
             { vendor: { contains: q, mode: 'insensitive' } },
         ],
@@ -168,6 +186,7 @@ export function findArticleSummaryById(articleId) {
         select: {
             id: true,
             skuCode: true,
+            articleColor: true,
             name: true,
             // step1SampleReceived: true,
             step6LiveOnShopify: true,
@@ -176,13 +195,13 @@ export function findArticleSummaryById(articleId) {
     });
 }
 
-
 export async function listSocialEligibleArticles(q = '', { agencyId } = {}) {
     const searchWhere = buildArticleSearchWhere(q);
 
     const baseSelect = {
         id: true,
         skuCode: true,
+        articleColor: true,
         name: true,
         vendor: true,
         step2WebShootReceived: true,
@@ -278,6 +297,7 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
     const baseSelect = {
         id: true,
         skuCode: true,
+        articleColor: true,
         name: true,
         vendor: true,
         // step1SampleReceived: true,
@@ -294,7 +314,6 @@ export async function listShootEligibleArticles(q = '', { agencyId } = {}) {
         select: baseSelect,
         orderBy: [{ skuCode: 'asc' }],
     });
-
 
     if (!articles.length) return [];
 
@@ -513,9 +532,5 @@ export async function syncWorkOrderSummary(workOrderId, tx = prisma) {
         include: workOrderInclude,
     });
 }
-
-
-
-
 
 export { workOrderInclude };
