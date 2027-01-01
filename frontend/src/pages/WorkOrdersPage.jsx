@@ -97,6 +97,13 @@ const MAX_LOGS_PER_ITEM = 20;
 const SANS_FONT = '"Inter", "Roboto", "Helvetica", "Arial", sans-serif';
 const CELL_TEXT_SX = { fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.ink, fontWeight: 400 };
 
+function formatArticleLabel(article, fallbackColor = '') {
+    const sku = String(article?.skuCode || article || '').trim();
+    const color = String(article?.articleColor ?? article?.color ?? fallbackColor ?? '').trim();
+    if (!sku) return color || '—';
+    return color ? `${sku} - ${color}` : sku;
+}
+
 function normalizeShootTypeKey(shootType) {
     if (!shootType) return '';
     return shootType === 'web_shoot' ? SHOOT_TYPE_KEY : String(shootType);
@@ -430,7 +437,7 @@ function WorkOrderCreateFullPage({
         const q = articleFilter.trim().toLowerCase();
         if (!q) return base;
         return base.filter((art) =>
-            `${art.skuCode || ''} ${art.name || ''}`.toLowerCase().includes(q),
+            `${art.skuCode || ''} ${art.articleColor || ''} ${art.name || ''}`.toLowerCase().includes(q),
         );
     }, [eligibleArticles, addedArticleIds, articleFilter]);
 
@@ -438,7 +445,7 @@ function WorkOrderCreateFullPage({
         const q = pickerSearch.trim().toLowerCase();
         return eligibleArticles.filter((art) => {
             if (!q) return true;
-            return `${art.skuCode || ''} ${art.name || ''}`.toLowerCase().includes(q);
+            return `${art.skuCode || ''} ${art.articleColor || ''} ${art.name || ''}`.toLowerCase().includes(q);
         });
     }, [eligibleArticles, pickerSearch]);
 
@@ -696,6 +703,16 @@ function WorkOrderCreateFullPage({
                         >
                             WO Article List
                         </Box>
+
+                        {activeCreateAgencyId && addedArticleIds.length > 0 && (
+                            <TextField
+                                size="small"
+                                value={articleFilter}
+                                onChange={(e) => setArticleFilter(e.target.value)}
+                                placeholder="Filter added articles..."
+                                sx={{ my: 0.5, width: 220, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '7px', fontSize: 12.5 } }}
+                            />
+                        )}
                     </Box>
 
                     {!activeCreateAgencyId ? (
@@ -755,7 +772,7 @@ function WorkOrderCreateFullPage({
                                                     />
                                                 </TableCell>
                                                 <TableCell sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
-                                                    {art.skuCode}
+                                                    {formatArticleLabel(art)}
                                                     {art.name ? ` — ${art.name}` : ''}
                                                 </TableCell>
                                                 <TableCell sx={{ fontSize: 13, fontWeight: 500, color: tokens.ink }}>
@@ -936,7 +953,7 @@ function WorkOrderCreateFullPage({
                         fullWidth
                         value={pickerSearch}
                         onChange={(e) => setPickerSearch(e.target.value)}
-                        placeholder="Search SKU or article..."
+                        placeholder="Search SKU, color or article..."
                         InputProps={{
                             startAdornment: (
                                 <InputAdornment position="start">
@@ -970,7 +987,7 @@ function WorkOrderCreateFullPage({
                                     >
                                         <Checkbox size="small" checked={isChecked} />
                                         <Typography sx={{ fontSize: 13, fontWeight: 500, color: tokens.ink }}>
-                                            {art.skuCode}
+                                            {formatArticleLabel(art)}
                                             {art.name ? ` — ${art.name}` : ''}
                                         </Typography>
                                     </Box>
@@ -1036,7 +1053,7 @@ function WorkOrderDetailFullPage({
         for (const group of groupedItems) {
             for (const item of group.items) {
                 const typeLabel = getItemTypeLabel(item, wo?.category, contentTypesById);
-                const haystack = `${group.sku || ''} ${group.name || ''} ${typeLabel} ${item.size || ''} ${item.color || ''} ${item.qaStatus || ''}`.toLowerCase();
+                const haystack = `${group.sku || ''} ${group.color || ''} ${group.name || ''} ${typeLabel} ${item.size || ''} ${item.color || ''} ${item.qaStatus || ''}`.toLowerCase();
                 if (q && !haystack.includes(q)) continue;
                 rows.push({ group, item, typeLabel });
             }
@@ -1175,7 +1192,7 @@ function WorkOrderDetailFullPage({
                         size="small"
                         value={lineQuery}
                         onChange={(e) => setLineQuery(e.target.value)}
-                        placeholder="Search SKU, type or status..."
+                        placeholder="Search SKU, color, type or status..."
                         InputProps={{
                             startAdornment: (
                                 <InputAdornment position="start">
@@ -1233,7 +1250,7 @@ function WorkOrderDetailFullPage({
                                                 }}
                                             >
                                                 <TableCell sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
-                                                    {group.sku}
+                                                    {formatArticleLabel(group.sku, group.color)}
                                                     {group.name ? ` — ${group.name}` : ''}
                                                 </TableCell>
                                                 {isViewingSocial && (
@@ -1442,7 +1459,7 @@ function WorkOrderDetailFullPage({
                     {rejectingRow && (
                         <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, mb: 1.5 }}>
                             <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
-                                {rejectingRow.group.sku}
+                                {formatArticleLabel(rejectingRow.group.sku, rejectingRow.group.color)}
                             </Box>{' '}
                             — {rejectingRow.typeLabel}
                         </Typography>
@@ -2044,9 +2061,10 @@ export default function WorkOrdersPage() {
         for (const item of getRowItems(activeViewWo)) {
             const art = item?.article || articlesById.get(item?.articleId);
             const sku = art?.skuCode || item?.articleId || 'Unknown SKU';
+            const color = art?.articleColor || art?.color || item?.articleColor || '';
             const name = art?.name || '';
-            const key = String(item?.articleId || art?.id || `${sku}::${name}`);
-            if (!map.has(key)) map.set(key, { key, sku, name, requestedAt: item?.createdAt || activeViewWo.createdAt, items: [] });
+            const key = String(item?.articleId || art?.id || `${sku}::${color}::${name}`);
+            if (!map.has(key)) map.set(key, { key, sku, color, name, requestedAt: item?.createdAt || activeViewWo.createdAt, items: [] });
             map.get(key).items.push(item);
         }
         return Array.from(map.values());
@@ -2371,3 +2389,4 @@ export default function WorkOrdersPage() {
         </Box>
     );
 }
+
