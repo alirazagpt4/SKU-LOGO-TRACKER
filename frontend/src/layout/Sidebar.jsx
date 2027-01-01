@@ -10,50 +10,60 @@ import {
     useMediaQuery,
     useTheme,
 } from '@mui/material';
-import Inventory2Icon from '@mui/icons-material/Inventory2';
 import AssignmentIcon from '@mui/icons-material/Assignment';
-import SchemaIcon from '@mui/icons-material/Schema';
 import BusinessIcon from '@mui/icons-material/Business';
 import ShareIcon from '@mui/icons-material/Share';
+import StorageIcon from '@mui/icons-material/Storage';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { tokens } from '../theme/theme';
-import { Database } from 'lucide-react';
 
-const DRAWER_WIDTH = 240;
-const RAIL_WIDTH = 72;
+const DRAWER_WIDTH = 216;
+const RAIL_WIDTH = 68;
 
 const NAV_ITEMS = [
     { label: 'Social Media Tracker', path: '/articles', icon: <ShareIcon fontSize="small" /> },
     { label: 'Work Orders', path: '/work-orders', icon: <AssignmentIcon fontSize="small" /> },
     { label: 'Agencies', path: '/agencies', icon: <BusinessIcon fontSize="small" /> },
-    { label: 'Master Data', path: '/master-data', icon: <Database fontSize="small" /> },
+    { label: 'Master Data', path: '/master-data', icon: <StorageIcon fontSize="small" /> },
 ];
 
 export default function Sidebar({ open, onClose }) {
     const theme = useTheme();
     const { isAdmin } = useAuth();
     const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+    const isExpanded = open || isMobile;
     const width = open ? DRAWER_WIDTH : RAIL_WIDTH;
     const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
     const content = (
         <Box sx={{ height: '100%', bgcolor: tokens.paper }}>
             <Toolbar />
-            <List sx={{ px: 1.25, pt: 2 }}>
+            <List
+                disablePadding
+                sx={{
+                    px: 1,
+                    pt: 1.75,
+                    width: '100%',
+                    boxSizing: 'border-box',
+                }}
+            >
                 {visibleItems.map((item) => (
-                    <Tooltip key={item.path} title={!open && !isMobile ? item.label : ''} placement="right">
+                    <Tooltip key={item.path} title={!isExpanded ? item.label : ''} placement="right">
                         <ListItemButton
                             component={NavLink}
                             to={item.path}
                             onClick={isMobile ? onClose : undefined}
                             sx={{
-                                borderRadius: 2,
-                                mb: 0.75,
-                                minHeight: 44,
-                                justifyContent: open || isMobile ? 'initial' : 'center',
-                                px: 1.75,
+                                width: '100%',
+                                boxSizing: 'border-box',
+                                borderRadius: '8px',
+                                mb: 0.5,
+                                minHeight: 42,
+                                justifyContent: isExpanded ? 'flex-start' : 'center',
+                                px: isExpanded ? 1.35 : 0,
                                 color: tokens.inkSoft,
+                                boxShadow: 'none',
                                 transition: 'background-color 150ms ease, color 150ms ease',
                                 '& .MuiListItemIcon-root': {
                                     color: tokens.inkSoft,
@@ -64,7 +74,8 @@ export default function Sidebar({ open, onClose }) {
                                     color: tokens.ink,
                                     '& .MuiListItemIcon-root': { color: tokens.ink },
                                 },
-                                '&.active': {
+                                '&&.active': {
+                                    borderRadius: '8px',
                                     bgcolor: tokens.accent,
                                     color: '#FAFAFA',
                                     '& .MuiListItemIcon-root': { color: '#FAFAFA' },
@@ -80,17 +91,20 @@ export default function Sidebar({ open, onClose }) {
                             <ListItemIcon
                                 sx={{
                                     minWidth: 0,
-                                    mr: open || isMobile ? 1.75 : 'auto',
+                                    width: isExpanded ? 'auto' : '100%',
+                                    mr: isExpanded ? 1.35 : 0,
                                     justifyContent: 'center',
+                                    alignItems: 'center',
                                 }}
                             >
                                 {item.icon}
                             </ListItemIcon>
-                            {(open || isMobile) && (
+                            {isExpanded && (
                                 <ListItemText
                                     primary={item.label}
                                     slotProps={{
                                         primary: {
+                                            noWrap: true,
                                             sx: {
                                                 fontWeight: 500,
                                                 fontSize: 13.5,

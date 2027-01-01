@@ -94,8 +94,19 @@ const EDIT_AUDIT_STORAGE_KEY = 'wo_item_edit_audit_v1';
 const ACTION_AUDIT_STORAGE_KEY = 'wo_item_action_audit_v1';
 const MAX_LOGS_PER_ITEM = 20;
 
-const SANS_FONT = '"Inter", "Roboto", "Helvetica", "Arial", sans-serif';
-const CELL_TEXT_SX = { fontFamily: SANS_FONT, fontSize: 12.5, color: tokens.ink, fontWeight: 400 };
+const APP_FONT = '"Calibri", "Carlito", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif';
+const CELL_TEXT_SX = { fontFamily: 'inherit', fontSize: 12.5, lineHeight: 1.35, color: tokens.ink, fontWeight: 400 };
+const VALUE_TEXT_SX = { ...CELL_TEXT_SX, fontSize: 13 };
+const NUM_TEXT_SX = { ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' };
+const FORM_FIELD_SX = {
+    '& .MuiInputLabel-root': { fontFamily: 'inherit', fontSize: 13 },
+    '& .MuiInputBase-root, & .MuiOutlinedInput-root, & .MuiSelect-select': {
+        fontFamily: 'inherit',
+        fontSize: 13,
+        bgcolor: tokens.bg,
+        borderRadius: '7px',
+    },
+};
 
 function formatArticleLabel(article, fallbackColor = '') {
     const sku = String(article?.skuCode || article || '').trim();
@@ -545,7 +556,7 @@ function WorkOrderCreateFullPage({
     };
 
     return (
-        <Box sx={{ width: '100%', fontFamily: SANS_FONT }}>
+        <Box sx={{ width: '100%', fontFamily: APP_FONT }}>
             <Box component="form" onSubmit={onSubmit}>
                 <Paper
                     elevation={0}
@@ -573,14 +584,14 @@ function WorkOrderCreateFullPage({
                             startIcon={<ArrowBackIcon fontSize="small" />}
                             onClick={onCancel}
                             disabled={isSaving}
-                            sx={{ fontFamily: SANS_FONT, color: tokens.inkSoft, borderRadius: '7px', py: 0.75, fontSize: 13, textTransform: 'none' }}
+                            sx={{ fontFamily: 'inherit', color: tokens.inkSoft, borderRadius: '7px', py: 0.75, fontSize: 13, textTransform: 'none' }}
                         >
                             Discard
                         </Button>
                     </Box>
 
                     <Box sx={{ px: 3, pt: 3, pb: 2.5 }}>
-                        <Typography sx={{ fontFamily: SANS_FONT, fontSize: 32, fontWeight: 600, color: tokens.ink, lineHeight: 1.15, mb: 2.5 }}>
+                        <Typography sx={{ fontFamily: 'inherit', fontSize: 32, fontWeight: 600, color: tokens.ink, lineHeight: 1.15, mb: 2.5 }}>
                             New
                         </Typography>
 
@@ -594,13 +605,13 @@ function WorkOrderCreateFullPage({
                         >
                             <Stack spacing={1.75}>
                                 <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Agency</Typography>
+                                    <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Agency</Typography>
                                     {isAgencyScoped ? (
-                                        <Typography sx={{ fontSize: 13.5, color: tokens.ink }}>
+                                        <Typography sx={{ ...VALUE_TEXT_SX, fontSize: 13.5 }}>
                                             {selectedAgencyName || activeCreateAgencyId || '—'}
                                         </Typography>
                                     ) : (
-                                        <FormControl size="small" fullWidth required>
+                                        <FormControl size="small" fullWidth required sx={FORM_FIELD_SX}>
                                             <Select
                                                 displayEmpty
                                                 value={form.agencyId ?? ''}
@@ -614,7 +625,7 @@ function WorkOrderCreateFullPage({
                                                 renderValue={(selected) => {
                                                     if (!selected) {
                                                         return (
-                                                            <Box component="span" sx={{ color: tokens.inkSoft }}>
+                                                            <Box component="span" sx={{ fontFamily: 'inherit', fontSize: 13, color: tokens.inkSoft }}>
                                                                 {isLoadingAgencies
                                                                     ? 'Loading agencies...'
                                                                     : activeAgencies.length === 0
@@ -626,10 +637,10 @@ function WorkOrderCreateFullPage({
                                                     const ag = agenciesById.get(selected);
                                                     return ag?.name || ag?.title || selected;
                                                 }}
-                                                sx={{ bgcolor: tokens.bg, borderRadius: '7px', fontSize: 13 }}
+                                                sx={{ fontFamily: 'inherit', fontSize: 13 }}
                                             >
                                                 {activeAgencies.map((ag) => (
-                                                    <MenuItem key={ag.id} value={ag.id} sx={{ fontSize: 13 }}>
+                                                    <MenuItem key={ag.id} value={ag.id} sx={{ fontFamily: 'inherit', fontSize: 13 }}>
                                                         {ag.name || ag.title || ag.id}
                                                     </MenuItem>
                                                 ))}
@@ -639,8 +650,8 @@ function WorkOrderCreateFullPage({
                                 </Box>
 
                                 <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Type</Typography>
-                                    <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft }}>
+                                    <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Type</Typography>
+                                    <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, color: tokens.inkSoft }}>
                                         {isSocial ? 'Social Media Deliverables' : 'Web & AI Shoot Deliverables'}
                                     </Typography>
                                 </Box>
@@ -648,20 +659,20 @@ function WorkOrderCreateFullPage({
 
                             <Stack spacing={1.25}>
                                 <Box sx={{ display: 'grid', gridTemplateColumns: '140px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Order Date</Typography>
-                                    <Typography sx={{ fontSize: 13.5, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
+                                    <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Order Date</Typography>
+                                    <Typography sx={{ ...NUM_TEXT_SX, fontSize: 13.5 }}>
                                         {formatDateTime(createOpenedAt)}
                                     </Typography>
                                 </Box>
                                 <Box sx={{ display: 'grid', gridTemplateColumns: '140px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>WO NO:</Typography>
-                                    <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                    <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>WO NO:</Typography>
+                                    <Typography sx={{ ...NUM_TEXT_SX, fontSize: 13.5, color: tokens.inkSoft }}>
                                         {previewWorkOrderCode}
                                     </Typography>
                                 </Box>
                                 <Box sx={{ display: 'grid', gridTemplateColumns: '140px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Articles</Typography>
-                                    <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                    <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Articles</Typography>
+                                    <Typography sx={{ ...NUM_TEXT_SX, fontSize: 13.5, color: tokens.inkSoft }}>
                                         {checkedArticleIds.length} / {addedArticleIds.length} selected
                                     </Typography>
                                 </Box>
@@ -669,13 +680,13 @@ function WorkOrderCreateFullPage({
                         </Box>
 
                         {createFormError && (
-                            <Alert severity="error" sx={{ mt: 2, borderRadius: '8px' }}>
+                            <Alert severity="error" sx={{ mt: 2, borderRadius: '8px', fontFamily: 'inherit', fontSize: 13 }}>
                                 {createFormError}
                             </Alert>
                         )}
 
                         {activeCreateAgencyId && !isLoadingAgencies && !hasAgencyRatesForCategory && (
-                            <Alert severity="warning" sx={{ mt: 2, borderRadius: '8px' }}>
+                            <Alert severity="warning" sx={{ mt: 2, borderRadius: '8px', fontFamily: 'inherit', fontSize: 13 }}>
                                 Is agency ke liye {isSocial ? 'Social Media content rates' : 'Web & AI Shoot rate'} active/configured nahi hai, isliye work order nahi ban sakta.
                             </Alert>
                         )}
@@ -695,6 +706,7 @@ function WorkOrderCreateFullPage({
                         <Box
                             sx={{
                                 py: 1.2,
+                                fontFamily: 'inherit',
                                 fontSize: 13.5,
                                 fontWeight: 600,
                                 color: tokens.accent,
@@ -710,20 +722,20 @@ function WorkOrderCreateFullPage({
                                 value={articleFilter}
                                 onChange={(e) => setArticleFilter(e.target.value)}
                                 placeholder="Filter added articles..."
-                                sx={{ my: 0.5, width: 220, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '7px', fontSize: 12.5 } }}
+                                sx={{ my: 0.5, width: 220, ...FORM_FIELD_SX, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '7px', fontSize: 12.5 } }}
                             />
                         )}
                     </Box>
 
                     {!activeCreateAgencyId ? (
                         <Box sx={{ px: 3, py: 3 }}>
-                            <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft }}>
+                            <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, color: tokens.inkSoft }}>
                                 Select an agency above to add eligible articles.
                             </Typography>
                         </Box>
                     ) : isLoadingEligible || isLoadingContentTypes ? (
                         <Box sx={{ px: 3, py: 3 }}>
-                            <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft }}>Loading eligible articles...</Typography>
+                            <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, color: tokens.inkSoft }}>Loading eligible articles...</Typography>
                         </Box>
                     ) : flatRows.length > 0 ? (
                         <TableContainer sx={{ width: '100%' }}>
@@ -731,14 +743,14 @@ function WorkOrderCreateFullPage({
                                 <TableHead>
                                     <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
                                         <TableCell padding="checkbox" sx={{ width: 44 }} />
-                                        <TableCell sx={{ fontWeight: 600, fontSize: 12.5 }}>Article</TableCell>
-                                        <TableCell sx={{ width: 165, fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
-                                        <TableCell sx={{ width: 115, fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
+                                        <TableCell sx={{ fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Article</TableCell>
+                                        <TableCell sx={{ width: 165, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
+                                        <TableCell sx={{ width: 115, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
                                         {isSocial && (
-                                            <TableCell sx={{ width: 95, fontWeight: 600, fontSize: 12.5 }}>Activity</TableCell>
+                                            <TableCell sx={{ width: 95, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Activity</TableCell>
                                         )}
-                                        <TableCell align="right" sx={{ width: 145, fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
-                                        <TableCell align="center" sx={{ width: 52, fontWeight: 600, fontSize: 12.5 }} />
+                                        <TableCell align="right" sx={{ width: 145, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
+                                        <TableCell align="center" sx={{ width: 52, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }} />
                                     </TableRow>
                                 </TableHead>
 
@@ -771,11 +783,11 @@ function WorkOrderCreateFullPage({
                                                         onChange={() => toggleItemType(art.id, opt.key)}
                                                     />
                                                 </TableCell>
-                                                <TableCell sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
+                                                <TableCell sx={{ ...VALUE_TEXT_SX, fontWeight: 600 }}>
                                                     {formatArticleLabel(art)}
                                                     {art.name ? ` — ${art.name}` : ''}
                                                 </TableCell>
-                                                <TableCell sx={{ fontSize: 13, fontWeight: 500, color: tokens.ink }}>
+                                                <TableCell sx={{ ...VALUE_TEXT_SX, fontWeight: 500 }}>
                                                     {opt.label}
                                                 </TableCell>
                                                 <TableCell>
@@ -785,7 +797,7 @@ function WorkOrderCreateFullPage({
                                                         disabled={r.isLocked}
                                                         value={tRow.size}
                                                         onChange={(e) => updateItemTypeField(art.id, opt.key, 'size', e.target.value)}
-                                                        sx={{ width: 100, bgcolor: tokens.paper }}
+                                                        sx={{ width: 100, ...FORM_FIELD_SX, '& .MuiOutlinedInput-root': { bgcolor: tokens.paper, fontSize: 12.5 } }}
                                                     />
                                                 </TableCell>
                                                 {isSocial && (
@@ -797,11 +809,11 @@ function WorkOrderCreateFullPage({
                                                             disabled={r.isLocked}
                                                             value={tRow.qty ?? '1'}
                                                             onChange={(e) => updateItemTypeField(art.id, opt.key, 'qty', e.target.value)}
-                                                            sx={{ width: 76, bgcolor: tokens.paper }}
+                                                            sx={{ width: 76, ...FORM_FIELD_SX, '& .MuiOutlinedInput-root': { bgcolor: tokens.paper, fontSize: 12.5, fontVariantNumeric: 'tabular-nums' } }}
                                                         />
                                                     </TableCell>
                                                 )}
-                                                <TableCell align="right" sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                                                <TableCell align="right" sx={{ ...NUM_TEXT_SX, fontSize: 13, whiteSpace: 'nowrap' }}>
                                                     {r.unitPrice == null
                                                         ? '—'
                                                         : isSocial
@@ -835,7 +847,7 @@ function WorkOrderCreateFullPage({
                                 startIcon={<AddIcon fontSize="small" />}
                                 disabled={!hasAgencyRatesForCategory}
                                 onClick={openArticlePicker}
-                                sx={{ textTransform: 'none', fontSize: 13, fontWeight: 500, color: tokens.accent }}
+                                sx={{ fontFamily: 'inherit', textTransform: 'none', fontSize: 13, fontWeight: 500, color: tokens.accent }}
                             >
                                 Add article
                             </Button>
@@ -867,8 +879,8 @@ function WorkOrderCreateFullPage({
                                 borderSpacing: 0,
                                 overflow: 'hidden',
                                 '& .MuiTableCell-root': {
-                                    fontFamily: SANS_FONT,
-                                    fontSize: 11.5,
+                                    fontFamily: 'inherit',
+                                    fontSize: 12,
                                     fontWeight: 400,
                                     lineHeight: 1.25,
                                     py: 0.45,
@@ -922,7 +934,7 @@ function WorkOrderCreateFullPage({
                             variant="contained"
                             disabled={isSaving || !activeCreateAgencyId || !hasAgencyRatesForCategory}
                             sx={{
-                                fontFamily: SANS_FONT,
+                                fontFamily: 'inherit',
                                 bgcolor: tokens.accent,
                                 color: '#FAFAFA',
                                 px: 2,
@@ -941,7 +953,7 @@ function WorkOrderCreateFullPage({
             </Box>
 
             <Dialog open={pickerOpen} onClose={() => setPickerOpen(false)} maxWidth="sm" fullWidth>
-                <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 16, fontWeight: 600 }}>
+                <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: 'inherit', fontSize: 16, fontWeight: 600 }}>
                     Add Eligible Articles
                     <IconButton size="small" onClick={() => setPickerOpen(false)}>
                         <CloseIcon fontSize="small" />
@@ -961,10 +973,10 @@ function WorkOrderCreateFullPage({
                                 </InputAdornment>
                             ),
                         }}
-                        sx={{ mb: 1.25, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '7px', fontSize: 12.5 } }}
+                        sx={{ mb: 1.25, ...FORM_FIELD_SX, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '7px', fontSize: 12.5 } }}
                     />
                     {pickerArticles.length === 0 ? (
-                        <Typography sx={{ fontSize: 13, color: tokens.inkSoft }}>No eligible articles available.</Typography>
+                        <Typography sx={{ fontFamily: 'inherit', fontSize: 13, color: tokens.inkSoft }}>No eligible articles available.</Typography>
                     ) : (
                         <Stack spacing={0.5}>
                             {pickerArticles.map((art) => {
@@ -986,7 +998,7 @@ function WorkOrderCreateFullPage({
                                         }}
                                     >
                                         <Checkbox size="small" checked={isChecked} />
-                                        <Typography sx={{ fontSize: 13, fontWeight: 500, color: tokens.ink }}>
+                                        <Typography sx={{ ...VALUE_TEXT_SX, fontWeight: 500 }}>
                                             {formatArticleLabel(art)}
                                             {art.name ? ` — ${art.name}` : ''}
                                         </Typography>
@@ -1000,7 +1012,7 @@ function WorkOrderCreateFullPage({
                     <Button
                         size="small"
                         onClick={() => setPickerOpen(false)}
-                        sx={{ textTransform: 'none', color: tokens.inkSoft }}
+                        sx={{ fontFamily: 'inherit', textTransform: 'none', color: tokens.inkSoft }}
                     >
                         Cancel
                     </Button>
@@ -1009,6 +1021,7 @@ function WorkOrderCreateFullPage({
                         variant="contained"
                         onClick={handleConfirmPicker}
                         sx={{
+                            fontFamily: 'inherit',
                             textTransform: 'none',
                             bgcolor: tokens.accent,
                             color: '#FAFAFA',
@@ -1069,7 +1082,7 @@ function WorkOrderDetailFullPage({
     const colCount = isViewingSocial ? 7 : 6;
 
     return (
-        <Box sx={{ width: '100%', maxWidth: '100%', minWidth: 0, fontFamily: SANS_FONT }}>
+        <Box sx={{ width: '100%', maxWidth: '100%', minWidth: 0, fontFamily: APP_FONT }}>
             <Paper
                 elevation={0}
                 sx={{
@@ -1097,7 +1110,7 @@ function WorkOrderDetailFullPage({
                         startIcon={<ArrowBackIcon fontSize="small" />}
                         onClick={onBack}
                         sx={{
-                            fontFamily: SANS_FONT,
+                            fontFamily: 'inherit',
                             borderColor: tokens.line,
                             color: tokens.ink,
                             bgcolor: tokens.paper,
@@ -1115,7 +1128,7 @@ function WorkOrderDetailFullPage({
                 <Box sx={{ px: 3, pt: 3, pb: 2.5 }}>
                     <Typography
                         sx={{
-                            fontFamily: SANS_FONT,
+                            fontFamily: 'inherit',
                             fontSize: 30,
                             fontWeight: 600,
                             color: tokens.ink,
@@ -1137,16 +1150,16 @@ function WorkOrderDetailFullPage({
                     >
                         <Stack spacing={1.25}>
                             <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Agency</Typography>
-                                <Typography sx={{ fontSize: 13.5, color: tokens.ink }}>{agencyLabel}</Typography>
+                                <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Agency</Typography>
+                                <Typography sx={{ ...VALUE_TEXT_SX, fontSize: 13.5 }}>{agencyLabel}</Typography>
                             </Box>
                             <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Type</Typography>
-                                <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft }}>{categoryLabel}</Typography>
+                                <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Type</Typography>
+                                <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, color: tokens.inkSoft }}>{categoryLabel}</Typography>
                             </Box>
                             <Box sx={{ display: 'grid', gridTemplateColumns: '130px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Order Date</Typography>
-                                <Typography sx={{ fontSize: 13.5, color: tokens.ink, fontVariantNumeric: 'tabular-nums' }}>
+                                <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Order Date</Typography>
+                                <Typography sx={{ ...NUM_TEXT_SX, fontSize: 13.5 }}>
                                     {formatDateOnly(wo?.createdAt)}
                                 </Typography>
                             </Box>
@@ -1154,8 +1167,8 @@ function WorkOrderDetailFullPage({
 
                         <Stack spacing={1.25}>
                             <Box sx={{ display: 'grid', gridTemplateColumns: '140px 1fr', alignItems: 'center', gap: 1.5 }}>
-                                <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Articles</Typography>
-                                <Typography sx={{ fontSize: 13.5, color: tokens.inkSoft, fontVariantNumeric: 'tabular-nums' }}>
+                                <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Articles</Typography>
+                                <Typography sx={{ ...NUM_TEXT_SX, fontSize: 13.5, color: tokens.inkSoft }}>
                                     {groupedItems.length}
                                 </Typography>
                             </Box>
@@ -1179,6 +1192,7 @@ function WorkOrderDetailFullPage({
                     <Box
                         sx={{
                             py: 1.2,
+                            fontFamily: 'inherit',
                             fontSize: 13.5,
                             fontWeight: 600,
                             color: tokens.accent,
@@ -1200,7 +1214,7 @@ function WorkOrderDetailFullPage({
                                 </InputAdornment>
                             ),
                         }}
-                        sx={{ my: 0.75, width: 240, '& .MuiOutlinedInput-root': { bgcolor: tokens.paper, borderRadius: '7px', fontSize: 12.5 } }}
+                        sx={{ my: 0.75, width: 240, ...FORM_FIELD_SX, '& .MuiOutlinedInput-root': { bgcolor: tokens.paper, borderRadius: '7px', fontSize: 12.5 } }}
                     />
                 </Box>
 
@@ -1208,21 +1222,21 @@ function WorkOrderDetailFullPage({
                     <Table size="small" sx={{ tableLayout: 'fixed', width: '100%' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ fontWeight: 600, fontSize: 12.5 }}>Article</TableCell>
+                                <TableCell sx={{ fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Article</TableCell>
                                 {isViewingSocial && (
-                                    <TableCell align="center" sx={{ width: 78, fontWeight: 600, fontSize: 12.5 }}>Activities</TableCell>
+                                    <TableCell align="center" sx={{ width: 78, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Activities</TableCell>
                                 )}
-                                <TableCell sx={{ width: 145, fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
-                                <TableCell sx={{ width: 85, fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
-                                <TableCell align="right" sx={{ width: 115, fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
-                                <TableCell sx={{ width: 115, fontWeight: 600, fontSize: 12.5 }}>Status</TableCell>
-                                <TableCell align="center" sx={{ width: 235, fontWeight: 600, fontSize: 12.5 }}>Actions</TableCell>
+                                <TableCell sx={{ width: 145, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Content type</TableCell>
+                                <TableCell sx={{ width: 85, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Size *</TableCell>
+                                <TableCell align="right" sx={{ width: 115, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Rate</TableCell>
+                                <TableCell sx={{ width: 115, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Status</TableCell>
+                                <TableCell align="center" sx={{ width: 235, fontFamily: 'inherit', fontWeight: 600, fontSize: 12.5 }}>Actions</TableCell>
                             </TableRow>
                         </TableHead>
                         <TableBody>
                             {flatDetailRows.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={colCount} align="center" sx={{ py: 4, fontSize: 13, color: tokens.inkSoft }}>
+                                    <TableCell colSpan={colCount} align="center" sx={{ py: 4, fontFamily: 'inherit', fontSize: 13, color: tokens.inkSoft }}>
                                         No WO articles match.
                                     </TableCell>
                                 </TableRow>
@@ -1249,18 +1263,18 @@ function WorkOrderDetailFullPage({
                                                     bgcolor: isRedMix ? RED_MIX_STYLE.bg : 'transparent',
                                                 }}
                                             >
-                                                <TableCell sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
+                                                <TableCell sx={{ ...VALUE_TEXT_SX, fontWeight: 600 }}>
                                                     {formatArticleLabel(group.sku, group.color)}
                                                     {group.name ? ` — ${group.name}` : ''}
                                                 </TableCell>
                                                 {isViewingSocial && (
-                                                    <TableCell align="center" sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+                                                    <TableCell align="center" sx={{ ...NUM_TEXT_SX, fontSize: 13 }}>
                                                         {qty}
                                                     </TableCell>
                                                 )}
-                                                <TableCell sx={{ fontSize: 13, color: tokens.ink }}>{typeLabel}</TableCell>
-                                                <TableCell sx={{ fontSize: 13, color: tokens.ink }}>{item.size || '—'}</TableCell>
-                                                <TableCell align="right" sx={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                                                <TableCell sx={VALUE_TEXT_SX}>{typeLabel}</TableCell>
+                                                <TableCell sx={VALUE_TEXT_SX}>{item.size || '—'}</TableCell>
+                                                <TableCell align="right" sx={{ ...NUM_TEXT_SX, fontSize: 13, whiteSpace: 'nowrap' }}>
                                                     {item.price == null ? '—' : formatMoney(lineTotal)}
                                                 </TableCell>
                                                 <TableCell sx={{ whiteSpace: 'nowrap' }}>
@@ -1268,6 +1282,7 @@ function WorkOrderDetailFullPage({
                                                         size="small"
                                                         label={statusLabel}
                                                         sx={{
+                                                            fontFamily: 'inherit',
                                                             height: 22,
                                                             fontSize: 11.5,
                                                             fontWeight: isRedMix ? 600 : 500,
@@ -1288,7 +1303,7 @@ function WorkOrderDetailFullPage({
                                                                     variant="outlined"
                                                                     disabled={isBusy}
                                                                     onClick={() => onApprove(item.id)}
-                                                                    sx={{ fontSize: 11.5, textTransform: 'none', px: 1, py: 0.25 }}
+                                                                    sx={{ fontFamily: 'inherit', fontSize: 11.5, textTransform: 'none', px: 1, py: 0.25 }}
                                                                 >
                                                                     Approve
                                                                 </Button>
@@ -1296,7 +1311,7 @@ function WorkOrderDetailFullPage({
                                                                     size="small"
                                                                     disabled={isBusy}
                                                                     onClick={() => startRejectItem(item.id)}
-                                                                    sx={{ fontSize: 11.5, color: RED_MIX_STYLE.color, textTransform: 'none', px: 0.75, py: 0.25 }}
+                                                                    sx={{ fontFamily: 'inherit', fontSize: 11.5, color: RED_MIX_STYLE.color, textTransform: 'none', px: 0.75, py: 0.25 }}
                                                                 >
                                                                     Reject
                                                                 </Button>
@@ -1307,7 +1322,7 @@ function WorkOrderDetailFullPage({
                                                                 size="small"
                                                                 disabled={isBusy}
                                                                 onClick={() => onCancelItem(item.id)}
-                                                                sx={{ fontSize: 11.5, color: tokens.inkSoft, textTransform: 'none', px: 0.75, py: 0.25 }}
+                                                                sx={{ fontFamily: 'inherit', fontSize: 11.5, color: tokens.inkSoft, textTransform: 'none', px: 0.75, py: 0.25 }}
                                                             >
                                                                 Cancel Item
                                                             </Button>
@@ -1319,7 +1334,7 @@ function WorkOrderDetailFullPage({
                                             {isRejected && item.qaNote && (
                                                 <TableRow sx={{ bgcolor: tokens.bg }}>
                                                     <TableCell colSpan={colCount} sx={{ py: 0.85, px: 3 }}>
-                                                        <Typography sx={{ fontSize: 12, color: RED_MIX_STYLE.color }}>
+                                                        <Typography sx={{ fontFamily: 'inherit', fontSize: 12, color: RED_MIX_STYLE.color }}>
                                                             Rejection reason: {item.qaNote}
                                                         </Typography>
                                                     </TableCell>
@@ -1355,8 +1370,8 @@ function WorkOrderDetailFullPage({
                             borderSpacing: 0,
                             overflow: 'hidden',
                             '& .MuiTableCell-root': {
-                                fontFamily: SANS_FONT,
-                                fontSize: 11.5,
+                                fontFamily: 'inherit',
+                                fontSize: 12,
                                 fontWeight: 400,
                                 lineHeight: 1.25,
                                 py: 0.45,
@@ -1441,7 +1456,7 @@ function WorkOrderDetailFullPage({
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        fontFamily: SANS_FONT,
+                        fontFamily: 'inherit',
                         fontSize: 16,
                         fontWeight: 600,
                         borderBottom: `1px solid ${tokens.line}`,
@@ -1457,7 +1472,7 @@ function WorkOrderDetailFullPage({
                 </DialogTitle>
                 <DialogContent sx={{ pt: 2.25, pb: 2, px: 2.5, '&.MuiDialogContent-root': { pt: 2.25 } }}>
                     {rejectingRow && (
-                        <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, mb: 1.5 }}>
+                        <Typography sx={{ fontFamily: 'inherit', fontSize: 12.5, color: tokens.inkSoft, mb: 1.5 }}>
                             <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
                                 {formatArticleLabel(rejectingRow.group.sku, rejectingRow.group.color)}
                             </Box>{' '}
@@ -1474,7 +1489,10 @@ function WorkOrderDetailFullPage({
                         value={rejectReason}
                         onChange={(e) => setRejectReason(e.target.value)}
                         sx={{
+                            fontFamily: 'inherit',
+                            ...FORM_FIELD_SX,
                             '& .MuiOutlinedInput-root': {
+                                fontFamily: 'inherit',
                                 bgcolor: tokens.bg,
                                 borderRadius: '8px',
                                 fontSize: 13,
@@ -1494,7 +1512,7 @@ function WorkOrderDetailFullPage({
                     <Button
                         size="small"
                         onClick={cancelRejectItem}
-                        sx={{ textTransform: 'none', color: tokens.inkSoft, borderRadius: '7px' }}
+                        sx={{ fontFamily: 'inherit', textTransform: 'none', color: tokens.inkSoft, borderRadius: '7px' }}
                     >
                         Cancel
                     </Button>
@@ -1504,7 +1522,7 @@ function WorkOrderDetailFullPage({
                         color="error"
                         disabled={!rejectReason.trim() || busyItemId === rejectingItemId}
                         onClick={() => confirmRejectItem(rejectingItemId)}
-                        sx={{ textTransform: 'none', borderRadius: '7px', boxShadow: 'none', px: 2 }}
+                        sx={{ fontFamily: 'inherit', textTransform: 'none', borderRadius: '7px', boxShadow: 'none', px: 2 }}
                     >
                         Confirm Rejection
                     </Button>
@@ -2094,7 +2112,7 @@ export default function WorkOrdersPage() {
 
     const typePickerModal = (
         <Dialog open={typeModalOpen} onClose={() => setTypeModalOpen(false)} maxWidth="xs" fullWidth>
-            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: SANS_FONT, fontSize: 16, fontWeight: 600 }}>
+            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontFamily: 'inherit', fontSize: 16, fontWeight: 600 }}>
                 New Work Order
                 <IconButton size="small" onClick={() => setTypeModalOpen(false)}><CloseIcon fontSize="small" /></IconButton>
             </DialogTitle>
@@ -2103,7 +2121,7 @@ export default function WorkOrdersPage() {
                     <CardActionArea onClick={() => handleSelectCategory('social_media')} sx={{ p: 2.5, textAlign: 'center' }}>
                         <CardContent sx={{ p: 0 }}>
                             <ShareIcon sx={{ mb: 0.75, color: tokens.ink }} />
-                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Social Media</Typography>
+                            <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Social Media</Typography>
                         </CardContent>
                     </CardActionArea>
                 </Card>
@@ -2111,7 +2129,7 @@ export default function WorkOrdersPage() {
                     <CardActionArea onClick={() => handleSelectCategory('web_shoot')} sx={{ p: 2.5, textAlign: 'center' }}>
                         <CardContent sx={{ p: 0 }}>
                             <CameraAltIcon sx={{ mb: 0.75, color: tokens.ink }} />
-                            <Typography sx={{ fontFamily: SANS_FONT, fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Web & AI Shoot</Typography>
+                            <Typography sx={{ fontFamily: 'inherit', fontSize: 13.5, fontWeight: 600, color: tokens.ink }}>Web & AI Shoot</Typography>
                         </CardContent>
                     </CardActionArea>
                 </Card>
@@ -2179,7 +2197,7 @@ export default function WorkOrdersPage() {
     }
 
     return (
-        <Box sx={{ width: '100%' }}>
+        <Box sx={{ width: '100%', fontFamily: APP_FONT }}>
             {typePickerModal}
             <PageHeaderBanner
                 title="Work Orders"
@@ -2189,14 +2207,14 @@ export default function WorkOrdersPage() {
                         variant="contained"
                         startIcon={<AddIcon fontSize="small" />}
                         onClick={() => setTypeModalOpen(true)}
-                        sx={{ bgcolor: tokens.accent, color: '#FAFAFA', borderRadius: '8px', px: 2.2, py: 0.95, fontSize: 13, fontWeight: 500, boxShadow: 'none' }}
+                        sx={{ fontFamily: 'inherit', bgcolor: tokens.accent, color: '#FAFAFA', borderRadius: '8px', px: 2.2, py: 0.95, fontSize: 13, fontWeight: 500, boxShadow: 'none' }}
                     >
                         New Work Order
                     </Button>
                 }
             />
 
-            {isError && <Alert severity="error" sx={{ mb: 2, borderRadius: '10px' }}>{error?.message || 'Work order request failed.'}</Alert>}
+            {isError && <Alert severity="error" sx={{ mb: 2, borderRadius: '10px', fontFamily: 'inherit', fontSize: 13 }}>{error?.message || 'Work order request failed.'}</Alert>}
 
             <Paper
                 elevation={0}
@@ -2235,8 +2253,10 @@ export default function WorkOrdersPage() {
                                     setFilters((p) => ({ ...p, statusChip: chip.key }));
                                     setPage(0);
                                 }}
-                                sx={
-                                    isCancelledChip
+                                sx={{
+                                    fontFamily: 'inherit',
+                                    fontSize: 12,
+                                    ...(isCancelledChip
                                         ? {
                                             bgcolor: isSelected ? RED_MIX_STYLE.border : RED_MIX_STYLE.bg,
                                             color: isSelected ? '#FFFFFF' : RED_MIX_STYLE.color,
@@ -2245,20 +2265,25 @@ export default function WorkOrdersPage() {
                                                 bgcolor: isSelected ? RED_MIX_STYLE.border : RED_MIX_STYLE.bg,
                                             },
                                         }
-                                        : undefined
-                                }
+                                        : {}),
+                                }}
                             />
                         );
                     })}
                 </Stack>
 
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
-                    <FormControl size="small" sx={{ minWidth: 145 }}>
+                    <FormControl size="small" sx={{ minWidth: 145, ...FORM_FIELD_SX }}>
                         <InputLabel>Category</InputLabel>
-                        <Select label="Category" value={filters.category} onChange={(e) => { setFilters((p) => ({ ...p, category: e.target.value })); setPage(0); }} sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}>
-                            <MenuItem value="all">All Categories</MenuItem>
-                            <MenuItem value="web_shoot">Web & AI Shoot</MenuItem>
-                            <MenuItem value="social_media">Social Media</MenuItem>
+                        <Select
+                            label="Category"
+                            value={filters.category}
+                            onChange={(e) => { setFilters((p) => ({ ...p, category: e.target.value })); setPage(0); }}
+                            sx={{ fontFamily: 'inherit', fontSize: 13 }}
+                        >
+                            <MenuItem value="all" sx={{ fontFamily: 'inherit', fontSize: 13 }}>All Categories</MenuItem>
+                            <MenuItem value="web_shoot" sx={{ fontFamily: 'inherit', fontSize: 13 }}>Web & AI Shoot</MenuItem>
+                            <MenuItem value="social_media" sx={{ fontFamily: 'inherit', fontSize: 13 }}>Social Media</MenuItem>
                         </Select>
                     </FormControl>
                     <TextField
@@ -2267,7 +2292,7 @@ export default function WorkOrdersPage() {
                         onChange={(e) => { setSearch(e.target.value); setPage(0); }}
                         placeholder="Search WO#, agency or article..."
                         InputProps={{ startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" sx={{ color: tokens.inkSoft }} /></InputAdornment> }}
-                        sx={{ width: { xs: '100%', sm: 220 }, '& .MuiOutlinedInput-root': { bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 } }}
+                        sx={{ width: { xs: '100%', sm: 220 }, ...FORM_FIELD_SX }}
                     />
                     {(search || filters.category !== 'all' || filters.qaStatus !== 'all' || filters.statusChip !== 'all') && (
                         <Tooltip title="Reset filters">
@@ -2284,16 +2309,16 @@ export default function WorkOrdersPage() {
                     <Table sx={{ tableLayout: 'fixed', width: '100%' }}>
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell align="left" sx={{ width: '10%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Date</TableCell>
-                                <TableCell align="left" sx={{ width: '11.5%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>WO #</TableCell>
-                                <TableCell align="center" sx={{ width: '11%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Type</TableCell>
-                                <TableCell align="left" sx={{ width: '13%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Agency</TableCell>
-                                <TableCell align="center" sx={{ width: '7.5%', px: 0.5, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Articles Count</TableCell>
-                                <TableCell align="center" sx={{ width: '8%', px: 0.5, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Activities</TableCell>
-                                <TableCell align="right" sx={{ width: '11.5%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>WO Total Amount</TableCell>
-                                <TableCell align="right" sx={{ width: '12%', px: 0.75, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Approval Amount</TableCell>
-                                <TableCell align="center" sx={{ width: '9.5%', px: 0.5, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Status</TableCell>
-                                <TableCell align="center" sx={{ width: '6%', px: 0.5, py: 1.2, lineHeight: 1.2, fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}` }}>Action</TableCell>
+                                <TableCell align="left" sx={{ width: '10%', px: 0.75, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Date</TableCell>
+                                <TableCell align="left" sx={{ width: '11.5%', px: 0.75, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>WO #</TableCell>
+                                <TableCell align="center" sx={{ width: '11%', px: 0.75, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Type</TableCell>
+                                <TableCell align="left" sx={{ width: '13%', px: 0.75, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Agency</TableCell>
+                                <TableCell align="center" sx={{ width: '7.5%', px: 0.5, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Articles Count</TableCell>
+                                <TableCell align="center" sx={{ width: '8%', px: 0.5, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Activities</TableCell>
+                                <TableCell align="right" sx={{ width: '11.5%', px: 0.75, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>WO Total Amount</TableCell>
+                                <TableCell align="right" sx={{ width: '12%', px: 0.75, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Approval Amount</TableCell>
+                                <TableCell align="center" sx={{ width: '9.5%', px: 0.5, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}`, borderRight: `1px solid ${tokens.line}` }}>Status</TableCell>
+                                <TableCell align="center" sx={{ width: '6%', px: 0.5, py: 1.2, lineHeight: 1.2, fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: tokens.ink, borderBottom: `1px solid ${tokens.line}` }}>Action</TableCell>
                             </TableRow>
                         </TableHead>
                         <TableBody>
@@ -2313,10 +2338,10 @@ export default function WorkOrdersPage() {
                                     return (
                                         <TableRow key={row.id} hover sx={{ '& td': { borderBottom: `1px solid ${tokens.line}`, verticalAlign: 'middle', py: 1.25 } }}>
                                             <TableCell align="left" sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}>
-                                                <Typography noWrap sx={{ ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' }}>{formatDateOnly(row.createdAt)}</Typography>
+                                                <Typography noWrap sx={NUM_TEXT_SX}>{formatDateOnly(row.createdAt)}</Typography>
                                             </TableCell>
                                             <TableCell align="left" sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}>
-                                                <Typography noWrap sx={{ ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' }}>{row.workOrderCode || '—'}</Typography>
+                                                <Typography noWrap sx={NUM_TEXT_SX}>{row.workOrderCode || '—'}</Typography>
                                             </TableCell>
                                             <TableCell align="center" sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}>
                                                 <Typography noWrap sx={CELL_TEXT_SX}>{CATEGORY_META[row.category]?.label || row.category}</Typography>
@@ -2325,18 +2350,18 @@ export default function WorkOrdersPage() {
                                                 <Typography noWrap sx={CELL_TEXT_SX}>{getAgencyLabel(row)}</Typography>
                                             </TableCell>
                                             <TableCell align="center" sx={{ px: 0.5, borderRight: `1px solid ${tokens.line}` }}>
-                                                <Typography sx={{ ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' }}>{getArticleCount(row)}</Typography>
+                                                <Typography sx={NUM_TEXT_SX}>{getArticleCount(row)}</Typography>
                                             </TableCell>
                                             <TableCell align="center" sx={{ px: 0.5, borderRight: `1px solid ${tokens.line}` }}>
-                                                <Typography sx={{ ...CELL_TEXT_SX, fontVariantNumeric: 'tabular-nums' }}>{totalQty}</Typography>
+                                                <Typography sx={NUM_TEXT_SX}>{totalQty}</Typography>
                                             </TableCell>
                                             <TableCell align="right" sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}>
-                                                <Typography noWrap sx={{ ...CELL_TEXT_SX, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+                                                <Typography noWrap sx={{ ...NUM_TEXT_SX, fontWeight: 500 }}>
                                                     {formatMoney(totalAmount)}
                                                 </Typography>
                                             </TableCell>
                                             <TableCell align="right" sx={{ px: 0.75, borderRight: `1px solid ${tokens.line}` }}>
-                                                <Typography noWrap sx={{ ...CELL_TEXT_SX, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                                                <Typography noWrap sx={{ ...NUM_TEXT_SX, fontWeight: 600 }}>
                                                     {formatMoney(approvedAmount)}
                                                 </Typography>
                                             </TableCell>
@@ -2346,16 +2371,18 @@ export default function WorkOrdersPage() {
                                                     label={statusMeta.label}
                                                     color={statusMeta.color}
                                                     variant="outlined"
-                                                    sx={
-                                                        isCancelledOrDelayed
+                                                    sx={{
+                                                        fontFamily: 'inherit',
+                                                        fontSize: 11.5,
+                                                        ...(isCancelledOrDelayed
                                                             ? {
                                                                 bgcolor: RED_MIX_STYLE.bg,
                                                                 color: RED_MIX_STYLE.color,
                                                                 borderColor: RED_MIX_STYLE.border,
                                                                 fontWeight: 600,
                                                             }
-                                                            : undefined
-                                                    }
+                                                            : {}),
+                                                    }}
                                                 />
                                             </TableCell>
                                             <TableCell align="center" sx={{ px: 0.5 }}>
@@ -2383,10 +2410,19 @@ export default function WorkOrdersPage() {
                     rowsPerPage={rowsPerPage}
                     onRowsPerPageChange={(e) => { setRowsPerPage(parseInt(e.target.value, 10)); setPage(0); }}
                     rowsPerPageOptions={[5, 10, 25]}
-                    sx={{ borderTop: `1px solid ${tokens.line}`, bgcolor: tokens.paper, color: tokens.inkSoft, fontSize: 13 }}
+                    sx={{
+                        borderTop: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.paper,
+                        color: tokens.inkSoft,
+                        fontFamily: 'inherit',
+                        fontSize: 12.5,
+                        '& .MuiTablePagination-toolbar, & .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows, & .MuiInputBase-root': {
+                            fontFamily: 'inherit',
+                            fontSize: 12.5,
+                        },
+                    }}
                 />
             </Paper>
         </Box>
     );
 }
-
