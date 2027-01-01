@@ -42,9 +42,9 @@ const ORANGE_BG = '#FFF4E5';
 const ORANGE_BORDER = '#ED6C02';
 const ORANGE_TEXT = '#B25000';
 
-const CANCELLED_BG = '#F3F4F6';
-const CANCELLED_BORDER = '#9CA3AF';
-const CANCELLED_TEXT = '#4B5563';
+const RED_MIX_BG = '#FDECEC';
+const RED_MIX_BORDER = '#D32F2F';
+const RED_MIX_TEXT = '#991B1B';
 
 const INITIAL_FORM = {
     skuCode: '',
@@ -58,11 +58,12 @@ const INITIAL_FORM = {
 const CLASSIFICATION_FORM_FIELDS = [
     { key: 'articleColor', label: 'Color' },
     { key: 'articleDepartment', label: 'Department' },
-    { key: 'articleClass', label: 'Class' },
     { key: 'articleType', label: 'Type' },
+     { key: 'articleClass', label: 'Class' },
     { key: 'articleSubclass', label: 'Subclass' },
 ];
 
+const SKU_CODE_REGEX = /^[A-Z0-9._-]+$/;
 
 // Step 1 (Sample Received) and Step 4 (Sample Returned) are deprecated/hidden;
 // UI prioritizes Production Received first, followed by Web & AI Shoot -> Live on Shopify.
@@ -96,15 +97,6 @@ function isShootWorkOrderDone(article) {
 }
 
 const ARTICLE_STEPS = [
-    // {
-    //     key: 'step1SampleReceived',
-    //     label: 'Sample Received',
-    //     width: '10.5%',
-    //     manual: true,
-    //     requiresShootDone: false,
-    //     dateKeys: ['step1SampleReceivedAt', 'sampleReceivedAt'],
-    //     isDone: (a) => Boolean(a?.step1SampleReceived),
-    // },
     {
         key: 'step5ProductionReceived',
         label: 'Production Received',
@@ -124,15 +116,6 @@ const ARTICLE_STEPS = [
         isDone: (a) => isShootWorkOrderDone(a),
         isInProgress: (a) => !isShootWorkOrderDone(a) && hasShootWorkOrderActivity(a),
     },
-    // {
-    //     key: 'step4SampleReturned',
-    //     label: 'Sample Returned',
-    //     width: '10.5%',
-    //     manual: true,
-    //     requiresShootDone: true,
-    //     dateKeys: ['step4SampleReturnedAt', 'sampleReturnedAt'],
-    //     isDone: (a) => Boolean(a?.step4SampleReturned),
-    // },
     {
         key: 'step6LiveOnShopify',
         label: 'Live on Shopify',
@@ -349,7 +332,7 @@ function StatusCell({ variant, statusText, dateText }) {
         );
     }
 
-    if (variant === 'cancelled') {
+    if (variant === 'cancelled' || variant === 'rejected') {
         return (
             <Box
                 sx={{
@@ -357,8 +340,8 @@ function StatusCell({ variant, statusText, dateText }) {
                     py: 0.45,
                     px: 0.4,
                     borderRadius: '7px',
-                    bgcolor: CANCELLED_BG,
-                    border: `1px solid ${CANCELLED_BORDER}`,
+                    bgcolor: RED_MIX_BG,
+                    border: `1px solid ${RED_MIX_BORDER}`,
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -366,11 +349,11 @@ function StatusCell({ variant, statusText, dateText }) {
                     gap: 0.15,
                 }}
             >
-                <Typography noWrap sx={{ fontSize: 10.5, fontWeight: 600, color: CANCELLED_TEXT, lineHeight: 1.15 }}>
+                <Typography noWrap sx={{ fontSize: 10.5, fontWeight: 600, color: RED_MIX_TEXT, lineHeight: 1.15 }}>
                     {statusText}
                 </Typography>
                 {dateText && (
-                    <Typography noWrap sx={{ fontSize: 9.5, color: CANCELLED_TEXT, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
+                    <Typography noWrap sx={{ fontSize: 9.5, color: RED_MIX_TEXT, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>
                         {dateText}
                     </Typography>
                 )}
@@ -457,6 +440,8 @@ export default function ArticlesPage() {
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [openCreate, setOpenCreate] = useState(false);
     const [form, setForm] = useState(INITIAL_FORM);
+    const [fieldErrors, setFieldErrors] = useState({});
+    const [formError, setFormError] = useState('');
     const [selectedArticleId, setSelectedArticleId] = useState(null);
 
     const { articles = [], isLoading, isError, error } = useArticles();
@@ -500,22 +485,66 @@ export default function ArticlesPage() {
         [combinedArticles, selectedArticleId]
     );
 
+    const validateCreateForm = (values) => {
+        const errors = {};
+        const code = String(values.skuCode || '').trim().toUpperCase();
+
+        if (!code) {
+            errors.skuCode = 'Article Code is required.';
+        } else if (
+            articles.some((a) => String(a?.skuCode || '').trim().toUpperCase() === code)
+        ) {
+            errors.skuCode = 'This Article Code already exists.';
+        }
+
+        return { errors, normalizedSku: code };
+    };
+
+
+    const handleCloseCreate = () => {
+        setOpenCreate(false);
+        setForm(INITIAL_FORM);
+        setFieldErrors({});
+        setFormError('');
+        createMutation.reset?.();
+    };
+
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
-        const payload = {
-            skuCode: form.skuCode.trim(),
-        };
+        setFormError('');
 
+        const { errors, normalizedSku } = validateCreateForm(form);
+        setFieldErrors(errors);
+        if (Object.keys(errors).length > 0) return;
+
+        const payload = { skuCode: normalizedSku };
         for (const { key } of CLASSIFICATION_FORM_FIELDS) {
-            const trimmed = form[key].trim();
+            const trimmed = String(form[key] || '').trim();
             if (trimmed) {
                 payload[key] = trimmed;
             }
         }
 
-        await createMutation.mutateAsync(payload);
-        setForm(INITIAL_FORM);
-        setOpenCreate(false);
+        try {
+            await createMutation.mutateAsync(payload);
+            handleCloseCreate();
+        } catch (err) {
+            const status = err?.response?.status ?? err?.status;
+            const apiMessage =
+                err?.response?.data?.message ||
+                err?.response?.data?.error ||
+                err?.message ||
+                'Failed to create article.';
+
+            if (status === 409 || /unique|duplicate|already exists|p2002/i.test(apiMessage)) {
+                setFieldErrors((prev) => ({
+                    ...prev,
+                    skuCode: `Article Code "${normalizedSku}" already exists.`,
+                }));
+            } else {
+                setFormError(apiMessage);
+            }
+        }
     };
 
     const totalCols = 1 + ARTICLE_STEPS.length + SOCIAL_DELIVERABLE_COLS.length + 1;
@@ -579,7 +608,11 @@ export default function ArticlesPage() {
                         <Button
                             variant="contained"
                             startIcon={<AddIcon fontSize="small" />}
-                            onClick={() => setOpenCreate(true)}
+                            onClick={() => {
+                                setFieldErrors({});
+                                setFormError('');
+                                setOpenCreate(true);
+                            }}
                             sx={{
                                 bgcolor: tokens.accent,
                                 borderRadius: '8px',
@@ -612,7 +645,7 @@ export default function ArticlesPage() {
                     >
                         <TableHead>
                             <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ ...gridHeaderCellSx, width: '20.5%', px: 1 }}>Article Name</TableCell>
+                                <TableCell sx={{ ...gridHeaderCellSx, width: '17.5%', px: 1 }}>Article Name</TableCell>
                                 {ARTICLE_STEPS.map((st) => (
                                     <TableCell key={st.key} align="center" sx={{ ...gridHeaderCellSx, width: st.width }}>
                                         {st.label}
@@ -652,7 +685,7 @@ export default function ArticlesPage() {
                                             <TableCell sx={{ ...gridBodyCellSx, px: 1 }}>
                                                 <NeedsAction article={row} />
                                                 <Typography noWrap sx={{ fontSize: 12, fontWeight: 600 }}>
-                                                    {row.skuCode}
+                                                    {row.skuCode} - {row.articleColor}
                                                 </Typography>
                                                 <Typography noWrap sx={{ fontSize: 11, color: tokens.inkSoft }}>
                                                     {row.articleDepartment || '—'}
@@ -708,7 +741,7 @@ export default function ArticlesPage() {
 
             <Dialog
                 open={openCreate}
-                onClose={() => setOpenCreate(false)}
+                onClose={handleCloseCreate}
                 fullWidth
                 maxWidth="md"
                 PaperProps={{
@@ -726,6 +759,7 @@ export default function ArticlesPage() {
                 <Box
                     component="form"
                     onSubmit={handleCreateSubmit}
+                    noValidate
                     sx={{ display: 'flex', flexDirection: 'column', maxHeight: '88vh' }}
                 >
                     <DialogTitle
@@ -743,7 +777,7 @@ export default function ArticlesPage() {
                             Create Article
                         </Typography>
                         <Typography sx={{ fontSize: 12, color: tokens.inkSoft, lineHeight: 1.3 }}>
-                            Enter the article code and its details.
+                            Enter a unique article code and its details.
                         </Typography>
                     </DialogTitle>
 
@@ -755,10 +789,17 @@ export default function ArticlesPage() {
                             py: 3,
                             bgcolor: tokens.paper,
                             display: 'flex',
-                            alignItems: 'center',
+                            flexDirection: 'column',
                             justifyContent: 'center',
+                            gap: 2,
                         }}
                     >
+                        {formError && (
+                            <Alert severity="error" onClose={() => setFormError('')}>
+                                {formError}
+                            </Alert>
+                        )}
+
                         <Box
                             sx={{
                                 width: '100%',
@@ -775,7 +816,15 @@ export default function ArticlesPage() {
                                 required
                                 fullWidth
                                 value={form.skuCode}
-                                onChange={(e) => setForm((f) => ({ ...f, skuCode: e.target.value }))}
+                                error={Boolean(fieldErrors.skuCode)}
+                                helperText={fieldErrors.skuCode || ''}
+                                onChange={(e) => {
+                                    const val = e.target.value;
+                                    setForm((f) => ({ ...f, skuCode: val }));
+                                    if (fieldErrors.skuCode) {
+                                        setFieldErrors((prev) => ({ ...prev, skuCode: undefined }));
+                                    }
+                                }}
                                 sx={formInputSx}
                             />
                             {CLASSIFICATION_FORM_FIELDS.map(({ key, label }) => (
@@ -785,7 +834,15 @@ export default function ArticlesPage() {
                                     size="small"
                                     fullWidth
                                     value={form[key]}
-                                    onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                                    error={Boolean(fieldErrors[key])}
+                                    helperText={fieldErrors[key] || ''}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setForm((f) => ({ ...f, [key]: val }));
+                                        if (fieldErrors[key]) {
+                                            setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
+                                        }
+                                    }}
                                     sx={formInputSx}
                                 />
                             ))}
@@ -802,7 +859,7 @@ export default function ArticlesPage() {
                         }}
                     >
                         <Button
-                            onClick={() => setOpenCreate(false)}
+                            onClick={handleCloseCreate}
                             sx={{ color: tokens.inkSoft, textTransform: 'none', borderRadius: '8px' }}
                         >
                             Cancel

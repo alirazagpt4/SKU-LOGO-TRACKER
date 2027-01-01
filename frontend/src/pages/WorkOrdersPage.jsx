@@ -61,18 +61,24 @@ import {
 const INITIAL_FILTERS = { category: 'all', qaStatus: 'all', statusChip: 'all' };
 const INITIAL_FORM = { agencyId: '', category: 'social_media', strictRates: true };
 
+const RED_MIX_STYLE = {
+    bg: '#FDECEC',
+    color: '#991B1B',
+    border: '#D32F2F',
+};
+
 const QA_STYLE = {
     pending: { bg: tokens.surfaceMuted, color: tokens.inkSoft, label: 'In Progress' },
     approved: { bg: tokens.surfaceMuted, color: tokens.ink, label: 'Approved' },
-    rejected: { bg: tokens.coralTint, color: tokens.coralText, label: 'Rejected' },
-    cancelled: { bg: tokens.surfaceMuted, color: tokens.inkSoft, label: 'Cancelled' },
+    rejected: { bg: RED_MIX_STYLE.bg, color: RED_MIX_STYLE.color, border: RED_MIX_STYLE.border, label: 'Rejected' },
+    cancelled: { bg: RED_MIX_STYLE.bg, color: RED_MIX_STYLE.color, border: RED_MIX_STYLE.border, label: 'Cancelled' },
 };
 
 const WO_STATUS_META = {
     pending: { label: 'In Progress', color: 'warning' },
     delayed: { label: 'Delayed', color: 'error' },
     done: { label: 'Done', color: 'success' },
-    cancelled: { label: 'Cancelled', color: 'default' },
+    cancelled: { label: 'Cancelled', color: 'error' },
 };
 
 const CATEGORY_META = {
@@ -303,15 +309,18 @@ function getWorkOrderApprovedAmount(wo) {
 }
 
 function getWorkOrderTotalQty(wo) {
+    const items = getRowItems(wo);
+    if (items.length > 0) {
+        if (wo?.category === 'web_shoot') return items.length;
+        return items.reduce((sum, it) => sum + normalizeQty(it?.qty), 0);
+    }
+
     if (wo?.totalQuantity !== null && wo?.totalQuantity !== undefined) {
         const parsed = Number(wo.totalQuantity);
         if (Number.isFinite(parsed)) return parsed;
     }
 
-    if (wo?.category === 'web_shoot') return 1;
-    return getRowItems(wo)
-        .filter((it) => it.qaStatus !== 'cancelled')
-        .reduce((sum, it) => sum + normalizeQty(it?.qty), 0);
+    return wo?.category === 'web_shoot' ? 1 : 0;
 }
 
 function formatMoney(amount) {
@@ -687,8 +696,6 @@ function WorkOrderCreateFullPage({
                         >
                             WO Article List
                         </Box>
-
-
                     </Box>
 
                     {!activeCreateAgencyId ? (
@@ -1037,6 +1044,11 @@ function WorkOrderDetailFullPage({
         return rows;
     }, [groupedItems, lineQuery, wo?.category, contentTypesById]);
 
+    const rejectingRow = useMemo(
+        () => flatDetailRows.find((r) => r.item.id === rejectingItemId) || null,
+        [flatDetailRows, rejectingItemId],
+    );
+
     const colCount = isViewingSocial ? 7 : 6;
 
     return (
@@ -1201,21 +1213,23 @@ function WorkOrderDetailFullPage({
                                 flatDetailRows.map(({ group, item, typeLabel }) => {
                                     const isApproved = item.qaStatus === 'approved';
                                     const isCancelled = item.qaStatus === 'cancelled';
+                                    const isRejected = item.qaStatus === 'rejected';
                                     const isLive = Boolean(item.liveAt || item.postLink);
-                                    const isRejecting = rejectingItemId === item.id;
                                     const isBusy = busyItemId === item.id;
                                     const statusKey = item.qaStatus || 'pending';
-                                    const statusLabel = isLive ? 'Live' : QA_STYLE[statusKey]?.label || 'In Progress';
+                                    const statusStyle = QA_STYLE[statusKey] || QA_STYLE.pending;
+                                    const statusLabel = isLive ? 'Live' : statusStyle.label;
                                     const qty = normalizeQty(item?.qty);
                                     const lineTotal = getItemLineTotal(item, isViewingSocial);
+                                    const isRedMix = !isLive && (isRejected || isCancelled);
 
                                     return (
                                         <Fragment key={item.id}>
                                             <TableRow
                                                 hover
                                                 sx={{
-                                                    opacity: isCancelled ? 0.6 : 1,
-                                                    bgcolor: statusKey === 'rejected' ? tokens.coralTint : 'transparent',
+                                                    opacity: isCancelled ? 0.8 : 1,
+                                                    bgcolor: isRedMix ? RED_MIX_STYLE.bg : 'transparent',
                                                 }}
                                             >
                                                 <TableCell sx={{ fontSize: 13, fontWeight: 600, color: tokens.ink }}>
@@ -1239,55 +1253,57 @@ function WorkOrderDetailFullPage({
                                                         sx={{
                                                             height: 22,
                                                             fontSize: 11.5,
-                                                            bgcolor: QA_STYLE[statusKey]?.bg || tokens.surfaceMuted,
-                                                            color: QA_STYLE[statusKey]?.color || tokens.ink,
+                                                            fontWeight: isRedMix ? 600 : 500,
+                                                            bgcolor: isLive ? tokens.surfaceMuted : statusStyle.bg,
+                                                            color: isLive ? tokens.ink : statusStyle.color,
+                                                            ...(statusStyle.border && !isLive
+                                                                ? { border: `1px solid ${statusStyle.border}` }
+                                                                : {}),
                                                         }}
                                                     />
                                                 </TableCell>
                                                 <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                                                    {isRejecting ? (
-                                                        <Stack direction="row" spacing={0.5} justifyContent="center" alignItems="center">
-                                                            <TextField
+                                                    <Stack direction="row" spacing={0.5} justifyContent="center" alignItems="center">
+                                                        {item.qaStatus === 'pending' && (
+                                                            <>
+                                                                <Button
+                                                                    size="small"
+                                                                    variant="outlined"
+                                                                    disabled={isBusy}
+                                                                    onClick={() => onApprove(item.id)}
+                                                                    sx={{ fontSize: 11.5, textTransform: 'none', px: 1, py: 0.25 }}
+                                                                >
+                                                                    Approve
+                                                                </Button>
+                                                                <Button
+                                                                    size="small"
+                                                                    disabled={isBusy}
+                                                                    onClick={() => startRejectItem(item.id)}
+                                                                    sx={{ fontSize: 11.5, color: RED_MIX_STYLE.color, textTransform: 'none', px: 0.75, py: 0.25 }}
+                                                                >
+                                                                    Reject
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                        {!isApproved && !isCancelled && !isLive && (
+                                                            <Button
                                                                 size="small"
-                                                                placeholder="Reason..."
-                                                                value={rejectReason}
-                                                                onChange={(e) => setRejectReason(e.target.value)}
-                                                                sx={{ width: 115, bgcolor: tokens.paper }}
-                                                            />
-                                                            <Button size="small" variant="contained" color="error" disabled={!rejectReason.trim() || isBusy} onClick={() => confirmRejectItem(item.id)} sx={{ textTransform: 'none', px: 1 }}>
-                                                                Confirm
-                                                            </Button>
-                                                            <Button size="small" onClick={cancelRejectItem} sx={{ textTransform: 'none', px: 0.75 }}>
+                                                                disabled={isBusy}
+                                                                onClick={() => onCancelItem(item.id)}
+                                                                sx={{ fontSize: 11.5, color: tokens.inkSoft, textTransform: 'none', px: 0.75, py: 0.25 }}
+                                                            >
                                                                 Cancel Item
                                                             </Button>
-                                                        </Stack>
-                                                    ) : (
-                                                        <Stack direction="row" spacing={0.5} justifyContent="center" alignItems="center">
-                                                            {item.qaStatus === 'pending' && (
-                                                                <>
-                                                                    <Button size="small" variant="outlined" disabled={isBusy} onClick={() => onApprove(item.id)} sx={{ fontSize: 11.5, textTransform: 'none', px: 1, py: 0.25 }}>
-                                                                        Approve
-                                                                    </Button>
-                                                                    <Button size="small" disabled={isBusy} onClick={() => startRejectItem(item.id)} sx={{ fontSize: 11.5, color: tokens.coralText, textTransform: 'none', px: 0.75, py: 0.25 }}>
-                                                                        Reject
-                                                                    </Button>
-                                                                </>
-                                                            )}
-                                                            {!isApproved && !isCancelled && !isLive && (
-                                                                <Button size="small" disabled={isBusy} onClick={() => onCancelItem(item.id)} sx={{ fontSize: 11.5, color: tokens.inkSoft, textTransform: 'none', px: 0.75, py: 0.25 }}>
-                                                                    Cancel
-                                                                </Button>
-                                                            )}
-                                                        </Stack>
-                                                    )}
+                                                        )}
+                                                    </Stack>
                                                 </TableCell>
                                             </TableRow>
 
-                                            {statusKey === 'rejected' && item.qaNote && (
+                                            {isRejected && item.qaNote && (
                                                 <TableRow sx={{ bgcolor: tokens.bg }}>
                                                     <TableCell colSpan={colCount} sx={{ py: 0.85, px: 3 }}>
-                                                        <Typography sx={{ fontSize: 12, color: tokens.coralText }}>
-                                                            Rejection note: “{item.qaNote}”
+                                                        <Typography sx={{ fontSize: 12, color: RED_MIX_STYLE.color }}>
+                                                            Rejection reason: {item.qaNote}
                                                         </Typography>
                                                     </TableCell>
                                                 </TableRow>
@@ -1334,10 +1350,31 @@ function WorkOrderDetailFullPage({
                         }}
                     >
                         <TableBody>
+                            <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
+                                <TableCell
+                                    sx={{
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                        borderRight: `1px solid ${tokens.line}`,
+                                    }}
+                                >
+                                    WO Amount
+                                </TableCell>
+                                <TableCell
+                                    align="right"
+                                    sx={{
+                                        width: 110,
+                                        color: tokens.ink,
+                                        borderBottom: `1px solid ${tokens.line}`,
+                                    }}
+                                >
+                                    {formatMoney(totalAmount)}
+                                </TableCell>
+                            </TableRow>
                             <TableRow>
                                 <TableCell
                                     sx={{
-                                        color: tokens.coralText,
+                                        color: RED_MIX_STYLE.color,
                                         borderBottom: `1px solid ${tokens.line}`,
                                         borderRight: `1px solid ${tokens.line}`,
                                     }}
@@ -1348,7 +1385,7 @@ function WorkOrderDetailFullPage({
                                     align="right"
                                     sx={{
                                         width: 110,
-                                        color: tokens.coralText,
+                                        color: RED_MIX_STYLE.color,
                                         borderBottom: `1px solid ${tokens.line}`,
                                     }}
                                 >
@@ -1356,38 +1393,106 @@ function WorkOrderDetailFullPage({
                                 </TableCell>
                             </TableRow>
                             <TableRow>
-                                <TableCell
-                                    sx={{
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                        borderRight: `1px solid ${tokens.line}`,
-                                    }}
-                                >
+                                <TableCell sx={{ color: tokens.ink, fontWeight: 600, borderRight: `1px solid ${tokens.line}` }}>
                                     Approval Amount
                                 </TableCell>
-                                <TableCell
-                                    align="right"
-                                    sx={{
-                                        width: 110,
-                                        color: tokens.ink,
-                                        borderBottom: `1px solid ${tokens.line}`,
-                                    }}
-                                >
+                                <TableCell align="right" sx={{ width: 110, color: tokens.ink, fontWeight: 600 }}>
                                     {formatMoney(approvedAmount)}
-                                </TableCell>
-                            </TableRow>
-                            <TableRow sx={{ bgcolor: tokens.surfaceMuted }}>
-                                <TableCell sx={{ color: tokens.ink, borderRight: `1px solid ${tokens.line}` }}>
-                                    WO Total Amount
-                                </TableCell>
-                                <TableCell align="right" sx={{ width: 110, color: tokens.ink }}>
-                                    {formatMoney(totalAmount)}
                                 </TableCell>
                             </TableRow>
                         </TableBody>
                     </Table>
                 </Box>
             </Paper>
+
+            <Dialog
+                open={Boolean(rejectingItemId)}
+                onClose={cancelRejectItem}
+                maxWidth="sm"
+                fullWidth
+                PaperProps={{
+                    elevation: 0,
+                    sx: {
+                        borderRadius: '10px',
+                        border: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.paper,
+                    },
+                }}
+            >
+                <DialogTitle
+                    sx={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontFamily: SANS_FONT,
+                        fontSize: 16,
+                        fontWeight: 600,
+                        borderBottom: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.surfaceMuted,
+                        py: 1.5,
+                        px: 2.5,
+                    }}
+                >
+                    Reject Content Type
+                    <IconButton size="small" onClick={cancelRejectItem}>
+                        <CloseIcon fontSize="small" />
+                    </IconButton>
+                </DialogTitle>
+                <DialogContent sx={{ pt: 2.25, pb: 2, px: 2.5, '&.MuiDialogContent-root': { pt: 2.25 } }}>
+                    {rejectingRow && (
+                        <Typography sx={{ fontSize: 12.5, color: tokens.inkSoft, mb: 1.5 }}>
+                            <Box component="span" sx={{ fontWeight: 600, color: tokens.ink }}>
+                                {rejectingRow.group.sku}
+                            </Box>{' '}
+                            — {rejectingRow.typeLabel}
+                        </Typography>
+                    )}
+                    <TextField
+                        autoFocus
+                        fullWidth
+                        multiline
+                        rows={5}
+                        label="Rejection Reason"
+                        placeholder="Enter detailed reason for rejection..."
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        sx={{
+                            '& .MuiOutlinedInput-root': {
+                                bgcolor: tokens.bg,
+                                borderRadius: '8px',
+                                fontSize: 13,
+                            },
+                        }}
+                    />
+                </DialogContent>
+                <DialogActions
+                    sx={{
+                        px: 2.5,
+                        py: 1.5,
+                        borderTop: `1px solid ${tokens.line}`,
+                        bgcolor: tokens.surfaceMuted,
+                        gap: 1,
+                    }}
+                >
+                    <Button
+                        size="small"
+                        onClick={cancelRejectItem}
+                        sx={{ textTransform: 'none', color: tokens.inkSoft, borderRadius: '7px' }}
+                    >
+                        Cancel
+                    </Button>
+                    <Button
+                        size="small"
+                        variant="contained"
+                        color="error"
+                        disabled={!rejectReason.trim() || busyItemId === rejectingItemId}
+                        onClick={() => confirmRejectItem(rejectingItemId)}
+                        sx={{ textTransform: 'none', borderRadius: '7px', boxShadow: 'none', px: 2 }}
+                    >
+                        Confirm Rejection
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Box>
     );
 }
@@ -2097,20 +2202,36 @@ export default function WorkOrdersPage() {
                         { key: 'pending', label: `In Progress (${statusCounts.pending})` },
                         { key: 'delayed', label: `Delayed (${statusCounts.delayed})` },
                         { key: 'cancelled', label: `Cancelled (${statusCounts.cancelled})` },
-                    ].map((chip) => (
-                        <Chip
-                            key={chip.key}
-                            size="small"
-                            label={chip.label}
-                            clickable
-                            variant={filters.statusChip === chip.key ? 'filled' : 'outlined'}
-                            color={chip.key === 'all' ? 'default' : WO_STATUS_META[chip.key]?.color || 'default'}
-                            onClick={() => {
-                                setFilters((p) => ({ ...p, statusChip: chip.key }));
-                                setPage(0);
-                            }}
-                        />
-                    ))}
+                    ].map((chip) => {
+                        const isCancelledChip = chip.key === 'cancelled';
+                        const isSelected = filters.statusChip === chip.key;
+                        return (
+                            <Chip
+                                key={chip.key}
+                                size="small"
+                                label={chip.label}
+                                clickable
+                                variant={isSelected ? 'filled' : 'outlined'}
+                                color={chip.key === 'all' ? 'default' : WO_STATUS_META[chip.key]?.color || 'default'}
+                                onClick={() => {
+                                    setFilters((p) => ({ ...p, statusChip: chip.key }));
+                                    setPage(0);
+                                }}
+                                sx={
+                                    isCancelledChip
+                                        ? {
+                                            bgcolor: isSelected ? RED_MIX_STYLE.border : RED_MIX_STYLE.bg,
+                                            color: isSelected ? '#FFFFFF' : RED_MIX_STYLE.color,
+                                            borderColor: RED_MIX_STYLE.border,
+                                            '&:hover': {
+                                                bgcolor: isSelected ? RED_MIX_STYLE.border : RED_MIX_STYLE.bg,
+                                            },
+                                        }
+                                        : undefined
+                                }
+                            />
+                        );
+                    })}
                 </Stack>
 
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
@@ -2122,16 +2243,6 @@ export default function WorkOrdersPage() {
                             <MenuItem value="social_media">Social Media</MenuItem>
                         </Select>
                     </FormControl>
-                    {/* <FormControl size="small" sx={{ minWidth: 145 }}>
-                        <InputLabel>QA Status</InputLabel>
-                        <Select label="QA Status" value={filters.qaStatus} onChange={(e) => { setFilters((p) => ({ ...p, qaStatus: e.target.value })); setPage(0); }} sx={{ bgcolor: tokens.bg, borderRadius: '8px', fontSize: 13 }}>
-                            <MenuItem value="all">All QA Statuses</MenuItem>
-                            <MenuItem value="pending">In Progress</MenuItem>
-                            <MenuItem value="approved">Approved</MenuItem>
-                            <MenuItem value="rejected">Rejected</MenuItem>
-                            <MenuItem value="cancelled">Cancelled</MenuItem>
-                        </Select>
-                    </FormControl> */}
                     <TextField
                         size="small"
                         value={search}
@@ -2178,7 +2289,8 @@ export default function WorkOrdersPage() {
                                     const statusMeta = WO_STATUS_META[derivedStatus] || WO_STATUS_META.pending;
                                     const totalAmount = getWorkOrderTotalAmount(row);
                                     const approvedAmount = getWorkOrderApprovedAmount(row);
-                                    const totalQty = row.category === 'web_shoot' ? 1 : getWorkOrderTotalQty(row);
+                                    const totalQty = getWorkOrderTotalQty(row);
+                                    const isCancelledOrDelayed = derivedStatus === 'cancelled' || derivedStatus === 'delayed';
 
                                     return (
                                         <TableRow key={row.id} hover sx={{ '& td': { borderBottom: `1px solid ${tokens.line}`, verticalAlign: 'middle', py: 1.25 } }}>
@@ -2211,7 +2323,22 @@ export default function WorkOrdersPage() {
                                                 </Typography>
                                             </TableCell>
                                             <TableCell align="center" sx={{ px: 0.5, borderRight: `1px solid ${tokens.line}` }}>
-                                                <Chip size="small" label={statusMeta.label} color={statusMeta.color} variant="outlined" />
+                                                <Chip
+                                                    size="small"
+                                                    label={statusMeta.label}
+                                                    color={statusMeta.color}
+                                                    variant="outlined"
+                                                    sx={
+                                                        isCancelledOrDelayed
+                                                            ? {
+                                                                bgcolor: RED_MIX_STYLE.bg,
+                                                                color: RED_MIX_STYLE.color,
+                                                                borderColor: RED_MIX_STYLE.border,
+                                                                fontWeight: 600,
+                                                            }
+                                                            : undefined
+                                                    }
+                                                />
                                             </TableCell>
                                             <TableCell align="center" sx={{ px: 0.5 }}>
                                                 <IconButton

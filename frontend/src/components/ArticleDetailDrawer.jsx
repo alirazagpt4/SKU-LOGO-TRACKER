@@ -174,10 +174,12 @@ function normalizeWorkOrderItems(article, fallbackList) {
                 wo?.code ||
                 `WO-${orderKey}`;
 
-            const qaStatus = String(item?.qaStatus || wo?.status || '').toLowerCase();
+            const qaStatus = String(item?.qaStatus || wo?.status || '').toLowerCase().trim();
             const isApproved = qaStatus === 'approved' || qaStatus === 'live' || qaStatus === 'done';
             const isRejected = qaStatus === 'rejected';
             const isCancelled = qaStatus === 'cancelled';
+            const isPending = !isApproved && !isCancelled; // rejected ya unapproved items pending count honge
+
             const completedAt =
                 item?.qaApprovedAt ||
                 wo?.completedAt ||
@@ -200,9 +202,8 @@ function normalizeWorkOrderItems(article, fallbackList) {
                     completedAt,
                     hasRejected: isRejected,
                     hasApproved: isApproved,
-                    allApproved: isApproved,
+                    hasPending: isPending,
                     allCancelled: isCancelled,
-                    allResolved: isApproved || isCancelled,
                     itemCount: 1,
                 });
             } else {
@@ -210,9 +211,8 @@ function normalizeWorkOrderItems(article, fallbackList) {
                 if (flag !== 'other') existing.flags.add(flag);
                 existing.hasRejected = existing.hasRejected || isRejected;
                 existing.hasApproved = existing.hasApproved || isApproved;
-                existing.allApproved = existing.allApproved && isApproved;
+                existing.hasPending = existing.hasPending || isPending;
                 existing.allCancelled = existing.allCancelled && isCancelled;
-                existing.allResolved = existing.allResolved && (isApproved || isCancelled);
                 existing.completedAt = maxDateIso(existing.completedAt, completedAt);
                 if (!existing.assignedAt && assignedAt) existing.assignedAt = assignedAt;
                 if (existing.agencyName === '—' && agencyName !== '—') {
@@ -239,18 +239,20 @@ function normalizeWorkOrderItems(article, fallbackList) {
         if (entry.flags.has('social')) labels.push('Social Media');
 
         const typeLabel = labels.length > 0 ? labels.join(' + ') : entry.fallbackType;
-        const isCompleted =
-            entry.allApproved ||
-            (entry.allResolved && entry.hasApproved && !entry.hasRejected) ||
-            Boolean(entry.completedAt && !entry.hasRejected && !entry.allCancelled);
 
-        const statusLabel = entry.hasRejected
-            ? 'Rejected'
-            : entry.allCancelled
-                ? 'Cancelled'
-                : isCompleted
-                    ? 'Completed'
-                    : 'In Progress';
+        let statusLabel = 'Pending';
+        let isCompleted = false;
+        let isClosedIncomplete = false;
+
+        if (entry.allCancelled) {
+            statusLabel = 'Closed (Not Completed)';
+            isClosedIncomplete = true;
+        } else if (entry.hasRejected || entry.hasPending) {
+            statusLabel = 'Pending';
+        } else if (entry.hasApproved) {
+            statusLabel = 'Completed';
+            isCompleted = true;
+        }
 
         return {
             id: entry.id,
@@ -258,10 +260,10 @@ function normalizeWorkOrderItems(article, fallbackList) {
             typeLabel,
             agencyName: entry.agencyName,
             assignedAt: entry.assignedAt,
-            completedAt: entry.completedAt,
+            completedAt: isCompleted ? entry.completedAt : null,
             statusLabel,
             isCompleted,
-            isCancelled: entry.allCancelled,
+            isClosedIncomplete,
         };
     });
 }
@@ -315,6 +317,7 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
 
         const rawStatus = String(chosen?.status || chosen?.qaStatus || '').toLowerCase().trim();
         const isDone = rawStatus === 'live' || rawStatus === 'approved';
+        const isCancelled = rawStatus === 'cancelled';
         const isRejected = rawStatus === 'rejected';
         const rawDate =
             chosen?.liveAt ||
@@ -327,10 +330,14 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
         if (chosen) {
             if (rawStatus === 'live') statusLabel = 'Live';
             else if (rawStatus === 'approved') statusLabel = 'Approved';
-            else if (rawStatus === 'rejected') statusLabel = 'Rejected';
             else if (rawStatus === 'cancelled') statusLabel = 'Cancelled';
-            else if (rawStatus === 'needs_qa' || rawStatus === 'pending' || rawStatus === 'in_progress') {
-                statusLabel = 'In Progress';
+            else if (
+                rawStatus === 'rejected' ||
+                rawStatus === 'needs_qa' ||
+                rawStatus === 'pending' ||
+                rawStatus === 'in_progress'
+            ) {
+                statusLabel = 'Pending';
             } else if (rawStatus) {
                 statusLabel = chosen.status || chosen.qaStatus;
             }
@@ -341,6 +348,7 @@ function normalizeSocialDeliverables(article, fallbackArticle, socialColumns = [
             label: def.label,
             statusLabel,
             isDone,
+            isCancelled,
             isRejected,
             hasData: Boolean(chosen),
             dateText: chosen && rawDate ? formatDateTime(rawDate) : '—',
@@ -463,10 +471,6 @@ export default function ArticleDetailDrawer({
         updateStepMutation.mutate(payload);
     };
 
-    const metaLine = ARTICLE_META_ITEMS
-        .map(({ key, label }) => `${label}: ${currentArticle?.[key] || '—'}`)
-        .join('  ·  ');
-
     return (
         <Dialog
             open={Boolean(articleId)}
@@ -505,43 +509,53 @@ export default function ArticleDetailDrawer({
                 >
                     {currentArticle?.skuCode || currentArticle?.articleCode || 'Article Details'}
                 </Typography>
-                <Typography
-                    component="div"
-                    noWrap
+
+                <Box
                     sx={{
-                        fontFamily: 'inherit',
-                        fontSize: 11.5,
-                        color: tokens.inkSoft,
-                        mt: 0.45,
-                        lineHeight: 1.3,
+                        mt: 0.6,
                         display: 'flex',
                         alignItems: 'center',
-                        flexWrap: 'nowrap',
-                        gap: 0.75,
-                        overflow: 'hidden',
+                        flexWrap: 'wrap',
+                        gap: 1,
                     }}
                 >
                     {ARTICLE_META_ITEMS.map(({ key, label }, idx) => (
                         <Box
                             key={key}
-                            component="span"
-                            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.35, flexShrink: 0 }}
+                            sx={{
+                                display: 'inline-flex',
+                                alignItems: 'baseline',
+                                gap: 0.4,
+                                fontSize: 12,
+                            }}
                         >
                             {idx > 0 && (
-                                <Box component="span" sx={{ color: tokens.lineStrong || tokens.inkSoft, mr: 0.4 }}>
+                                <Box component="span" sx={{ color: '#C5C5C0', mr: 0.6 }}>
                                     ·
                                 </Box>
                             )}
-                            <Box component="span" sx={{ fontWeight: 700, color: tokens.ink }}>
+                            <Box
+                                component="span"
+                                sx={{
+                                    fontWeight: 700,
+                                    color: '#111827',
+                                    letterSpacing: '0.01em',
+                                }}
+                            >
                                 {label}:
                             </Box>
-                            <Box component="span" sx={{ fontWeight: 400, color: tokens.inkSoft }}>
+                            <Box
+                                component="span"
+                                sx={{
+                                    fontWeight: 400,
+                                    color: '#6B7280',
+                                }}
+                            >
                                 {currentArticle?.[key] || '—'}
                             </Box>
                         </Box>
                     ))}
-                </Typography>
-
+                </Box>
             </DialogTitle>
 
             <DialogContent sx={{ px: 2.5, pt: 2.25, pb: 2.75, '&.MuiDialogContent-root': { pt: 2.25, pb: 2.75 } }}>
@@ -721,15 +735,17 @@ export default function ArticleDetailDrawer({
                                             <Chip
                                                 size="small"
                                                 label={item.statusLabel}
-                                                color={
-                                                    item.isDone
-                                                        ? 'success'
-                                                        : item.isRejected
-                                                            ? 'error'
-                                                            : 'default'
-                                                }
+                                                color={item.isDone ? 'success' : 'default'}
                                                 variant={item.hasData ? 'filled' : 'outlined'}
-                                                sx={{ fontSize: 10.5, height: 24 }}
+                                                sx={{
+                                                    fontSize: 10.5,
+                                                    height: 24,
+                                                    ...(item.isCancelled && {
+                                                        bgcolor: '#FDECEC',
+                                                        color: '#991B1B',
+                                                        border: '1px solid #D32F2F',
+                                                    }),
+                                                }}
                                             />
                                         </Stack>
                                     </Paper>
@@ -779,7 +795,7 @@ export default function ArticleDetailDrawer({
                                                     display: 'flex',
                                                     alignItems: 'center',
                                                     justifyContent: 'space-between',
-                                                    columnGap: 3,
+                                                    columnGap: 2,
                                                     width: '100%',
                                                 }}
                                             >
@@ -804,6 +820,11 @@ export default function ArticleDetailDrawer({
                                                         fontSize: 10.5,
                                                         fontWeight: 600,
                                                         flexShrink: 0,
+                                                        ...(wo.isClosedIncomplete && {
+                                                            bgcolor: '#FDECEC',
+                                                            color: '#991B1B',
+                                                            borderColor: '#D32F2F',
+                                                        }),
                                                     }}
                                                 />
                                             </Box>
@@ -863,3 +884,4 @@ export default function ArticleDetailDrawer({
         </Dialog>
     );
 }
+
