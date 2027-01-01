@@ -1,14 +1,17 @@
 // src/theme/theme.js
 import { createTheme, keyframes } from '@mui/material/styles';
 
+const APP_FONT_FAMILY =
+    '"Calibri", "Carlito", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif';
+
 // 60-30-10 palette:
 // 60% Off-white surfaces (#F6F6F4 / #FAFAFA)
 // 30% Grey shades for secondary UI, borders, tints, and muted text
 // 10% Soft charcoal (#232629) for primary actions and high-contrast focus
 export const tokens = {
     // 10% primary accent (soft charcoal) & controlled semantic shades
-    accent: '#4E5358',        // pehle '#232629' tha (already matches your tokens.slate)
-    accentHover: '#3A3E42',   // pehle '#34383D' tha
+    accent: '#4E5358',
+    accentHover: '#3A3E42',
     charcoal: '#2B2E32',
     slate: '#4E5358',
     coral: '#B83A2D',
@@ -102,26 +105,30 @@ export const theme = createTheme({
         ...tokens,
     },
     typography: {
-        fontFamily: '"Calibri", "Carlito", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif',
-        headingFontFamily: '"Calibri", "Carlito", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif',
+        fontFamily: APP_FONT_FAMILY,
+        headingFontFamily: APP_FONT_FAMILY,
+        fontSize: 13,
         h1: { fontFamily: 'inherit', fontWeight: 700, letterSpacing: '-0.015em' },
         h2: { fontFamily: 'inherit', fontWeight: 700, letterSpacing: '-0.01em' },
         h3: { fontFamily: 'inherit', fontWeight: 600, letterSpacing: '-0.01em' },
         h4: { fontFamily: 'inherit', fontWeight: 600 },
+        body1: { fontFamily: 'inherit', fontSize: '0.875rem', lineHeight: 1.45 },
+        body2: { fontFamily: 'inherit', fontSize: '0.8125rem', lineHeight: 1.4 },
         button: { fontFamily: 'inherit', textTransform: 'none', fontWeight: 500 },
     },
-
-
     shape: {
         borderRadius: 10,
     },
     components: {
         MuiCssBaseline: {
             styleOverrides: {
+                'html, body': {
+                    fontFamily: APP_FONT_FAMILY,
+                    fontSize: 13,
+                },
                 body: {
                     backgroundColor: tokens.bg,
                     color: tokens.ink,
-                    fontVariantNumeric: 'tabular-nums',
                 },
             },
         },
@@ -159,9 +166,17 @@ export const theme = createTheme({
                 },
             },
         },
+        MuiDialogTitle: {
+            styleOverrides: {
+                root: {
+                    fontFamily: 'inherit',
+                },
+            },
+        },
         MuiOutlinedInput: {
             styleOverrides: {
                 root: {
+                    fontFamily: 'inherit',
                     backgroundColor: tokens.paper,
                     '& .MuiOutlinedInput-notchedOutline': {
                         borderColor: tokens.lineStrong,
@@ -176,9 +191,31 @@ export const theme = createTheme({
                 },
             },
         },
+        MuiInputBase: {
+            styleOverrides: {
+                root: {
+                    fontFamily: 'inherit',
+                },
+            },
+        },
+        MuiTableCell: {
+            styleOverrides: {
+                root: {
+                    fontFamily: 'inherit',
+                },
+            },
+        },
+        MuiChip: {
+            styleOverrides: {
+                root: {
+                    fontFamily: 'inherit',
+                },
+            },
+        },
         MuiButton: {
             styleOverrides: {
                 root: {
+                    fontFamily: 'inherit',
                     borderRadius: 10,
                     boxShadow: 'none',
                     transition: 'background-color 150ms ease, border-color 150ms ease, color 150ms ease',
